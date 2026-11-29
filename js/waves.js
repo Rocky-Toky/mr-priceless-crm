@@ -76,8 +76,22 @@
   var boot = document.getElementById("boot"), bootWaves = null;
   if (boot){
     bootWaves = mpWaves(document.getElementById("boot-waves"));
-    // Never leave anyone stuck on the boot screen.
-    setTimeout(function(){ if (!boot.classList.contains("auth")) window.mpBoot("app"); }, 20000);
+    // Loading screen (Rocky, 29 Nov 2026): a real progress bar fed by the first
+    // data load (window.mpBootProgress), a line that says what's coming in, a
+    // gentle note if it's slow, and it never hangs for more than a minute.
+    var msgs = ["Getting everything ready", "Loading your clients", "Pulling in today's leads", "Lining up meetings", "Checking payments", "Almost there"];
+    var msgEl = document.getElementById("boot-msg"), fill = document.getElementById("boot-fill"), pct = 0, shown = 0;
+    var setMsg = function(i){ if (!msgEl || i === shown) return; shown = i; msgEl.classList.remove("in"); setTimeout(function(){ msgEl.textContent = msgs[i] + "…"; msgEl.classList.add("in"); }, 160); };
+    // Creep forward on its own so it always feels alive, faster once real progress arrives.
+    var creep = setInterval(function(){ if (pct < 0.3){ pct += 0.012; if (fill) fill.style.width = Math.round(pct * 100) + "%"; } }, 120);
+    window.mpBootProgress = function(p){
+      p = Math.max(pct, Math.min(1, 0.3 + p * 0.7));
+      pct = p;
+      if (fill) fill.style.width = Math.round(p * 100) + "%";
+      setMsg(Math.min(msgs.length - 1, 1 + Math.floor(p * (msgs.length - 1))));
+    };
+    setTimeout(function(){ if (!boot.classList.contains("gone") && !boot.classList.contains("auth")){ var s = document.getElementById("boot-slow"); if (s) s.hidden = false; } }, 12000);
+    setTimeout(function(){ clearInterval(creep); if (!boot.classList.contains("auth")) window.mpBoot("app"); }, 60000);
   }
   window.mpBoot = function(mode){
     if (!boot) return;

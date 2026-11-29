@@ -1064,6 +1064,12 @@ function crmCacheDb(){
   });
 }
 const crmCacheKey = () => state.user?.id ? "u:" + state.user.id : null;
+// Promise.all that tells the boot screen how far the first load has got.
+function mpTrackAll(list){
+  let done = 0;
+  const total = list.length;
+  return Promise.all(list.map(p => Promise.resolve(p).finally(() => { done++; try { window.mpBootProgress?.(done / total); } catch(e){} })));
+}
 async function crmCacheSave(results){
   const key = crmCacheKey();
   if (!key || results.some(r => r?.error)) return;
@@ -1102,7 +1108,7 @@ const DataLayer = {
   },
   async _fetchAllNow(){
     if (!IS_CONFIGURED){ return; }
-    const results = await Promise.all([
+    const results = await mpTrackAll([
       allRows(() => supabase.from("contacts").select("*").order("created_at",{ascending:false})),
       allRows(() => supabase.from("cold_calls").select("*").order("created_at",{ascending:false})),
       allRows(() => supabase.from("deals").select("*").order("created_at",{ascending:false})),
@@ -1411,6 +1417,7 @@ async function handleSignedInNow(session, freshLogin){
   if (cached && await Promise.race([allowedP, new Promise(r => setTimeout(() => r("wait"), 1500))]) === true){
     DataLayer._apply(cached);
     window.CRM_TRACKER_DEFAULT_PERSON?.(personKeyFromEmail(session.user.email));
+    document.body.classList.add("crm-syncing");
     showApp(); shown = true;
   }
   const allowed = await allowedP;
@@ -1424,6 +1431,7 @@ async function handleSignedInNow(session, freshLogin){
   window.CRM_TRACKER_DEFAULT_PERSON?.(personKeyFromEmail(session.user.email));
 
   await fresh;
+  document.body.classList.remove("crm-syncing");
   if (shown) renderAll(); else showApp();
   subscribeRealtime();
   setupClientInbox();
@@ -16432,9 +16440,9 @@ let plLeads = null, plLoading = false, plLoadErr = "", plLive = false, plFilter 
 function plDemoLeads(){
   const ago = (m) => new Date(Date.now() - m * 60e3).toISOString();
   return [
-    { id: "pl-demo-1", created_at: ago(12), name: "Sarah Mitchell", phone: "021 555 0142", email: "sarah@example.com", suburb: "Henderson", service: "Plaster Repairs & Skim Coating", timing: "As soon as possible", message: "Two cracked walls in the lounge and a hole behind the door.", source: "Homepage hero", status: "new" },
+    { id: "pl-demo-1", created_at: ago(12), name: "Sarah Mitchell", phone: "021 555 0142", email: "sarah@example.com", suburb: "Henderson", service: "Plaster Repairs & Skim Coating", timing: "As soon as possible", message: "Hi team - two cracked walls in the lounge and a hole behind the door (about 80-100mm). The house is in Westgate, we're home most afternoons, and would love it sorted before Christmas if you can. Happy to send photos.", source: "Homepage hero", status: "new" },
     { id: "pl-demo-2", created_at: ago(60 * 26), name: "Tom Wiremu", phone: "027 555 0199", suburb: "Takanini", service: "GIB Stopping & Plastering", timing: "Within a month", message: "", source: "Service: GIB Stopping & Plastering", status: "contacted", notes: "Site visit Thursday 10am" },
-    { id: "pl-demo-3", created_at: ago(60 * 24 * 4), name: "Priya Shah", phone: "022 555 0123", suburb: "Botany Downs", service: "Exterior Plastering & Rendering", timing: "1 to 3 months", source: "Contact page", status: "quoted", notes: "Quoted $4,800" },
+    { id: "pl-demo-3", created_at: ago(60 * 24 * 4), name: "Priya Shah", phone: "022 555 0123", suburb: "Botany Downs", service: "Exterior Plastering & Rendering", timing: "1 to 3 months", source: "Contact page", status: "quoted", notes: "Quoted $4,800", job_value: 4800 },
   ];
 }
 async function plLoad(){
@@ -16716,32 +16724,54 @@ const plAgo = (iso) => { const ms = Date.now() - (Date.parse(iso) || Date.now())
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && estDraft && !$("#est-modal")?.hidden) estClose(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && plDrawer && !estDraft){ plDrawer = null; plDrawerRender(); } });
 document.addEventListener("click", (e) => { if (!e.target.closest(".pl-switch-wrap")) $$(".pl-switch-menu").forEach(m => { m.hidden = true; }); });
-// Board card: who, what, where, one big Call, notes / details folded away.
+// Board card (Rocky, 29 Nov 2026): who + when, what they want, the start of
+// their message, job value, one big Call. Tap a card to open the whole lead.
+const plMoney = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-NZ");
+const PL_CALL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`;
 function plCardHtml(l){
   const multi = (plBiz || []).filter(b => b.active).length > 1;
+  const b = (plBiz || []).find(x => x.key === (l.business || "plastering"));
   const tel = plTel(l.phone);
-  const chips = [l.service, l.suburb, l.timing].filter(Boolean);
-  return `<article class="pl-card${l.status === "new" ? " is-new" : ""}" data-pl-id="${escapeHtml(l.id)}">
-    <header class="pl-card-head">
-      <h3 title="${escapeHtml(l.name || "")}">${escapeHtml(l.name || "No name")}</h3>
-      <span class="pl-when">${escapeHtml(plAgo(l.created_at))}</span>
-    </header>
-    ${multi && plBizPick === "all" ? (() => { const b = (plBiz || []).find(x => x.key === (l.business || "plastering")); return `<span class="pl-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>`; })() : ""}
-    ${chips.length ? `<div class="pl-chips">${chips.map(c => `<span>${escapeHtml(c)}</span>`).join("")}</div>` : ""}
-    ${l.message ? `<p class="pl-msg"><span>${escapeHtml(l.message)}</span></p>` : ""}
-    ${l.notes ? `<p class="pl-note-peek"><span>${escapeHtml(l.notes)}</span></p>` : ""}
-    ${tel ? `<a class="pl-call" href="tel:${escapeHtml(tel)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>${escapeHtml(l.phone)}</a>` : ""}
+  const where = [l.suburb, plAgo(l.created_at)].filter(Boolean).join(" · ");
+  const initials = String(l.name || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "?";
+  const long = (l.message || "").length > 120;
+  return `<article class="pl-card${l.status === "new" ? " is-new" : ""}" data-pl-id="${escapeHtml(l.id)}" tabindex="0">
+    <div class="pl-c-top">
+      <span class="pl-av" style="--c:${plBizColor(b)}">${escapeHtml(initials)}</span>
+      <div class="pl-c-who"><h3 title="${escapeHtml(l.name || "")}">${escapeHtml(l.name || "No name")}</h3><span>${escapeHtml(where)}</span></div>
+      ${l.job_value ? `<span class="pl-val" title="Job value">${escapeHtml(plMoney(l.job_value))}</span>` : ""}
+    </div>
+    ${multi && plBizPick === "all" ? `<span class="pl-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>` : ""}
+    ${l.service || l.timing ? `<div class="pl-c-job">${l.service ? `<b>${escapeHtml(l.service)}</b>` : ""}${l.timing ? `<span>${escapeHtml(l.timing)}</span>` : ""}</div>` : ""}
+    ${l.message ? `<p class="pl-c-msg">${escapeHtml(l.message)}</p>${long ? `<button type="button" class="pl-c-more" data-pl-open>Read all</button>` : ""}` : ""}
+    ${l.notes ? `<p class="pl-c-note"><span>Note</span>${escapeHtml(l.notes)}</p>` : ""}
+    <div class="pl-c-acts">${tel ? `<a class="pl-call" href="tel:${escapeHtml(tel)}">${PL_CALL_SVG}Call</a>` : ""}<button type="button" class="pl-open" data-pl-open>Open</button></div>
     ${estChipHtml(l)}
-    <details class="pl-more">
-      <summary>Notes &amp; details</summary>
-      <label>Notes<textarea data-pl-notes rows="3" placeholder="Site visit time, quote amount, anything else">${escapeHtml(l.notes || "")}</textarea></label>
-      <label>Move to<select data-pl-status>${PL_STATUSES.map(([k, t]) => `<option value="${k}"${k === l.status ? " selected" : ""}>${t}</option>`).join("")}</select></label>
-      ${multi ? `<label>Business<select data-pl-biz>${(plBiz || []).map(b => `<option value="${escapeHtml(b.key)}"${b.key === l.business ? " selected" : ""}>${escapeHtml(b.name)}</option>`).join("")}</select></label>` : ""}
-      ${l.email ? `<a class="pl-email" href="mailto:${escapeHtml(l.email)}">${escapeHtml(l.email)}</a>` : ""}
-      <p class="pl-source">${escapeHtml(lqTime(l.created_at))}${l.source ? ` · from ${escapeHtml(l.source)}` : ""}</p>
-      <button type="button" class="pl-delete" data-pl-delete>Delete this lead</button>
-    </details>
   </article>`;
+}
+// The whole lead, in the side panel: full message, every detail, stage, job value, notes.
+function plLeadHtml(l){
+  const multi = (plBiz || []).filter(b => b.active).length > 1;
+  const tel = plTel(l.phone);
+  const facts = [["What", l.service], ["Where", l.suburb], ["When", l.timing], ["Business", multi ? plBizName(l.business) : ""], ["Came in", lqTime(l.created_at)], ["From", l.source]].filter(([, v]) => v);
+  return `<header class="pld-head"><h3>${escapeHtml(l.name || "Lead")}</h3><button type="button" class="pld-x" data-pld-close aria-label="Close">×</button></header>
+    <div class="pld-body pll" data-pll-id="${escapeHtml(l.id)}">
+      <div class="pll-acts">
+        ${tel ? `<a class="pll-call" href="tel:${escapeHtml(tel)}">${PL_CALL_SVG}${escapeHtml(l.phone)}</a>` : ""}
+        <div class="pll-row">${tel ? `<a class="pll-ghost" href="sms:${escapeHtml(tel)}">Text</a>` : ""}${l.email ? `<a class="pll-ghost" href="mailto:${escapeHtml(l.email)}">Email</a>` : ""}</div>
+      </div>
+      ${l.message ? `<section class="pll-sec"><h4>What they said</h4><p class="pll-msg">${escapeHtml(l.message)}</p></section>` : ""}
+      ${facts.length ? `<dl class="pll-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>` : ""}
+      <section class="pll-sec"><h4>Stage</h4><div class="pll-stages">${PL_STATUSES.map(([k, t]) => `<button type="button" class="${k === l.status ? "on " : ""}st-${k}" data-pll-stage="${k}">${t}</button>`).join("")}</div></section>
+      <section class="pll-sec"><h4>Job value</h4>
+        <label class="pll-money${l.status === "won" && !l.job_value ? " need" : ""}"><span>$</span><input type="number" inputmode="decimal" min="0" step="10" data-pll-value value="${l.job_value ?? ""}" placeholder="${l.status === "won" ? "What did you win it for?" : "What's the job worth?"}"></label>
+        <p class="pll-hint">Adds up on the board, so you can see what's quoted and won.</p>
+      </section>
+      <section class="pll-sec"><h4>Notes</h4><textarea data-pll-notes rows="4" placeholder="Site visit time, what you quoted, anything else">${escapeHtml(l.notes || "")}</textarea></section>
+      <section class="pll-sec">${estChipHtml(l)}</section>
+      ${multi ? `<label class="pld-field">Business<select data-pll-biz>${(plBiz || []).map(b => `<option value="${escapeHtml(b.key)}"${b.key === l.business ? " selected" : ""}>${escapeHtml(b.name)}</option>`).join("")}</select></label>` : ""}
+      <button type="button" class="pld-hide" data-pll-delete>Delete this lead</button>
+    </div>`;
 }
 // Settings live in a side panel (texts + businesses), so the board never grows.
 const PL_COLORS = ["#b8912c", "#2b6cb0", "#2f6b45", "#a1361f", "#6b46c1", "#0f766e", "#c2410c", "#334155"];
@@ -16750,6 +16780,11 @@ const plBizReady = (b) => !!(b.legal_name && b.gst_number && b.phone && b.email)
 let plDrawer = null, plPhoneDraft = null; // plDrawer: null | "home" | "biz:<key>" | "biz:new"
 function plDrawerHtml(){
   const s = plSettings || {};
+  if (String(plDrawer).startsWith("lead:")){
+    const l = (plLeads || []).find(x => x.id === plDrawer.slice(5));
+    if (l) return plLeadHtml(l);
+    plDrawer = null;
+  }
   if (String(plDrawer).startsWith("biz:")){
     const key = plDrawer.slice(4), b = key === "new" ? { key: "", name: "", active: true } : (plBiz || []).find(x => x.key === key) || {};
     const col = key === "new" ? PL_COLORS[(plBiz || []).length % PL_COLORS.length] : plBizColor(b);
@@ -16785,6 +16820,7 @@ function plDrawerRender(){
     d.innerHTML = `<div class="pld-scrim" data-pld-close></div><aside class="pld-panel" role="dialog" aria-modal="true" aria-label="Settings"></aside>`;
     document.body.appendChild(d);
     d.addEventListener("click", plDrawerClick);
+    d.addEventListener("change", plLeadChange);
   }
   if ($("#pl-alert-phone")) plPhoneDraft = $("#pl-alert-phone").value;
   d.hidden = false; d.querySelector(".pld-panel").innerHTML = plDrawerHtml();
@@ -16792,6 +16828,16 @@ function plDrawerRender(){
 }
 async function plDrawerClick(e){
   if (e.target.closest("[data-pld-close]")){ plDrawer = null; return plDrawerRender(); }
+  const lid = e.target.closest("[data-pll-id]")?.dataset.pllId;
+  if (lid){
+    const st = e.target.closest("[data-pll-stage]");
+    if (st){ await plSave(lid, { status: st.dataset.pllStage }); plDrawerRender(); renderPlasteringLeads(); if (st.dataset.pllStage === "won") $("#pl-drawer [data-pll-value]")?.focus(); return; }
+    if (e.target.closest("[data-pll-delete]")){ const before = (plLeads || []).length; await plDelete(lid); if ((plLeads || []).length < before){ plDrawer = null; plDrawerRender(); } return; }
+    const en = e.target.closest("[data-est-new]");
+    if (en){ plDrawer = null; plDrawerRender(); return estStart(en.dataset.estNew); }
+    const eo = e.target.closest("[data-est-open]");
+    if (eo){ const x = plEst.find(y => y.id === eo.dataset.estOpen); plDrawer = null; plDrawerRender(); return estStart(x?.lead_id, x?.id); }
+  }
   const nav = e.target.closest("[data-pld]");
   if (nav){ plDrawer = nav.dataset.pld; return plDrawerRender(); }
   const sw = e.target.closest("[data-sw]");
@@ -16850,6 +16896,7 @@ function renderPlasteringLeads(){
     return;
   }
   if (plDrag) return; // don't redraw under a card being dragged
+  if (String(plDrawer).startsWith("lead:") && !document.activeElement?.closest?.("#pl-drawer") && !(plLeads || []).some(x => x.id === plDrawer.slice(5))){ plDrawer = null; plDrawerRender(); }
   const keep = new Set([...root.querySelectorAll(".pl-more[open]")].map(d => d.closest("[data-pl-id]")?.dataset.plId));
   const scroll = root.querySelector(".pl-board")?.scrollLeft || 0;
   const active = plBiz.filter(b => b.active);
@@ -16857,7 +16904,7 @@ function renderPlasteringLeads(){
   const leads = plLeads.filter(l => plBizPick === "all" || (l.business || "plastering") === plBizPick);
   root.innerHTML = `
     <div class="pl-head">
-      <div><h2>${escapeHtml(plTitle())}</h2><p>New website enquiries land in New and text your phone. Drag a lead to move it along.</p></div>
+      <div><h2>${escapeHtml(plTitle())}</h2><p>New website enquiries land in New and text your phone. Drag a lead to move it along, or tap it to open the whole lead.</p></div>
       <div class="pl-head-r">
         ${plSwitchHtml(active)}
         <button type="button" class="pl-gear${plSettings?.alert_phone ? "" : " warn"}" data-pl-settings title="Settings" aria-label="Settings">${plSettings?.alert_phone ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>` : "Set up lead texts"}</button>
@@ -16866,7 +16913,7 @@ function renderPlasteringLeads(){
     ${plLeads.length ? `<div class="pl-board">${PL_STATUSES.map(([k, t]) => {
       const col = leads.filter(l => (PL_STATUSES.some(([s]) => s === l.status) ? l.status : "new") === k);
       return `<section class="pl-col pl-col-${k}" data-pl-col="${k}">
-        <header class="pl-col-head"><b>${t}</b><span>${col.length}</span></header>
+        <header class="pl-col-head"><b>${t}</b>${(() => { const sum = col.reduce((n, l) => n + (Number(l.job_value) || 0), 0); return sum ? `<em class="pl-col-sum">${escapeHtml(plMoney(sum))}</em>` : ""; })()}<span>${col.length}</span></header>
         <div class="pl-col-body">${col.map(plCardHtml).join("") || `<p class="pl-col-empty">Drop a lead here</p>`}</div>
       </section>`;
     }).join("")}</div>`
@@ -16905,7 +16952,7 @@ function plDragMove(x, y){
   if (board){ const br = board.getBoundingClientRect(); if (x > br.right - 60) board.scrollLeft += 14; else if (x < br.left + 60) board.scrollLeft -= 14; }
 }
 function plDragEnd(){
-  const d = plDrag; plDrag = null;
+  const d = plDrag; plDrag = null; plDraggedAt = Date.now();
   document.body.classList.remove("pl-is-dragging");
   d.ghost.remove();
   d.over?.classList.remove("pl-over");
@@ -16954,6 +17001,14 @@ async function plDelete(id){
   plLeads = plLeads.filter(x => x.id !== id);
   renderPlasteringLeads(); mainNavRender();
 }
+async function plLeadChange(e){
+  const lid = e.target.closest("[data-pll-id]")?.dataset.pllId;
+  if (!lid) return;
+  if (e.target.matches("[data-pll-value]")){ const v = e.target.value.trim(); await plSave(lid, { job_value: v === "" ? null : Math.max(0, Number(v)) }); renderPlasteringLeads(); }
+  if (e.target.matches("[data-pll-notes]")){ await plSave(lid, { notes: e.target.value.trim() || null }); renderPlasteringLeads(); }
+  if (e.target.matches("[data-pll-biz]")){ await plSave(lid, { business: e.target.value }); renderPlasteringLeads(); plDrawerRender(); }
+}
+let plDraggedAt = 0;
 function plBind(root){
   if (plBound) return;
   plBound = true;
@@ -16969,8 +17024,12 @@ function plBind(root){
     const pk = e.target.closest("[data-pl-pick]");
     if (pk){ plBizPick = pk.dataset.plPick; try { localStorage.setItem("mp_pl_biz", plBizPick); } catch(err){} return renderPlasteringLeads(); }
     const del = e.target.closest("[data-pl-delete]"), card = del?.closest("[data-pl-id]");
-    if (card) plDelete(card.dataset.plId);
+    if (card) return plDelete(card.dataset.plId);
+    // Tap a card (anywhere but its buttons and links) to open the whole lead.
+    const c = e.target.closest(".pl-card");
+    if (c && Date.now() - plDraggedAt > 400 && (e.target.closest("[data-pl-open]") || !e.target.closest("a,button,select,textarea,input,label"))){ plDrawer = "lead:" + c.dataset.plId; plDrawerRender(); }
   });
+  root.addEventListener("keydown", (e) => { const c = e.target.closest?.(".pl-card"); if (c && e.key === "Enter" && e.target === c){ plDrawer = "lead:" + c.dataset.plId; plDrawerRender(); } });
   root.addEventListener("change", (e) => {
     const card = e.target.closest("[data-pl-id]");
     if (!card) return;
