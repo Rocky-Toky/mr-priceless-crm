@@ -16456,7 +16456,7 @@ function plDemoLeads(){
     { id: "pl-demo-3", created_at: ago(60 * 24 * 4), name: "Priya Shah", phone: "022 555 0123", suburb: "Botany Downs", service: "Exterior Plastering & Rendering", timing: "1 to 3 months", source: "Contact page", status: "quoted", notes: "Quoted $4,800", job_value: 4800 },
     { id: "pl-demo-4", created_at: ago(95), name: "Ange Black", phone: "021 555 0177", suburb: "Glendowie", service: "Exterior Plastering & Rendering", timing: "Within a month", message: "Looking to get the front of the house re-plastered, about 40m2. Some cracking around the windows.", source: "Homepage hero", status: "new" },
     { id: "pl-demo-5", created_at: ago(60 * 24 * 4), updated_at: ago(60 * 24 * 4), name: "Laurie Ross", phone: "027 555 0161", suburb: "Glen Eden", service: "Ceiling Repairs", timing: "As soon as possible", message: "Water damage on the bathroom ceiling, roughly 1m x 1m.", source: "Service: Ceiling Repairs", status: "contacted" },
-    { id: "pl-demo-6", created_at: ago(60 * 24 * 5), updated_at: ago(60 * 24 * 1), name: "Mohammed Aziz", phone: "021 555 0133", suburb: "Ranui", service: "GIB Stopping & Plastering", timing: "Within a month", message: "Small job. 2 rooms ceiling plaster only.", source: "Contact page", status: "paid", paid_at: ago(60 * 24), job_value: 1495, notes: "Paid on the day" },
+    { id: "pl-demo-6", created_at: ago(60 * 24 * 5), updated_at: ago(60 * 24 * 1), name: "Mohammed Aziz", phone: "021 555 0133", suburb: "Ranui", service: "GIB Stopping & Plastering", timing: "Within a month", message: "Small job. 2 rooms ceiling plaster only.", source: "Contact page", status: "paid", paid_at: ago(60 * 24), job_value: 1495, margin: 640, notes: "Paid on the day" },
     { id: "pl-demo-7", created_at: ago(60 * 24 * 9), name: "Kevin Sanders", phone: "022 555 0104", suburb: "Bucklands Beach", service: "Plaster Repairs & Skim Coating", timing: "1 to 3 months", message: "Skim coat the lounge and hallway, old textured walls.", source: "Homepage hero", status: "won", job_value: 1700 },
     { id: "pl-demo-8", created_at: ago(60 * 24 * 12), name: "Chris Tane", phone: "021 555 0188", suburb: "Devonport", service: "GIB Stopping & Plastering", timing: "Just getting prices", message: "Three holes in a hallway wall, one is about 40 x 60.", source: "Contact page", status: "lost", notes: "Went with a mate" },
   ];
@@ -16782,9 +16782,9 @@ function plStale(l){
   const d = Math.floor((Date.now() - (Date.parse(l.updated_at || l.created_at) || Date.now())) / 864e5);
   return d >= (l.status === "won" ? 7 : 3) ? d : 0;
 }
-// Margin: the job's own %, else the business's usual %.
-const plMarginOf = (l) => { const m = l.margin_pct ?? (plBiz || []).find(b => b.key === (l.business || "plastering"))?.default_margin_pct; return m == null || m === "" ? null : Number(m); };
-const plProfitOf = (l) => { const m = plMarginOf(l); return m == null ? null : (Number(l.job_value) || 0) * m / 100; };
+// Margin: a dollar amount per job (sql/134, Rocky: no percentages).
+const plMarginOf = (l) => l.margin == null || l.margin === "" ? null : Number(l.margin);
+const plProfitOf = (l) => plMarginOf(l);
 function plCardHtml(l){
   const multi = (plBiz || []).filter(b => b.active).length > 1;
   const b = (plBiz || []).find(x => x.key === (l.business || "plastering"));
@@ -16804,7 +16804,7 @@ function plCardHtml(l){
     ${multi && plBizPick === "all" ? `<span class="plx-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>` : ""}
     <div class="plx-c-foot"><div class="plx-chips">
       ${l.job_value ? `<span class="plx-val">${escapeHtml(plMoney(l.job_value))}</span>` : ""}
-      ${l.job_value && (st === "won" || st === "paid") && plMarginOf(l) != null ? `<span class="plx-chip" title="Margin ${plMarginOf(l)}%">${escapeHtml(plMoney(plProfitOf(l)))} profit</span>` : ""}
+      ${plMarginOf(l) != null ? `<span class="plx-chip" title="Margin on this job">${escapeHtml(plMoney(plMarginOf(l)))} margin</span>` : ""}
       ${timing ? `<span class="plx-chip${timing === "ASAP" ? " hot" : ""}">${escapeHtml(timing)}</span>` : ""}
       ${est ? `<button type="button" class="plx-est ${est[1]}" data-est-open="${escapeHtml(e.id)}" title="Estimate #${e.number} · ${escapeHtml(estMoney(e.total))}">Estimate · ${escapeHtml(est[0])}</button>` : ""}
       ${stale ? `<span class="plx-stale" title="Nothing updated for ${stale} days">${st === "won" ? "Unpaid" : "Chase"} · ${stale}d</span>` : ""}
@@ -16832,8 +16832,8 @@ function plLeadHtml(l){
         <p class="pll-hint">Adds up on the board. Only Paid jobs count as money in.</p>
       </section>
       <section class="pll-sec"><h4>Margin</h4>
-        <label class="pll-money"><input type="number" inputmode="decimal" min="0" max="100" step="1" data-pll-margin value="${l.margin_pct ?? ""}" placeholder="${(() => { const d = (plBiz || []).find(b => b.key === (l.business || "plastering"))?.default_margin_pct; return d != null ? `Usual ${d}` : "e.g. 40"; })()}"><span>%</span></label>
-        <p class="pll-hint">${l.job_value && plMarginOf(l) != null ? `About <b>${escapeHtml(plMoney(plProfitOf(l)))}</b> profit on this job.` : "Leave it empty to use the business's usual margin (Settings)."}</p>
+        <label class="pll-money"><span>$</span><input type="number" inputmode="decimal" min="0" step="10" data-pll-margin value="${l.margin ?? ""}" placeholder="How much of it is margin?"></label>
+        <p class="pll-hint">Counts toward profit once the job is Paid.</p>
       </section>
       <section class="pll-sec"><h4>Notes</h4><textarea data-pll-notes rows="4" placeholder="Site visit time, what you quoted, anything else">${escapeHtml(l.notes || "")}</textarea></section>
       <section class="pll-sec">${estChipHtml(l)}</section>
@@ -16909,7 +16909,7 @@ function plDrawerHtml(){
     return `<header class="pld-head"><button type="button" class="pld-back" data-pld="home" aria-label="Back">‹</button><h3>${key === "new" ? "Add a business" : escapeHtml(b.name)}</h3><button type="button" class="pld-x" data-pld-close aria-label="Close">×</button></header>
       <div class="pld-body" data-biz-key="${escapeHtml(key)}">
         <p class="pld-note">These print on every estimate this business sends.</p>
-        ${[["name", "Business name", "e.g. Priceless Roofing"], ["legal_name", "Legal name", "e.g. Priceless Roofing Ltd"], ["gst_number", "GST number", "123-456-789"], ["phone", "Phone", "021 123 4567"], ["email", "Email", "hello@..."], ["website", "Website", "pricelessroofing.co.nz"], ["address", "Address (optional)", ""], ["default_margin_pct", "Usual margin % (used when a job has none)", "e.g. 40"]].map(([k, t, ph]) => `<label class="pld-field">${t}<input data-bf="${k}" value="${escapeHtml(b[k] || "")}" placeholder="${escapeHtml(ph)}"></label>`).join("")}
+        ${[["name", "Business name", "e.g. Priceless Roofing"], ["legal_name", "Legal name", "e.g. Priceless Roofing Ltd"], ["gst_number", "GST number", "123-456-789"], ["phone", "Phone", "021 123 4567"], ["email", "Email", "hello@..."], ["website", "Website", "pricelessroofing.co.nz"], ["address", "Address (optional)", ""]].map(([k, t, ph]) => `<label class="pld-field">${t}<input data-bf="${k}" value="${escapeHtml(b[k] || "")}" placeholder="${escapeHtml(ph)}"></label>`).join("")}
         <div class="pld-field">Colour<div class="pld-swatches">${PL_COLORS.map(c => `<button type="button" class="pld-sw${c === col ? " on" : ""}" style="--c:${c}" data-sw="${c}" aria-label="Colour"></button>`).join("")}</div><input type="hidden" data-bf="color" value="${escapeHtml(col)}"></div>
         ${key !== "new" ? `<p class="pld-key">Website key: <code>${escapeHtml(key)}</code> - the website sends this with each lead.</p>` : ""}
         ${key !== "new" ? plAdsSyncHtml(b) : ""}
@@ -17176,7 +17176,7 @@ async function plLeadChange(e){
   const lid = e.target.closest("[data-pll-id]")?.dataset.pllId;
   if (!lid) return;
   if (e.target.matches("[data-pll-value]")){ const v = e.target.value.trim(); await plSave(lid, { job_value: v === "" ? null : Math.max(0, Number(v)) }); renderPlasteringLeads(); }
-  if (e.target.matches("[data-pll-margin]")){ const v = e.target.value.trim(); await plSave(lid, { margin_pct: v === "" ? null : Math.min(100, Math.max(0, Number(v))) }); renderPlasteringLeads(); plDrawerRender(); }
+  if (e.target.matches("[data-pll-margin]")){ const v = e.target.value.trim(); await plSave(lid, { margin: v === "" ? null : Math.max(0, Number(v)) }); renderPlasteringLeads(); plDrawerRender(); }
   if (e.target.matches("[data-pll-notes]")){ await plSave(lid, { notes: e.target.value.trim() || null }); renderPlasteringLeads(); }
   if (e.target.matches("[data-pll-biz]")){ await plSave(lid, { business: e.target.value }); renderPlasteringLeads(); plDrawerRender(); }
 }
