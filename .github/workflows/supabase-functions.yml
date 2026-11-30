@@ -619,7 +619,7 @@ jobs:
           echo "Syncing Meta now:"
           curl -sS -m 200 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/ads-live" \
             -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
-            -H "x-cron-secret: $secret" --data '{"action":"meta_sync"}' | jq -c '{clients, synced, failed, left, flagged, texted, error}'
+            -H "x-cron-secret: $secret" --data '{"action":"meta_sync"}' | jq -c '{clients, synced, failed, left, flagged, error}'
           echo "Saved:"
           q "select (select count(distinct client_id) from meta_daily) as meta_clients, (select count(*) from meta_daily where day >= current_date - 7) as meta_days_7d, (select count(*) from meta_objects) as meta_rows, (select count(*) from google_accounts) as google_accounts, (select count(*) from google_accounts where client_id is not null) as google_linked, (select count(*) from google_objects where kind = 'keyword') as google_keywords, (select max(last_sync_at) from google_accounts) as google_last_sync" | jq -c '.[0]'
           echo "Meta sync status:"

@@ -7851,6 +7851,3 @@ small.ax-err{color:var(--ax-bad);}
 .cpx-tile > span{min-height:24px;}
 .cpx-steps .cp-step{width:22px;height:22px;font-size:14px;}
 .cpx .cp-stage select{width:auto;max-width:200px;}
-/* Ad cost jumps: the text line on the Meta page's Needs a look (Rocky, 30 Nov 2026) */
-.ax-textline{font-size:12.5px;color:var(--text2);margin:-6px 0 10px;}
-.ax-textline button{all:unset;cursor:pointer;color:var(--gold-deep);font-weight:700;text-decoration:underline;}

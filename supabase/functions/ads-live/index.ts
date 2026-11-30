@@ -14,12 +14,12 @@
 // in from a Google Ads script straight into submit_google_ads() (sql/138).
 // After each client: live ads whose cost per lead has suddenly jumped (adSpikes) are saved in
 // ad_alerts (one open alert per ad; numbers kept current; closed by themselves once the ad is paused
-// or back to normal), and new ones are texted to Rocky (trade_settings.alert_phone, unless
-// ad_alerts_on is off) between 7am and 9pm NZ, all in one text per run.
+// or back to normal). They're only flagged in the CRM (Today + the Meta page) - no texts
+// (Rocky, 30 Nov 2026: "dont give me texts about it but just flag it in the CRM").
 // Logs carry counts only.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { adSpikes, dailyRow, dayIn, objectRow, plainMetaError, spikeText, windows, type AdRow, type Spike } from "./logic.ts";
+import { adSpikes, dailyRow, dayIn, objectRow, plainMetaError, windows, type AdRow, type Spike } from "./logic.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -133,9 +133,7 @@ async function metaSync(admin: any, token: string, onlyId: string | null) {
     detail: { clients: seen, failed, synced },
     updated_at: now,
   }).eq("id", "meta");
-  let texted = 0;
-  try { texted = await textNewSpikes(admin, new Map((clients || []).map((c: any) => [c.id, c.name]))); } catch (_e) { /* the alerts are still on Today */ }
-  return { ok: true, clients: todo.length, synced, failed, left: Math.max(0, todo.length - synced - failed), flagged, texted };
+  return { ok: true, clients: todo.length, synced, failed, left: Math.max(0, todo.length - synced - failed), flagged };
 }
 
 async function syncClient(admin: any, token: string, clientId: string, account: string, target: number) {
@@ -220,20 +218,4 @@ async function saveSpikes(admin: any, clientId: string, spikes: Spike[], liveAds
     await admin.from("ad_alerts").update({ done_at: now, done_by: liveAds.has(r.ad_id) ? "Back to normal" : "Ad paused", updated_at: now }).eq("id", r.id);
   }
   return made;
-}
-
-// New alerts go to Rocky's phone in one text, 7am-9pm NZ (ones from overnight go in the morning).
-async function textNewSpikes(admin: any, names: Map<string, string>) {
-  const hour = Number(new Intl.DateTimeFormat("en-NZ", { timeZone: "Pacific/Auckland", hour: "numeric", hourCycle: "h23" }).format(new Date()));
-  if (hour < 7 || hour >= 21) return 0;
-  const { data: ts } = await admin.from("trade_settings").select("alert_phone, ad_alerts_on").eq("id", 1).maybeSingle();
-  if (!ts?.alert_phone || ts.ad_alerts_on === false) return 0;
-  const { data: open } = await admin.from("ad_alerts").select("*").is("texted_at", null).is("done_at", null).order("ratio", { ascending: false }).limit(20);
-  if (!open?.length) return 0;
-  const body = spikeText(open.map((a: any) => ({ client: String(names.get(a.client_id) || "A client").replace(/\s+(ltd|limited)\.?$/i, ""), s: a as Spike })), "https://rocky-toky.github.io/mr-priceless-crm/");
-  const { error } = await admin.from("trade_alerts").insert({ to_phone: ts.alert_phone, body });
-  if (error) return 0;
-  await admin.from("ad_alerts").update({ texted_at: new Date().toISOString() }).in("id", open.map((a: any) => a.id));
-  try { await admin.rpc("portal_kick"); } catch (_e) { /* the 5-minute tick sends it */ }
-  return open.length;
 }

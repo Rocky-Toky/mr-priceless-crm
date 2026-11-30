@@ -18227,8 +18227,6 @@ async function axLoad(){
     if (st.error) throw st.error;
     axData = { status: Object.fromEntries((st.data || []).map(s => [s.id, s])), md: axNums(md), mo: axNums(mo), ga: ga.data || [], gd: axNums(gd), go: axNums(go),
       targets: Object.fromEntries((se.data || []).filter(s => Number(s.target_cpl) > 0).map(s => [s.client_id, Number(s.target_cpl)])), gkey: key?.data || null };
-    const { data: ts } = await supabase.from("trade_settings").select("alert_phone, ad_alerts_on").eq("id", 1).maybeSingle();
-    axData.textSet = ts ? { phone: !!ts.alert_phone, on: ts.ad_alerts_on !== false } : null;
   } catch(err){ console.error(err); if (!axData) axErr = "Couldn't load the ad numbers. Check your connection and try again."; }
   finally { axLoading = false; }
 }
@@ -18331,18 +18329,11 @@ function axSortRows(rows, table, get){
 }
 const axCell = (m, o, x) => { if (!m) return "<td>-</td>"; const { txt, st } = axVal(m, o, x); return `<td class="num${st ? " st-" + st : ""}">${st && st !== "good" ? `<i aria-hidden="true">${AX_ICON[st]}</i>` : ""}${txt}</td>`; };
 const axFind = (list, k) => list.find(m => m.k === k);
-// Whether ad cost jumps are texted to Rocky (trade_settings.ad_alerts_on, to the Priceless leads mobile).
-function axTextLine(){
-  const ts = axData?.textSet;
-  if (!ts) return "";
-  if (!ts.phone) return `<p class="ax-textline">Get these as texts: add your mobile in Priceless leads → Settings.</p>`;
-  return `<p class="ax-textline">${ts.on ? "When an ad's cost per lead jumps, you get a text." : "Texts about ad cost jumps are off."} <button type="button" data-ax-adtext>${ts.on ? "Turn off" : "Turn on"}</button></p>`;
-}
 function axAlertsHtml(list, kind){
   const bad = list.filter(a => a.st === "bad").length;
   return `<section class="ax-card ax-alerts">
     <header><div><b>Needs a look</b><small>${list.length ? `${bad ? `${bad} to fix` : ""}${bad && list.length > bad ? " · " : ""}${list.length > bad ? `${list.length - bad} to watch` : ""}` : "Nothing's off right now"}</small></div></header>
-    ${kind.startsWith("meta") ? axTextLine() : ""}
+
     ${list.length ? `<ul>${list.slice(0, 8).map(a => `<li class="${a.st}"${a.open ? ` data-ax-${kind.startsWith("meta") ? "open" : "gopen"}="${escapeHtml(a.open)}" role="button" tabindex="0"` : ""}>
       <em class="ax-chip ${a.st}"><i aria-hidden="true">${AX_ICON[a.st]}</i>${AX_WORD[a.st]}</em>
       <div>${a.who && !kind.endsWith("-one") ? `<small>${escapeHtml(a.who)}</small>` : ""}<b>${escapeHtml(a.what)}</b><p>${escapeHtml(a.why)}</p><p class="ax-fix"><span>Do this:</span> ${escapeHtml(a.fix)}</p></div></li>`).join("")}</ul>
@@ -18396,8 +18387,8 @@ function axApp(ids, since, until, src){
   return out;
 }
 // Ads whose cost per lead has suddenly jumped (Rocky, 30 Nov 2026: "BB Build's CPL on a certain video has climbed
-// like crazy - this kind of shit needs to be flagged asap"). Same rule as adSpikes in supabase/functions/ads-live/logic.ts,
-// which saves them in ad_alerts for Today and the text - keep the two in step.
+// like crazy - this kind of shit needs to be flagged asap"; flagged in the CRM only, no texts). Same rule as adSpikes in
+// supabase/functions/ads-live/logic.ts, which saves them in ad_alerts for Today - keep the two in step.
 const AX_SPIKE = { mult: 1.8, minBaseLeads: 3, noLeadMult: 2, minSpend: 25, targetShare: 0.8 };
 function axAdSpikes(by, target){
   const m30 = new Map(by["30d"].map(a => [a.object_id, a])), out = new Map();
@@ -18900,16 +18891,11 @@ async function axCopy(text, btn, done){
   if (btn){ const was = btn.textContent; btn.textContent = done; setTimeout(() => { if (btn.isConnected) btn.textContent = was; }, 2400); }
 }
 async function axClick(e, kind){
-  const t = e.target.closest("[data-ax-adtext],[data-ax-period],[data-ax-metric],[data-ax-open],[data-ax-gopen],[data-ax-back],[data-ax-sync],[data-ax-sort],[data-ax-adf],[data-ax-kwf],[data-ax-termf],[data-ax-gtab],[data-ax-guide],[data-ax-copyscript],[data-ax-copyneg],[data-ax-copyid],[data-ax-hide],[data-ax-showhidden],[data-ax-linkto],[data-ax-retry]");
+  const t = e.target.closest("[data-ax-period],[data-ax-metric],[data-ax-open],[data-ax-gopen],[data-ax-back],[data-ax-sync],[data-ax-sort],[data-ax-adf],[data-ax-kwf],[data-ax-termf],[data-ax-gtab],[data-ax-guide],[data-ax-copyscript],[data-ax-copyneg],[data-ax-copyid],[data-ax-hide],[data-ax-showhidden],[data-ax-linkto],[data-ax-retry]");
   if (!t) return;
   if (t.matches("tr") && e.target.closest("select,button,a,input")) return;
   const d = t.dataset, k = kind;
   if (d.axRetry != null){ axErr = ""; axRenderNow(); return; }
-  if (d.axAdtext != null && axData?.textSet){
-    axData.textSet.on = !axData.textSet.on;
-    if (IS_CONFIGURED){ const { error } = await supabase.from("trade_settings").update({ ad_alerts_on: axData.textSet.on }).eq("id", 1); if (error) alert("Couldn't save that: " + error.message); }
-    return axRenderNow();
-  }
   if (d.axPeriod){ axPeriod = d.axPeriod; axKeep("mp_ax_period", axPeriod); }
   else if (d.axMetric){ axMetric[k] = d.axMetric; }
   else if (d.axOpen){ axSel.meta = d.axOpen; axAdFilter = "all"; window.scrollTo({ top: 0 }); }

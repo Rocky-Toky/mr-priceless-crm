@@ -2,9 +2,8 @@
 -- (Rocky, 30 Nov 2026: "BB Build's CPL on a certain video has climbed like crazy - this kind of
 -- shit needs to be flagged asap"). The ads-live sync (every 30 minutes) compares each live ad's
 -- last 3 / 7 days with the rest of its 30 days and keeps one open alert per ad here; Today lists
--- them at the top, the Meta page shows them, and new ones are texted to Rocky's mobile
--- (trade_settings.alert_phone - the same number as Priceless leads texts) 7am-9pm NZ unless
--- trade_settings.ad_alerts_on is switched off.
+-- them at the top and the Meta page shows them. No texts (Rocky: "just flag it in the CRM");
+-- trade_settings.ad_alerts_on and ad_alerts.texted_at are left over from the first version, unused.
 -- Run after 138. Safe to re-run.
 
 create table if not exists ad_alerts (
