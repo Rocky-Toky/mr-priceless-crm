@@ -8358,7 +8358,7 @@ function hwGuideHtml(g){
       <div class="hw-step-num">${i + 1}</div>
       <div class="hw-step-main">${s.title ? `<h3>${escapeHtml(s.title)}</h3>` : ""}<div class="hw-step-body playbook-content">${s.body ? renderPlaybookMarkdown(s.body, {}).html : `<p class="hw-muted">Nothing written for this step yet.</p>`}</div></div>
     </article>`;
-  return `${libCrumb("Guides")}
+  return `${libCrumb(g.topic === "ads" ? "Ads strategy" : "Guides")}
     <div class="page-header"><div><h2>${escapeHtml(g.row.title || "Untitled")}</h2><p>${escapeHtml(topic)} · ${g.steps.length} step${g.steps.length === 1 ? "" : "s"}</p></div>${hwCanEdit() ? `<button type="button" class="btn ghost hw-edit-btn" data-hw-edit="${g.row.id}">Edit guide</button>` : ""}</div>
     <div class="hw-read">
       ${g.steps.length > 1 ? `<nav class="hw-rail" aria-label="Steps">${g.steps.map((s, i) => `<button type="button" data-hw-jump="${i}"><span>${i + 1}</span>${escapeHtml(s.title || "Step " + (i + 1))}</button>`).join("")}</nav>` : ""}
@@ -18926,7 +18926,8 @@ function etListFor(kind){ return state.emailTemplates.filter(t => etKind(t) === 
    shelves; every item opens its own clean page with "‹ Library" back
    (.lib-crumb). Emails open in the email studio (renderEmailTemplates). */
 let libQ = "", libKind = "all";
-const LIB_KINDS = [["all", "Everything"], ["call", "On a call"], ["email", "Emails"], ["guide", "Guides"]];
+// The third shelf is Ads strategy (Rocky, 30 Nov 2026): only the guides with the Ads topic (Meta / Google ads).
+const LIB_KINDS = [["all", "Everything"], ["call", "On a call"], ["email", "Emails"], ["guide", "Ads strategy"]];
 const LIB_ICONS = {
   call: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
   email: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m3 7 9 6 9-6"/></svg>',
@@ -19037,7 +19038,7 @@ function renderLibrary(){
   if (!root) return;
   if (typeof ensureBuiltinPlaybooks === "function") ensureBuiltinPlaybooks();
   if (typeof ensureBuiltinEmailTemplates === "function") ensureBuiltinEmailTemplates();
-  const calls = libCalls(), emails = emAll(), guides = hwGuides();
+  const calls = libCalls(), emails = emAll(), guides = hwGuides().filter(g => g.topic === "ads");
   const written = guides.filter(g => g.steps.length), todo = guides.filter(g => !g.steps.length);
   const q = libQ.trim().toLowerCase();
   const counts = { all: calls.length + 1 + emails.length + guides.length, call: calls.length + 1, email: emails.length, guide: guides.length };
@@ -19080,7 +19081,7 @@ function renderLibrary(){
       ...(show("call") ? calls.filter(c => hit(c.title) || hit(c.text)).map(c => ({ kind: "call", attr: `data-lib-call="${c.key}"`, title: c.title, sub: `Call script · ${c.steps.length} steps` })) : []),
       ...(show("call") && hit("client app demo - show a prospect their app on a phone with example jobs") ? [{ kind: "call", attr: `data-lib-demo="open"`, title: "Client app demo", sub: "Show a prospect their app on a phone · opens in a new tab" }] : []),
       ...(show("email") ? emails.filter(t => hit(t.title) || hit(t.subject) || hit(t.body)).map(t => ({ kind: "email", attr: `data-lib-email="${t.id}"`, title: etSplit(t.title)[1] || "Untitled email", sub: `Email · ${emTag(t)}${t.subject ? " · " + libPlain(t.subject) : ""}` })) : []),
-      ...(show("guide") ? guides.filter(g => hit(g.row.title) || hit(g.row.content)).map(g => ({ kind: "guide", attr: `data-lib-guide="${g.row.id}"`, title: g.row.title || "Untitled", sub: `Guide · ${HW_TOPICS.find(t => t.key === g.topic)?.label || ""}${g.steps.length ? "" : " · not written yet"}` })) : []),
+      ...(show("guide") ? guides.filter(g => hit(g.row.title) || hit(g.row.content)).map(g => ({ kind: "guide", attr: `data-lib-guide="${g.row.id}"`, title: g.row.title || "Untitled", sub: `Ads strategy${g.steps.length ? "" : " · not written yet"}` })) : []),
     ];
     body = `<section class="lib-shelf"><div class="lib-shelf-head"><h2>${rows.length} result${rows.length === 1 ? "" : "s"} for "${escapeHtml(libQ.trim())}"</h2><button type="button" class="lib-link" data-lib-clear>Clear search</button></div>
       ${rows.length ? `<div class="lib-results">${rows.map(r => `<button type="button" class="lib-result" ${r.attr}><span class="lib-ico ${r.kind}">${LIB_ICONS[r.kind]}</span><span class="lib-r-text"><b>${escapeHtml(r.title)}</b><small>${escapeHtml(r.sub)}</small></span><span class="lib-r-go">${LIB_ICONS.arrow}</span></button>`).join("")}</div>`
@@ -19092,8 +19093,8 @@ function renderLibrary(){
       ${libDemoCard()}</section>`;
     if (show("email")) body += `<section class="lib-shelf"><div class="lib-shelf-head"><div><h2>Emails</h2><p>Pick one, fill in the yellow blanks, and copy it straight into Gmail.</p></div><button type="button" class="lib-btn" data-add-et="sales">${LIB_ICONS.plus}New email</button></div>
       <div class="lib-grid">${emails.map(emailCard).join("")}<button type="button" class="lib-add" data-add-et="sales"><span>${LIB_ICONS.plus}</span><b>Write a new email</b><small>Use [blanks] for anything that changes</small></button></div></section>`;
-    if (show("guide")) body += `<section class="lib-shelf"><div class="lib-shelf-head"><div><h2>How we work</h2><p>Every process, step by step.</p></div>${hwCanEdit() ? `<button type="button" class="lib-btn" data-lib-new-guide>${LIB_ICONS.plus}New guide</button>` : ""}</div>
-      ${written.length ? `<div class="lib-grid">${written.map(guideCard).join("")}</div>` : `<div class="lib-empty"><b>No guides written yet.</b></div>`}
+    if (show("guide")) body += `<section class="lib-shelf"><div class="lib-shelf-head"><div><h2>Ads strategy</h2><p>How we run Meta and Google ads, step by step.</p></div>${hwCanEdit() ? `<button type="button" class="lib-btn" data-lib-new-guide>${LIB_ICONS.plus}New strategy</button>` : ""}</div>
+      ${written.length ? `<div class="lib-grid">${written.map(guideCard).join("")}</div>` : `<div class="lib-empty"><b>No ads strategy written yet.</b></div>`}
       ${todo.length ? `<div class="lib-todo"><span>Still to write</span>${todo.map(g => `<button type="button" data-lib-guide="${g.row.id}"${hwCanEdit() ? ` data-edit="1"` : ""}>${escapeHtml(g.row.title || "Untitled")}</button>`).join("")}</div>` : ""}
     </section>`;
   }
@@ -19123,7 +19124,7 @@ function setupLibrary(){
     if (m) return libOpenEmail(m.dataset.libEmail);
     const g = e.target.closest("[data-lib-guide]");
     if (g) return libOpenGuide(g.dataset.libGuide, !!g.dataset.edit);
-    if (e.target.closest("[data-lib-new-guide]")){ hwOpen = null; hwTopic = "all"; goPage("how"); hwStartEdit(null); }
+    if (e.target.closest("[data-lib-new-guide]")){ hwOpen = null; hwTopic = "ads"; goPage("how"); hwStartEdit(null); }
   });
   document.addEventListener("input", (e) => {
     if (e.target.id === "lib-q"){ libQ = e.target.value; renderLibrary(); }
