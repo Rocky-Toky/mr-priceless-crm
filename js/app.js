@@ -7233,7 +7233,7 @@ async function moveOnbStage(c, stageKey){
 function postOnboardingStage(c){ return c.quote_target ? "quote_guarantee" : "live"; }
 async function finishOnboarding(c){
   const next = postOnboardingStage(c);
-  if (!confirm(`Finish onboarding for ${c.name} and move them to ${CLIENT_STAGE_MAP[next].label}?${c.ad_start_date ? "" : " Their ads start date will be set to today."}`)) return;
+  if (!confirm(`Move ${c.name} to Live? They'll come off Onboarding and onto the Clients board${next === "live" ? "" : ` (on their ${CLIENT_STAGE_MAP[next].label})`}.${c.ad_start_date ? "" : " Their ads start date will be set to today."}`)) return;
   const now = new Date().toISOString();
   const patch = { stage: next, stage_changed_at: now, updated_at: now };
   if (!c.ad_start_date) patch.ad_start_date = localDayStr();
@@ -7260,14 +7260,15 @@ const ONB_VIDEOS = {
   post: { id: "GUrlkjYM1Co", url: "https://youtu.be/GUrlkjYM1Co", key: "video_post", label: "Post-onboarding video", when: "Send after the kickoff call",
     msg: (first, url) => `Hi ${first}, here's a quick recap video of everything we've set up and how it all works from here: ${url}` },
 };
+// Rocky, 30 Nov 2026: "We really only need 3 stages - pre onboarding checklist, Kick off Call (this will
+// include most of everything) Technical Setup and then Live - and when they get moved to live they can be
+// taken out of the onboarding section". Live isn't a phase: Move to Live (finishOnboarding) takes them off.
 const ONB_PHASES = [
-  { key: "before", label: "Before kickoff", blurb: "Their accounts, their details and the pre-onboarding video", sections: ["Pre Setup", "Get Started"] },
-  { key: "kickoff", label: "Kickoff call", blurb: "What a good lead is for them, honest expectations and the catch-up rhythm", sections: ["Define What A Good Lead Looks Like For Them", "Set Honest Expectations", "Lock In The Ongoing Cadence"] },
-  { key: "access", label: "Access", blurb: "Into their Meta and Google Ads, ready to run", sections: ["Meta Access", "Google Ads Access"] },
-  { key: "app", label: "Their app", blurb: "Logged in, shown how it works, post-onboarding video sent", sections: ["Set Up Their App", "Show Them How It Works"] },
-  { key: "launch", label: "Launch", blurb: "Ad account in, test lead through, ads on", sections: ["Launch Prep"] },
+  { key: "pre", label: "Pre-onboarding checklist", blurb: "Their accounts, their details and the pre-onboarding video", sections: ["Pre Setup", "Get Started"] },
+  { key: "kickoff", label: "Kickoff call", blurb: "A good lead for them, honest expectations, the catch-up rhythm, and their app set up and shown", sections: ["Define What A Good Lead Looks Like For Them", "Set Honest Expectations", "Lock In The Ongoing Cadence", "Set Up Their App", "Show Them How It Works"] },
+  { key: "tech", label: "Technical setup", blurb: "Into their Meta and Google Ads, test lead through, ads ready to go", sections: ["Meta Access", "Google Ads Access", "Launch Prep"] },
 ];
-const ONB_PHASE_COLORS = ["#b8862a", "#3d6b96", "#7b4fb8", "#c2410c", "#2f7d4f"];
+const ONB_PHASE_COLORS = ["#b8862a", "#3d6b96", "#7b4fb8", "#2f7d4f"];
 function onbPhases(c){
   return ONB_PHASES.map((ph, i) => {
     const steps = ONBOARDING_STEPS.filter(s => ph.sections.includes(s.section));
@@ -7340,7 +7341,9 @@ function renderOnboarding(){
       <header><span class="obh-num">${i + 1}</span><div><b>${escapeHtml(ph.label)}</b><small>${escapeHtml(ph.blurb)}</small></div><em>${list.length}</em></header>
       <div class="obh-cards">${list.map(c => obhCardHtml(c, st(c))).join("") || `<p class="obh-none">Nobody here</p>`}</div>
     </section>`;
-  }).join("");
+  }).join("") + `<section class="obh-col obh-live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}">
+      <header><span class="obh-num">✓</span><div><b>Live</b><small>Ads on. Press Move to Live on their card and they leave Onboarding for the Clients board.</small></div></header>
+    </section>`;
   board.className = "obh";
   board.innerHTML = `<section class="obh-videos">${vidCard("pre")}${vidCard("post")}</section>
     ${clients.length ? `<h3 class="obh-h">Where everyone's up to</h3><div class="obh-journey">${cols}</div>` : ""}`;
@@ -7359,8 +7362,8 @@ function obhCardHtml(c, { ls, op }){
       <div class="obh-ringwrap">${onbRingSvg(op.pct, 46, 5)}<b>${op.pct}%</b></div>
       <div class="obh-id"><b>${escapeHtml(c.name)}</b><small>Day ${ls.daysIn + 1}${a ? ` · ${escapeHtml(a.label)}` : ""}</small></div>
     </div>
-    ${ready ? `<button type="button" class="btn gold sm obh-finish" data-action="onb-finish" data-id="${c.id}">Finish onboarding →</button>`
-      : op.next ? `<p class="obh-next"><small>Next</small>${escapeHtml(op.next.label)}</p>` : ""}
+    ${!ready && op.next ? `<p class="obh-next"><small>Next</small>${escapeHtml(op.next.label)}</p>` : ""}
+    <button type="button" class="btn ${ready ? "gold" : "ghost"} sm obh-finish" data-action="onb-finish" data-id="${c.id}">Move to Live →</button>
     <div class="obh-chips">${vchip("pre")}${vchip("post")}${tone ? `<span class="obh-status ${tone}">${escapeHtml(ls.status.label)}</span>` : ""}</div>
   </article>`;
 }
@@ -7507,7 +7510,8 @@ function onbChecklistHtml(c, inline = false){
     </li>`;
   };
   const stepper = op.phases.map((x, i) => `<button type="button" class="obc-ph${i === sel ? " on" : ""}${x.complete ? " done" : i === op.current ? " now" : ""}" style="--pc:${ONB_PHASE_COLORS[i]}" data-action="onb-phase" data-id="${c.id}" data-phase="${i}">
-      <span class="obc-ph-dot">${x.complete ? TASK_CHECK_SVG : i + 1}</span><span class="obc-ph-txt"><b>${escapeHtml(x.label)}</b><small>${x.done}/${x.total}</small></span></button>`).join("");
+      <span class="obc-ph-dot">${x.complete ? TASK_CHECK_SVG : i + 1}</span><span class="obc-ph-txt"><b>${escapeHtml(x.label)}</b><small>${x.done}/${x.total}</small></span></button>`).join("")
+    + `<button type="button" class="obc-ph obc-ph-live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}" data-action="onb-finish" data-id="${c.id}"><span class="obc-ph-dot">✓</span><span class="obc-ph-txt"><b>Live</b><small>Move them over</small></span></button>`;
   const sections = ph.sections.map(name => {
     const steps = ph.steps.filter(s => s.section === name);
     if (!steps.length) return "";
@@ -7521,9 +7525,9 @@ function onbChecklistHtml(c, inline = false){
         <div class="obc-head">
           <span class="obc-eyebrow">Onboarding · day ${launchState(c).daysIn + 1}</span>
           <h3>${op.allDone ? "All set - ready to go live" : `Up to: ${escapeHtml(op.phases[op.current].label)}`}</h3>
-          <p>${op.allDone ? "Every step's ticked off. Finish onboarding to move them to their next stage." : op.next ? `Next: ${escapeHtml(op.next.label)}` : ""}</p>
+          <p>${op.allDone ? "Every step's ticked off. Move them to Live and they'll come off Onboarding." : op.next ? `Next: ${escapeHtml(op.next.label)}` : ""}</p>
           <div class="obc-acts">
-            <button type="button" class="btn ${op.allDone ? "gold" : "ghost"} sm" data-action="onb-finish" data-id="${c.id}">Finish onboarding →</button>
+            <button type="button" class="btn ${op.allDone ? "gold" : "ghost"} sm" data-action="onb-finish" data-id="${c.id}">Move to Live →</button>
             <button type="button" class="btn ghost sm" data-action="onb-pack" data-id="${c.id}">Welcome pack</button>
             ${inline ? "" : `<button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button>`}
           </div>
@@ -7535,7 +7539,7 @@ function onbChecklistHtml(c, inline = false){
         ${sections}
         <footer class="obc-nav">
           ${sel > 0 ? `<button type="button" class="btn ghost sm" data-action="onb-phase" data-id="${c.id}" data-phase="${sel - 1}">‹ ${escapeHtml(op.phases[sel - 1].label)}</button>` : "<span></span>"}
-          ${sel < ONB_PHASES.length - 1 ? `<button type="button" class="btn ${ph.complete ? "gold" : "ghost"} sm" data-action="onb-phase" data-id="${c.id}" data-phase="${sel + 1}">${escapeHtml(op.phases[sel + 1].label)} ›</button>` : ""}
+          ${sel < ONB_PHASES.length - 1 ? `<button type="button" class="btn ${ph.complete ? "gold" : "ghost"} sm" data-action="onb-phase" data-id="${c.id}" data-phase="${sel + 1}">${escapeHtml(op.phases[sel + 1].label)} ›</button>` : `<button type="button" class="btn ${op.allDone ? "gold" : "ghost"} sm" data-action="onb-finish" data-id="${c.id}">Move to Live ›</button>`}
         </footer>
       </section>
     </div>`;
