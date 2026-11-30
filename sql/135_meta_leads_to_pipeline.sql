@@ -26,7 +26,7 @@ declare
   v_deal uuid;
   v_digits text := right(regexp_replace(coalesce(l.phone, ''), '\D', '', 'g'), 9);
   v_name text := coalesce(nullif(btrim(l.name), ''), nullif(btrim(l.business), ''), 'Facebook lead');
-  v_stage text := case l.status when 'contacted' then 'contacted' when 'booked' then 'qualified'
+  v_stage text := case l.status when 'booked' then 'qualified'
                     when 'not_a_fit' then 'disqualified' when 'lost' then 'closed_lost' else 'new_lead' end;
   v_at timestamptz := coalesce(l.created_at, now());
 begin
@@ -93,6 +93,9 @@ begin
     perform public.inbound_lead_deal(l);
   end loop;
 end $$;
+
+-- The Contacted stage was dropped (Rocky, 30 Nov 2026): anything there goes back to New lead.
+update deals set stage = 'new_lead', updated_at = now() where stage = 'contacted';
 
 select (select count(*) from inbound_leads) as inbound_leads,
        (select count(*) from deals where inbound_lead_id is not null) as deals_from_leads,

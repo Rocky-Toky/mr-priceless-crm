@@ -17,8 +17,7 @@ const TABLES_WITH_CREATED_BY = new Set(["contacts", "cold_calls", "deals", "dial
 const TABLES_WITH_USER_ID = new Set(["dial_prospects", "tasks"]);
 
 const STAGES = [
-  { key: "new_lead", label: "New lead" },
-  { key: "contacted", label: "Contacted" },
+  { key: "new_lead", label: "New lead" }, // Contacted was dropped (Rocky, 30 Nov 2026)
   { key: "qualified", label: "Meeting Booked" },
   { key: "no_show", label: "No Show" },
   { key: "proposal", label: "Proposal Meeting" },
@@ -695,7 +694,7 @@ function seedDemo(){
   const dealKauriRevShare = uid();
   state.deals = [
     { id:uid(), contact_id:null, contact_name:"Dean Harris", title:"Harris Built", contract_type:"retainer", value:0, stage:"new_lead", source:"inbound", lead_source:"meta", meta_lead_id:"demo1", notes:"", created_at:new Date(Date.now()-8*60e3).toISOString(), updated_at:new Date().toISOString(), lead_info:{ form:"Free growth call", ad:"Builders - 10 quote guarantee", came_in:new Date(Date.now()-8*60e3).toISOString(), phone:"+64 21 555 0199", answers:[{ q:"What trade are you in?", a:"Builder" }, { q:"How many jobs do you want a month?", a:"4-6" }, { q:"How big is your team?", a:"2-5" }] } },
-    { id:uid(), contact_id:null, contact_name:"Kim Tuhoe", title:"Tuhoe Concrete", contract_type:"retainer", value:0, stage:"contacted", source:"inbound", lead_source:"meta", meta_lead_id:"demo2", notes:"", created_at:new Date(Date.now()-5*3600e3).toISOString(), updated_at:new Date().toISOString(), lead_info:{ form:"Free growth call", came_in:new Date(Date.now()-5*3600e3).toISOString(), answers:[{ q:"How many jobs do you want a month?", a:"10+" }] } },
+    { id:uid(), contact_id:null, contact_name:"Kim Tuhoe", title:"Tuhoe Concrete", contract_type:"retainer", value:0, stage:"new_lead", source:"inbound", lead_source:"meta", meta_lead_id:"demo2", notes:"", created_at:new Date(Date.now()-5*3600e3).toISOString(), updated_at:new Date().toISOString(), lead_info:{ form:"Free growth call", came_in:new Date(Date.now()-5*3600e3).toISOString(), answers:[{ q:"How many jobs do you want a month?", a:"10+" }] } },
     { id:deal1, contact_id:c1, contact_name:"Aroha Ngata", title:"Kauri - Full funnel rebuild", contract_type:"profit_share", percentage:15, value:0, stage:"negotiation", assignee:"rocky", notes:"", created_at:new Date(Date.now()-86400e3*14).toISOString(), updated_at:new Date().toISOString() },
     { id:uid(), contact_id:c2, contact_name:"Ben Whitfield", title:"Summit Dental - Meta Ads retainer", contract_type:"retainer", value:2200, stage:"qualified", assignee:"max", notes:"", created_at:new Date(Date.now()-86400e3*20).toISOString(), updated_at:new Date().toISOString() },
     { id:uid(), contact_id:c3, contact_name:"Priya Chand", title:"Chand Legal - SEO + Ads", contract_type:"retainer", value:3600, stage:"proposal", assignee:"rocky", notes:"", created_at:new Date(Date.now()-86400e3*1).toISOString(), updated_at:new Date().toISOString() },
