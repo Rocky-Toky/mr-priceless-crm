@@ -7056,3 +7056,34 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
 .dd-lead-ans dd{margin:2px 0 0;font-size:14.5px;font-weight:600;color:var(--text);}
 .dd-lead-ad{margin:12px 0 0;font-size:13px;color:var(--text2);}
 .dd-lead-ad b{color:var(--text);margin-right:4px;}
+
+/* Priceless leads: Sync Google ads button + guide (30 Nov 2026) */
+.plx-g{width:18px;height:18px;flex:none;}
+.plx-adsbtn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:#fff;color:#17130a;font:inherit;font-size:13.5px;font-weight:750;cursor:pointer;white-space:nowrap;transition:transform .15s,box-shadow .15s;}
+.plx-adsbtn:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.25);}
+.plx-adsbtn.ok{background:rgba(255,255,255,.08);color:#fff6e0;}
+.plx-kpi-ads{font:inherit;text-align:left;color:inherit;cursor:pointer;transition:background .15s,border-color .15s;}
+.plx-kpi-ads:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25);}
+.pla-biz{display:flex;flex-wrap:wrap;gap:8px;}
+.pla-biz button{display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border-radius:999px;border:1px solid var(--line);background:var(--white);font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;}
+.pla-biz button.on{background:#17130a;color:#fff6e0;border-color:#17130a;}
+.pla-biz i{width:9px;height:9px;border-radius:50%;}
+.pla-dot{width:7px;height:7px;border-radius:50%;background:var(--success);}
+.pla-status{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;background:#fff7e8;border:1px solid var(--gold-border);}
+.pla-status.ok{background:#e9f5ee;border-color:#bfe0cb;}
+.pla-status .plx-g{width:26px;height:26px;}
+.pla-status div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.pla-status b{font-size:15px;}
+.pla-status span{font-size:13px;color:var(--text2);}
+.pla-status .pld-ghost{padding:9px 12px;font-size:13px;white-space:nowrap;}
+.pla-steps{list-style:none;counter-reset:pla;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;}
+.pla-steps li{counter-increment:pla;position:relative;padding:12px 14px 12px 50px;border-radius:14px;background:var(--white);border:1px solid var(--line);display:flex;flex-direction:column;gap:6px;}
+.pla-steps li::before{content:counter(pla);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;background:#17130a;color:#fff6e0;display:grid;place-items:center;font-size:13px;font-weight:800;}
+.pla-steps b{font-size:15px;}
+.pla-steps small{font-size:13.5px;line-height:1.5;color:#3f3b33;}
+.pla-steps code{background:#f2efe7;padding:1px 5px;border-radius:5px;}
+.pla-link{text-align:center;text-decoration:none;color:var(--text);}
+.pla-help{border:1px solid var(--line);border-radius:14px;background:var(--white);padding:12px 14px;font-size:13.5px;}
+.pla-help summary{font-weight:750;cursor:pointer;}
+.pla-help ul{margin:10px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:6px;line-height:1.45;}
+@media (max-width:760px){.plx-adsbtn span{display:none}.plx-adsbtn{padding:0 12px}}
