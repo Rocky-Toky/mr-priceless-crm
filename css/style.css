@@ -7013,3 +7013,4 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
   .plx-flow b{font-size:16px;margin:auto;}
 }
 @media (min-width:821px){ .plx-title p{display:none;} .plx-top-row{align-items:center;} .plx-kpis{margin-top:14px;} }
+.inb-hint{margin-top:6px;padding:10px 14px;border-radius:12px;background:#fbf3dc;color:#5c4a18;font-size:14px;line-height:1.5;}

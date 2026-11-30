@@ -16350,6 +16350,7 @@ function inbSetupHtml(){
   return `<section class="inb-setup">
     <h3>${!picked.length ? "Connect your Facebook lead forms" : st.last_error ? "Fix the Meta connection" : "Change the Facebook page"}</h3>
     ${st.last_error ? `<p class="inb-err">${escapeHtml(st.last_error)}</p>` : `<p>Pick the Facebook page your Mr Priceless ads run from. Every lead from its lead forms then lands here within 5 minutes, plus the last 90 days.</p>`}
+    <p class="inb-hint"><b>Don't see the Mr Priceless page?</b> It has to be shared with our Meta system user first: Meta Business Settings → Accounts → Pages → Mr Priceless → Assign people → pick the system user → turn on full control. Then press Refresh the list.</p>
     ${pages.length ? `<div class="inb-pages">${pages.map(p => `<label class="inb-page"><input type="checkbox" value="${escapeHtml(p.id)}" ${picked.includes(p.id) ? "checked" : ""}> ${escapeHtml(p.name)}</label>`).join("")}</div>
       <div class="inb-setup-acts"><button type="button" class="btn gold" data-inb-pick>${inbBusy === "pick" ? "Connecting…" : "Use these pages"}</button><button type="button" class="btn ghost" data-inb-pages>${inbBusy === "pages" ? "Looking…" : "Refresh the list"}</button>${picked.length ? `<button type="button" class="btn ghost" data-inb-setup-close>Cancel</button>` : ""}</div>`
       : `<div class="inb-setup-acts"><button type="button" class="btn gold" data-inb-pages>${inbBusy === "pages" ? "Looking…" : "Find my Facebook pages"}</button></div>
