@@ -3353,6 +3353,7 @@ function renderDealStageCol(stage){
           <div class="deal-card-foot">
             <span class="deal-value">${dealValueLabel(d)}</span>
             ${d.assignee && ASSIGNEES[d.assignee] ? `<span class="badge ${ASSIGNEES[d.assignee].cls}">${ASSIGNEES[d.assignee].label}</span>` : ""}
+            <label class="deal-stage-pick" title="Move to another stage"><select data-deal-stage="${d.id}" aria-label="Stage">${STAGES.map(st => `<option value="${st.key}"${st.key === d.stage ? " selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}</select></label>
             ${callButtonHtml(primaryContact?.phone || d.lead_info?.phone, primaryContact?.name || d.contact_name)}
             <button class="icon-btn deal-month-btn" data-action="deal-month-pick" data-id="${d.id}" title="Move to a month">${ICONS.calendar}</button>
           </div>
@@ -20500,7 +20501,14 @@ function setupModals(){
     if (!IS_CONFIGURED) return; renderAll();
   });
 
+  // The stage dropdown on a pipeline card (Rocky, 30 Nov 2026): picking a stage
+  // moves the deal (Meeting Booked opens the booking form, Lost asks why).
+  document.body.addEventListener("change", (e) => {
+    const sel = e.target.closest?.("[data-deal-stage]");
+    if (sel) changeDealStage(sel.dataset.dealStage, sel.value);
+  });
   document.body.addEventListener("click", async (e) => {
+    if (e.target.closest(".deal-stage-pick")) return;
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
     const { action, id, outcome } = btn.dataset;

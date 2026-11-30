@@ -7089,3 +7089,9 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
 @media (max-width:760px){.plx-adsbtn span{display:none}.plx-adsbtn{padding:0 12px}}
 .deal-book-btn{display:block;width:100%;margin-top:10px;padding:8px 10px;border-radius:10px;border:1px dashed var(--gold-border);background:#fff7e3;color:#7a5a12;font:inherit;font-size:12.5px;font-weight:750;cursor:pointer;}
 .deal-book-btn:hover{background:var(--gold-bright);color:#17130a;border-style:solid;}
+/* Stage dropdown on pipeline cards: shows on hover (always on touch screens) */
+.deal-stage-pick{position:relative;display:inline-flex;margin-left:auto;opacity:0;transition:opacity .15s;}
+.deal-card:hover .deal-stage-pick,.deal-stage-pick:focus-within{opacity:1;}
+@media (hover:none){.deal-stage-pick{opacity:1;}}
+.deal-stage-pick select{appearance:none;-webkit-appearance:none;height:34px;max-width:132px;padding:0 26px 0 10px;border-radius:10px;border:1px solid var(--line);background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a6a45' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center/12px;font:inherit;font-size:12.5px;font-weight:700;color:var(--text);cursor:pointer;text-overflow:ellipsis;}
+.deal-stage-pick select:hover{border-color:var(--gold-border);}
