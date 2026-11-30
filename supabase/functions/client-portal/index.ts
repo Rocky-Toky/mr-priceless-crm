@@ -176,24 +176,24 @@ async function twilioText(to: string, body: string): Promise<string | null> {
     return String(out?.message || `Twilio returned ${res.status}`).slice(0, 200);
   } catch (e) { return String((e as any)?.message || e).slice(0, 200); }
 }
-// Twilio first once its three secrets are set (30 Nov 2026: moving texts off GoHighLevel),
-// with our GoHighLevel number as the back-up; GoHighLevel alone until then.
+// TWILIO_FIRST: Twilio before our GoHighLevel number. Off since 30 Nov 2026: Twilio's overseas
+// number reaches NZ phones from a different short code each time and lands in spam, so
+// GoHighLevel sends first again and Twilio is only the back-up.
+const TWILIO_FIRST = false;
 async function sendText(to: string, body: string, name = ""): Promise<string | null> {
   const twilioOn = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
+  const ghlOn = !!(GHL_TOKEN && GHL_LOCATION);
+  const order: ("twilio" | "ghl")[] = TWILIO_FIRST ? ["twilio", "ghl"] : ["ghl", "twilio"];
+  const errs: string[] = [];
   lastVia = null;
-  let twErr: string | null = null;
-  if (twilioOn) {
-    lastVia = "twilio";
-    twErr = await twilioText(to, body);
-    if (!twErr) return null;
+  for (const via of order) {
+    if (via === "twilio" ? !twilioOn : !ghlOn) continue;
+    lastVia = via;
+    const err = via === "twilio" ? await twilioText(to, body) : await ghlText(to, body, name);
+    if (!err) return null;
+    errs.push(`${via === "twilio" ? "Twilio" : "GoHighLevel"}: ${err}`);
   }
-  if (GHL_TOKEN && GHL_LOCATION) {
-    lastVia = "ghl";
-    const ghlErr = await ghlText(to, body, name);
-    if (!ghlErr) return null;
-    return twErr ? `Twilio: ${twErr} / GoHighLevel: ${ghlErr}` : ghlErr;
-  }
-  return twErr || "Texts aren't set up";
+  return errs.length ? errs.join(" / ") : "Texts aren't set up";
 }
 // Every text (or try) goes in portal_texts, so the CRM can show them all.
 async function logText(admin: any, row: Record<string, unknown>) {
