@@ -1,0 +1,68 @@
+/* Mr Priceless - the sales demo page (portal/demo.html): the client app in a
+   phone, on the dark gold waves, with what it does beside it. */
+:root{
+  --gold:#b8912c; --gold-bright:#e8c468; --cream:#fff6e0; --cream2:rgba(255,240,210,.72);
+  --display:'Cabinet Grotesk',-apple-system,BlinkMacSystemFont,sans-serif;
+  --body:'General Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
+body{font-family:var(--body);background:#0b0a08;color:var(--cream);-webkit-font-smoothing:antialiased;overflow:hidden;}
+button,input,select{font:inherit;}
+#dm-waves{position:fixed;inset:0;width:100%;height:100%;z-index:0;}
+.dm{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,520px) auto;justify-content:center;align-items:center;gap:clamp(32px,6vw,96px);height:100%;padding:24px clamp(24px,4vw,56px);}
+
+/* the words */
+.dm-side{display:flex;flex-direction:column;gap:18px;max-width:520px;}
+.dm-logo{height:34px;width:auto;align-self:flex-start;opacity:.95;}
+.dm-kicker{margin-top:10px;font-size:12.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-bright);}
+.dm-side h1{font-family:var(--display);font-size:clamp(36px,3.6vw,54px);line-height:1.02;letter-spacing:-.025em;color:#fff;}
+.dm-lead{font-size:17px;line-height:1.55;color:var(--cream2);max-width:46ch;}
+.dm-points{list-style:none;display:flex;flex-direction:column;gap:12px;margin-top:4px;}
+.dm-points li{display:flex;align-items:flex-start;gap:14px;}
+.dm-points i{display:grid;place-items:center;width:30px;height:30px;flex-shrink:0;border-radius:50%;background:rgba(232,196,104,.14);border:1px solid rgba(232,196,104,.4);font-style:normal;font-size:13.5px;font-weight:700;color:var(--gold-bright);}
+.dm-points div{display:flex;flex-direction:column;gap:1px;padding-top:4px;}
+.dm-points b{font-size:16px;color:#fff;}
+.dm-points span{font-size:14.5px;color:var(--cream2);}
+.dm-try{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;}
+.dm-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:52px;padding:0 22px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:var(--cream);font-size:15.5px;font-weight:650;cursor:pointer;transition:background .15s,transform .12s,box-shadow .2s;}
+.dm-btn:hover{background:rgba(255,255,255,.13);}
+.dm-btn:active{transform:translateY(1px);}
+.dm-btn svg{width:18px;height:18px;}
+.dm-btn.gold{background:linear-gradient(160deg,#f0d27c 0%,var(--gold-bright) 40%,var(--gold) 100%);border-color:transparent;color:#17130a;box-shadow:0 10px 30px rgba(232,196,104,.25),inset 0 1px 0 rgba(255,255,255,.45);}
+.dm-btn.gold:hover{box-shadow:0 14px 38px rgba(232,196,104,.36),inset 0 1px 0 rgba(255,255,255,.45);}
+.dm-setup{border-top:1px solid rgba(255,255,255,.12);padding-top:14px;}
+.dm-setup summary{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:650;color:var(--cream2);cursor:pointer;list-style:none;}
+.dm-setup summary::-webkit-details-marker{display:none;}
+.dm-setup summary::after{content:"";width:7px;height:7px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s;}
+.dm-setup[open] summary::after{transform:translateY(1px) rotate(-135deg);}
+.dm-setup summary:hover{color:#fff;}
+.dm-form{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;margin-top:12px;}
+.dm-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--cream2);}
+.dm-form input,.dm-form select{height:44px;padding:0 12px;border-radius:11px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff;font-size:15px;text-transform:none;letter-spacing:0;outline:none;}
+.dm-form input:focus,.dm-form select:focus{border-color:var(--gold-bright);box-shadow:0 0 0 3px rgba(232,196,104,.2);}
+.dm-form select option{color:#15130f;}
+.dm-note{font-size:12.5px;color:rgba(255,240,210,.45);}
+
+/* the phone */
+.dm-stage{display:flex;flex-direction:column;align-items:center;gap:14px;}
+.dm-scale{--k:1;width:calc(418px * var(--k));height:calc(872px * var(--k));}
+.dm-phone{width:418px;height:872px;padding:13px;border-radius:66px;transform:scale(var(--k));transform-origin:top left;
+  background:linear-gradient(145deg,#3a3a3e 0%,#1b1b1e 30%,#0c0c0e 60%,#2a2a2e 100%);
+  box-shadow:0 0 0 1.5px #4a4a50,0 40px 90px rgba(0,0,0,.6),0 12px 30px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.08),0 0 120px rgba(232,196,104,.12);}
+.dm-screen{position:relative;width:392px;height:846px;border-radius:54px;overflow:hidden;background:#09090a;display:flex;flex-direction:column;}
+.dm-status{position:relative;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;height:50px;padding:6px 32px 0 40px;background:#09090a;color:#fff;font-size:16px;font-weight:600;}
+.dm-status b{font-weight:600;letter-spacing:-.01em;}
+.dm-island{position:absolute;left:50%;top:11px;width:122px;height:35px;margin-left:-61px;border-radius:20px;background:#000;}
+.dm-icons{display:flex;align-items:center;gap:6px;}
+.dm-icons svg{display:block;}
+.dm-icons .bat{position:relative;width:26px;height:12px;border-radius:4px;border:1.5px solid rgba(255,255,255,.5);}
+.dm-icons .bat::before{content:"";position:absolute;inset:1.5px;right:5px;border-radius:2px;background:#fff;}
+.dm-icons .bat::after{content:"";position:absolute;right:-4px;top:3px;width:2px;height:4px;border-radius:0 1px 1px 0;background:rgba(255,255,255,.5);}
+#dm-frame{flex:1;width:100%;border:0;background:#f7f5f0;display:block;}
+.dm-home{position:absolute;left:50%;bottom:8px;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(20,20,20,.55);pointer-events:none;}
+.dm-cap{font-size:13.5px;color:var(--cream2);}
+
+@media (max-height:720px){ .dm-points span{display:none;} .dm-side{gap:14px;} .dm-lead{font-size:15.5px;} }
+@media (max-width:1100px){ .dm-form{grid-template-columns:1fr 1fr;} .dm-form label:first-child{grid-column:1 / -1;} }
+@media (prefers-reduced-motion: reduce){ .dm-btn{transition:none;} }
