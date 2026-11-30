@@ -6957,3 +6957,59 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
 .plx-chips{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:5px;}
 .plx-chips > *{flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .plx-chips:empty{display:none;}
+
+/* ───────── Priceless leads board, round 2 (Rocky: "no visual appeal") ─────────
+   Colour does the work: a pipeline flow bar in the header, solid gradient
+   stage headers, stage-tinted columns and cards, richer avatars. */
+.plx-flow{display:flex;gap:4px;margin-top:14px;height:46px;}
+.plx-flow button{--sc:#a39c8c;position:relative;flex-basis:0;min-width:64px;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;border-radius:10px;background:linear-gradient(135deg,color-mix(in srgb,var(--sc) 92%,#fff),color-mix(in srgb,var(--sc) 70%,#000));color:#fff;font:inherit;cursor:pointer;overflow:hidden;transition:transform .15s,filter .15s;box-shadow:inset 0 1px 0 rgba(255,255,255,.25);}
+.plx-flow button:first-child{border-radius:12px 6px 6px 12px;}
+.plx-flow button:last-child{border-radius:6px 12px 12px 6px;}
+.plx-flow button:hover{filter:brightness(1.1);transform:translateY(-1px);}
+.plx-flow b{font-family:var(--font-display);font-size:20px;font-weight:800;line-height:1;}
+.plx-flow span{font-size:12.5px;font-weight:700;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+.plx-board{gap:14px;}
+.plx-col{background:linear-gradient(180deg,color-mix(in srgb,var(--sc) 11%,#fbf9f4) 0%,color-mix(in srgb,var(--sc) 4%,#f6f3ec) 220px);border:1px solid color-mix(in srgb,var(--sc) 18%,transparent);border-radius:20px;overflow:hidden;}
+.plx-col-head{margin:8px 8px 10px;padding:12px 14px;border-radius:14px;gap:10px;background:linear-gradient(135deg,color-mix(in srgb,var(--sc) 95%,#fff),color-mix(in srgb,var(--sc) 72%,#000));color:#fff;box-shadow:0 8px 18px color-mix(in srgb,var(--sc) 30%,transparent),inset 0 1px 0 rgba(255,255,255,.25);}
+.plx-col-head > div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;}
+.plx-col-head b{font-family:var(--font-display);font-size:17px;font-weight:800;letter-spacing:-.01em;color:#fff;}
+.plx-col-head em{margin:0;font-style:normal;font-size:12.5px;font-weight:700;color:rgba(255,255,255,.85);}
+.plx-col[data-pl-col="won"] .plx-col-head em{color:rgba(255,255,255,.92);}
+.plx-col-head .plx-n{min-width:34px;height:34px;padding:0 8px;border-radius:11px;background:rgba(255,255,255,.2);font-family:var(--font-display);font-size:17px;font-weight:800;line-height:34px;color:#fff;}
+.plx-col[data-pl-col="new"] .plx-col-head{color:#1d1606;}
+.plx-col[data-pl-col="new"] .plx-col-head b{color:#1d1606;}
+.plx-col[data-pl-col="new"] .plx-col-head em{color:rgba(29,22,6,.72);}
+.plx-col[data-pl-col="new"] .plx-col-head .plx-n{background:rgba(255,255,255,.4);color:#1d1606;}
+.plx-col.flash{animation:plxFlash 1s ease;}
+@keyframes plxFlash{0%,100%{box-shadow:none;}30%{box-shadow:0 0 0 3px var(--sc);}}
+.plx-col.pl-over{background:color-mix(in srgb,var(--sc) 16%,#fff);box-shadow:inset 0 0 0 2px var(--sc);}
+.plx-empty{border-color:color-mix(in srgb,var(--sc) 30%,transparent);color:color-mix(in srgb,var(--sc) 70%,#57524a);background:rgba(255,255,255,.4);}
+
+.plx-card{--sc:#a39c8c;padding:13px 13px 11px 15px;border-radius:16px;border:1px solid rgba(20,15,5,.06);box-shadow:0 1px 2px rgba(20,15,5,.05),0 4px 14px rgba(20,15,5,.05);}
+.plx-card::before,.plx-card.st-new::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--sc);}
+.plx-card:hover{border-color:color-mix(in srgb,var(--sc) 40%,transparent);box-shadow:0 12px 28px color-mix(in srgb,var(--sc) 22%,rgba(20,15,5,.08));transform:translateY(-2px);}
+.plx-av{width:40px;height:40px;border-radius:50%;font-size:13.5px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 85%,#fff),color-mix(in srgb,var(--c) 75%,#000));box-shadow:0 4px 10px color-mix(in srgb,var(--c) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.3);}
+.plx-c-who{justify-content:center;min-height:40px;}
+.plx-c-who h3{font-size:15.5px;font-weight:750;}
+.plx-c-who span{display:inline-flex;align-items:center;gap:4px;}
+.plx-c-who span svg{width:12px;height:12px;flex:none;opacity:.7;}
+.plx-svc{align-self:flex-start;max-width:100%;padding:4px 10px;border-radius:8px;background:color-mix(in srgb,var(--sc) 12%,#fff);color:color-mix(in srgb,var(--sc) 80%,#000);font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plx-card.st-new .plx-svc{background:#fbf0cf;color:#6e520c;}
+.plx-c-msg{font-size:13.5px;color:#4a463e;}
+.plx-val{padding:4px 10px;font-size:13.5px;background:linear-gradient(135deg,#e3f4e9,#d2ecdc);color:#1f5a37;}
+.plx-call{width:38px;height:38px;}
+.plx-call svg{width:16px;height:16px;}
+.plx-call.hot{background:linear-gradient(135deg,#3fa36b,#257a4b);box-shadow:0 6px 16px rgba(47,125,79,.4);}
+.plx-call.hot::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid rgba(63,163,107,.45);animation:plxPulse 2s ease-out infinite;pointer-events:none;}
+.plx-call{position:relative;}
+@keyframes plxPulse{0%{transform:scale(.85);opacity:1;}100%{transform:scale(1.35);opacity:0;}}
+@media (prefers-reduced-motion: reduce){ .plx-call.hot::after{animation:none;display:none;} }
+@media (min-width:821px) and (max-height:820px){ .plx-flow{height:40px;margin-top:10px;} .plx-flow b{font-size:17px;} }
+@media (max-width:760px){
+  .plx-flow{height:42px;}
+  .plx-flow button{min-width:0;padding:0 8px;gap:5px;}
+  .plx-flow span{display:none;}
+  .plx-flow b{font-size:16px;margin:auto;}
+}
+@media (min-width:821px){ .plx-title p{display:none;} .plx-top-row{align-items:center;} .plx-kpis{margin-top:14px;} }

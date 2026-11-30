@@ -16767,12 +16767,13 @@ function plCardHtml(l){
   const sub = [l.suburb, l.service].filter(Boolean).join(" · ");
   const e = estFor(l.id)[0], est = e ? (EST_STATUS[e.status] || EST_STATUS.draft) : null;
   const stale = plStale(l), timing = st === "new" || st === "contacted" ? plTimingShort(l.timing) : "";
-  return `<article class="plx-card st-${st}" data-pl-id="${escapeHtml(l.id)}" tabindex="0">
+  return `<article class="plx-card st-${st}" data-pl-id="${escapeHtml(l.id)}" tabindex="0" style="--sc:${PL_STAGE_COLORS[st]}">
     <div class="plx-c-top">
       <span class="plx-av" style="--c:${multi ? plBizColor(b) : plAvColor(l.name)}">${escapeHtml(initials)}</span>
-      <div class="plx-c-who"><h3 title="${escapeHtml(l.name || "")}">${escapeHtml(l.name || "No name")}</h3>${sub ? `<span title="${escapeHtml(sub)}">${escapeHtml(sub)}</span>` : ""}</div>
+      <div class="plx-c-who"><h3 title="${escapeHtml(l.name || "")}">${escapeHtml(l.name || "No name")}</h3>${l.suburb ? `<span title="${escapeHtml(sub)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>${escapeHtml(l.suburb)}</span>` : ""}</div>
       <time title="${escapeHtml(lqTime(l.created_at))}">${escapeHtml(plAgoShort(l.created_at))}</time>
     </div>
+    ${l.service ? `<span class="plx-svc" title="${escapeHtml(l.service)}">${escapeHtml(l.service)}</span>` : ""}
     ${l.message ? `<p class="plx-c-msg">${escapeHtml(l.message)}</p>` : ""}
     ${multi && plBizPick === "all" ? `<span class="plx-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>` : ""}
     <div class="plx-c-foot"><div class="plx-chips">
@@ -16969,7 +16970,7 @@ function renderPlasteringLeads(){
     board = `<div class="plx-board">${PL_STATUSES.map(([k, t]) => {
       const col = by(k), total = sum(col);
       return `<section class="plx-col" data-pl-col="${k}" style="--sc:${PL_STAGE_COLORS[k]}">
-        <header class="plx-col-head"><i></i><b>${t}</b><span class="plx-n">${col.length}</span>${total ? `<em>${escapeHtml(plMoney(total))}</em>` : ""}</header>
+        <header class="plx-col-head"><div><b>${t}</b><em>${total ? escapeHtml(plMoney(total)) : ({ new: "Call these first", contacted: "Get them a quote", quoted: "Waiting to hear back", won: "Jobs won", lost: "Didn't go ahead" })[k]}</em></div><span class="plx-n">${col.length}</span></header>
         <div class="plx-col-body">${col.map(plCardHtml).join("") || empty(k)}</div>
       </section>`;
     }).join("")}</div>`;
@@ -16985,6 +16986,7 @@ function renderPlasteringLeads(){
         </div>
       </div>
       <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
+      <div class="plx-flow" aria-label="Your pipeline">${PL_STATUSES.map(([k, t]) => { const n = of(k).length; return `<button type="button" data-plx-jump="${k}" style="--sc:${PL_STAGE_COLORS[k]};flex-grow:${Math.max(n, 0.7)}" title="${t}: ${n}"><b>${n}</b><span>${t}</span></button>`; }).join("")}</div>
     </header>
     ${board}`;
   const bd = root.querySelector(".plx-board"); if (bd) bd.scrollLeft = scroll;
@@ -17096,6 +17098,14 @@ function plBind(root){
     const del = e.target.closest("[data-pl-delete]"), card = del?.closest("[data-pl-id]");
     if (card) return plDelete(card.dataset.plId);
     // Tap a card (anywhere but its buttons and links) to open the whole lead.
+    const jp = e.target.closest("[data-plx-jump]");
+    if (jp){
+      const k = jp.dataset.plxJump;
+      if (plNarrow()){ plStageM = k; try { localStorage.setItem("mp_pl_stage", k); } catch(err){} return renderPlasteringLeads(); }
+      const col = root.querySelector(`.plx-col[data-pl-col="${k}"]`);
+      if (col){ col.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" }); col.classList.remove("flash"); void col.offsetWidth; col.classList.add("flash"); }
+      return;
+    }
     const st = e.target.closest("[data-plx-stage]");
     if (st){ plStageM = st.dataset.plxStage; try { localStorage.setItem("mp_pl_stage", plStageM); } catch(err){} return renderPlasteringLeads(); }
     const c = e.target.closest(".plx-card");
