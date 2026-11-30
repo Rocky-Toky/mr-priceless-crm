@@ -16443,7 +16443,8 @@ function inbBind(root){
 // plastering_leads (sql/114, added by the site through
 // submit_plastering_lead). The page loads its own rows and keeps them live
 // with its own listener, so it never touches DataLayer's positional load.
-const PL_STATUSES = [["new", "New"], ["contacted", "Contacted"], ["quoted", "Quoted"], ["won", "Won"], ["lost", "Lost"]];
+// Accepted keeps the old "won" key (a signed estimate sets it); money only counts once Paid (Rocky, 30 Nov 2026).
+const PL_STATUSES = [["new", "New"], ["contacted", "Contacted"], ["quoted", "Quoted"], ["won", "Accepted"], ["paid", "Paid"], ["lost", "Lost"]];
 const PL_OPEN = new Set(["new", "contacted", "quoted"]);
 const PL_FILTERS = [["open", "To do"], ...PL_STATUSES, ["all", "All"]];
 let plLeads = null, plLoading = false, plLoadErr = "", plLive = false, plFilter = "open", plBound = false;
@@ -16455,7 +16456,7 @@ function plDemoLeads(){
     { id: "pl-demo-3", created_at: ago(60 * 24 * 4), name: "Priya Shah", phone: "022 555 0123", suburb: "Botany Downs", service: "Exterior Plastering & Rendering", timing: "1 to 3 months", source: "Contact page", status: "quoted", notes: "Quoted $4,800", job_value: 4800 },
     { id: "pl-demo-4", created_at: ago(95), name: "Ange Black", phone: "021 555 0177", suburb: "Glendowie", service: "Exterior Plastering & Rendering", timing: "Within a month", message: "Looking to get the front of the house re-plastered, about 40m2. Some cracking around the windows.", source: "Homepage hero", status: "new" },
     { id: "pl-demo-5", created_at: ago(60 * 24 * 4), updated_at: ago(60 * 24 * 4), name: "Laurie Ross", phone: "027 555 0161", suburb: "Glen Eden", service: "Ceiling Repairs", timing: "As soon as possible", message: "Water damage on the bathroom ceiling, roughly 1m x 1m.", source: "Service: Ceiling Repairs", status: "contacted" },
-    { id: "pl-demo-6", created_at: ago(60 * 24 * 5), updated_at: ago(60 * 24 * 1), name: "Mohammed Aziz", phone: "021 555 0133", suburb: "Ranui", service: "GIB Stopping & Plastering", timing: "Within a month", message: "Small job. 2 rooms ceiling plaster only.", source: "Contact page", status: "won", job_value: 1495, notes: "Booked for the 9th" },
+    { id: "pl-demo-6", created_at: ago(60 * 24 * 5), updated_at: ago(60 * 24 * 1), name: "Mohammed Aziz", phone: "021 555 0133", suburb: "Ranui", service: "GIB Stopping & Plastering", timing: "Within a month", message: "Small job. 2 rooms ceiling plaster only.", source: "Contact page", status: "paid", paid_at: ago(60 * 24), job_value: 1495, notes: "Paid on the day" },
     { id: "pl-demo-7", created_at: ago(60 * 24 * 9), name: "Kevin Sanders", phone: "022 555 0104", suburb: "Bucklands Beach", service: "Plaster Repairs & Skim Coating", timing: "1 to 3 months", message: "Skim coat the lounge and hallway, old textured walls.", source: "Homepage hero", status: "won", job_value: 1700 },
     { id: "pl-demo-8", created_at: ago(60 * 24 * 12), name: "Chris Tane", phone: "021 555 0188", suburb: "Devonport", service: "GIB Stopping & Plastering", timing: "Just getting prices", message: "Three holes in a hallway wall, one is about 40 x 60.", source: "Contact page", status: "lost", notes: "Went with a mate" },
   ];
@@ -16720,13 +16721,34 @@ async function estSave(send){
 // The businesses (sql/122 trade_businesses) and where new-lead texts go (trade_settings).
 let plBiz = null, plSettings = null, plBizPick = (() => { try { return localStorage.getItem("mp_pl_biz") || "all"; } catch(e){ return "all"; } })();
 async function plLoadSetup(){
-  if (!IS_CONFIGURED){ plBiz = plBiz || [{ key: "plastering", name: "Priceless Plastering", active: true }]; plSettings = plSettings || { alert_phone: "", alerts_on: true }; return; }
+  if (!IS_CONFIGURED){ plBiz = plBiz || [{ key: "plastering", name: "Priceless Plastering", active: true, default_margin_pct: 40, ads_key: "demo-key" }]; await plLoadSpend(); plSettings = plSettings || { alert_phone: "", alerts_on: true }; return; }
   const [b, s] = await Promise.all([
     supabase.from("trade_businesses").select("*").order("sort").order("name"),
     supabase.from("trade_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   plBiz = b.error ? [{ key: "plastering", name: "Priceless Plastering", active: true }] : (b.data || []);
   plSettings = s.data || { alert_phone: "", alerts_on: true, missing: !!s.error };
+  await plLoadSpend();
+}
+// Google Ads spend per business per day (sql/133 trade_ad_spend), sent in hourly by
+// the Google Ads script from Settings. The last ~13 months are loaded.
+let plSpend = [];
+async function plLoadSpend(){
+  if (!IS_CONFIGURED){
+    if (!plSpend.length){ const d = new Date(); plSpend = Array.from({ length: d.getDate() }, (_, i) => ({ business: "plastering", day: plDayKey(new Date(d.getFullYear(), d.getMonth(), i + 1)), cost: 18 + (i * 7) % 15, updated_at: new Date(Date.now() - 40 * 60e3).toISOString() })); }
+    return;
+  }
+  const since = new Date(); since.setMonth(since.getMonth() - 13);
+  const { data, error } = await supabase.from("trade_ad_spend").select("business,day,cost,updated_at").gte("day", plDayKey(since)).limit(5000);
+  if (!error) plSpend = data || [];
+}
+const plDayKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const plMonthKey = (d) => d ? plDayKey(d).slice(0, 7) : "";
+function plSpendMonth(month, biz = plBizPick){
+  const rows = plSpend.filter(r => (biz === "all" || r.business === biz) && String(r.day).slice(0, 7) === month);
+  const any = plSpend.filter(r => biz === "all" || r.business === biz);
+  const last = any.reduce((m, r) => Math.max(m, Date.parse(r.updated_at) || 0), 0);
+  return { cost: rows.reduce((n, r) => n + (Number(r.cost) || 0), 0), synced: !!any.length, ago: last ? plAgo(new Date(last).toISOString()) : "" };
 }
 const plBizName = (k) => (plBiz || []).find(b => b.key === k)?.name || "Priceless Plastering";
 function plTitle(){
@@ -16745,7 +16767,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest(".pl-switch-wr
 const plMoney = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-NZ");
 const PL_CALL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`;
 const PL_NOTE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>`;
-const PL_STAGE_COLORS = { new: "#c99a1e", contacted: "#3d6b96", quoted: "#7a55a8", won: "#2f7d4f", lost: "#a39c8c" };
+const PL_STAGE_COLORS = { new: "#c99a1e", contacted: "#3d6b96", quoted: "#7a55a8", won: "#16848a", paid: "#2f7d4f", lost: "#a39c8c" };
 let plQ = "", plStageM = (() => { try { return localStorage.getItem("mp_pl_stage") || "new"; } catch(e){ return "new"; } })();
 const plNarrow = () => matchMedia("(max-width: 760px)").matches;
 // One business: each person gets their own calm colour (several: the business colour).
@@ -16756,10 +16778,13 @@ const plAgoShort = (iso) => { const ms = Date.now() - (Date.parse(iso) || Date.n
 const plTimingShort = (t) => !t ? "" : /soon|asap|urgent|straight away|now/i.test(t) ? "ASAP" : String(t).length > 18 ? String(t).slice(0, 17) + "…" : t;
 // Contacted or quoted with nothing changed for 3+ days: time to chase.
 function plStale(l){
-  if (!["contacted", "quoted"].includes(l.status)) return 0;
+  if (!["contacted", "quoted", "won"].includes(l.status)) return 0;
   const d = Math.floor((Date.now() - (Date.parse(l.updated_at || l.created_at) || Date.now())) / 864e5);
-  return d >= 3 ? d : 0;
+  return d >= (l.status === "won" ? 7 : 3) ? d : 0;
 }
+// Margin: the job's own %, else the business's usual %.
+const plMarginOf = (l) => { const m = l.margin_pct ?? (plBiz || []).find(b => b.key === (l.business || "plastering"))?.default_margin_pct; return m == null || m === "" ? null : Number(m); };
+const plProfitOf = (l) => { const m = plMarginOf(l); return m == null ? null : (Number(l.job_value) || 0) * m / 100; };
 function plCardHtml(l){
   const multi = (plBiz || []).filter(b => b.active).length > 1;
   const b = (plBiz || []).find(x => x.key === (l.business || "plastering"));
@@ -16779,9 +16804,10 @@ function plCardHtml(l){
     ${multi && plBizPick === "all" ? `<span class="plx-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>` : ""}
     <div class="plx-c-foot"><div class="plx-chips">
       ${l.job_value ? `<span class="plx-val">${escapeHtml(plMoney(l.job_value))}</span>` : ""}
+      ${l.job_value && (st === "won" || st === "paid") && plMarginOf(l) != null ? `<span class="plx-chip" title="Margin ${plMarginOf(l)}%">${escapeHtml(plMoney(plProfitOf(l)))} profit</span>` : ""}
       ${timing ? `<span class="plx-chip${timing === "ASAP" ? " hot" : ""}">${escapeHtml(timing)}</span>` : ""}
       ${est ? `<button type="button" class="plx-est ${est[1]}" data-est-open="${escapeHtml(e.id)}" title="Estimate #${e.number} · ${escapeHtml(estMoney(e.total))}">Estimate · ${escapeHtml(est[0])}</button>` : ""}
-      ${stale ? `<span class="plx-stale" title="Nothing updated for ${stale} days">Chase · ${stale}d</span>` : ""}
+      ${stale ? `<span class="plx-stale" title="Nothing updated for ${stale} days">${st === "won" ? "Unpaid" : "Chase"} · ${stale}d</span>` : ""}
       ${l.notes ? `<span class="plx-note" title="${escapeHtml(l.notes)}">${PL_NOTE_SVG}</span>` : ""}
       </div>${tel && st !== "lost" ? `<a class="plx-call${st === "new" ? " hot" : ""}" href="tel:${escapeHtml(tel)}" title="Call ${escapeHtml(l.name || "")}" aria-label="Call ${escapeHtml(l.name || "")}">${PL_CALL_SVG}</a>` : ""}
     </div>
@@ -16803,7 +16829,11 @@ function plLeadHtml(l){
       <section class="pll-sec"><h4>Stage</h4><div class="pll-stages">${PL_STATUSES.map(([k, t]) => `<button type="button" class="${k === l.status ? "on " : ""}st-${k}" data-pll-stage="${k}">${t}</button>`).join("")}</div></section>
       <section class="pll-sec"><h4>Job value</h4>
         <label class="pll-money${l.status === "won" && !l.job_value ? " need" : ""}"><span>$</span><input type="number" inputmode="decimal" min="0" step="10" data-pll-value value="${l.job_value ?? ""}" placeholder="${l.status === "won" ? "What did you win it for?" : "What's the job worth?"}"></label>
-        <p class="pll-hint">Adds up on the board, so you can see what's quoted and won.</p>
+        <p class="pll-hint">Adds up on the board. Only Paid jobs count as money in.</p>
+      </section>
+      <section class="pll-sec"><h4>Margin</h4>
+        <label class="pll-money"><input type="number" inputmode="decimal" min="0" max="100" step="1" data-pll-margin value="${l.margin_pct ?? ""}" placeholder="${(() => { const d = (plBiz || []).find(b => b.key === (l.business || "plastering"))?.default_margin_pct; return d != null ? `Usual ${d}` : "e.g. 40"; })()}"><span>%</span></label>
+        <p class="pll-hint">${l.job_value && plMarginOf(l) != null ? `About <b>${escapeHtml(plMoney(plProfitOf(l)))}</b> profit on this job.` : "Leave it empty to use the business's usual margin (Settings)."}</p>
       </section>
       <section class="pll-sec"><h4>Notes</h4><textarea data-pll-notes rows="4" placeholder="Site visit time, what you quoted, anything else">${escapeHtml(l.notes || "")}</textarea></section>
       <section class="pll-sec">${estChipHtml(l)}</section>
@@ -16815,6 +16845,56 @@ function plLeadHtml(l){
 const PL_COLORS = ["#b8912c", "#2b6cb0", "#2f6b45", "#a1361f", "#6b46c1", "#0f766e", "#c2410c", "#334155"];
 const plBizColor = (b) => b?.color || PL_COLORS[Math.max(0, (plBiz || []).indexOf(b)) % PL_COLORS.length];
 const plBizReady = (b) => !!(b.legal_name && b.gst_number && b.phone && b.email);
+// Google Ads live spend (sql/133): a small script pasted into the business's
+// Google Ads account sends each day's spend to the CRM every hour - no Google
+// developer token needed. Spend comes off "Profit this month" on the board.
+function plAdsSyncHtml(b){
+  const rows = plSpend.filter(r => r.business === b.key);
+  const last = rows.reduce((m, r) => Math.max(m, Date.parse(r.updated_at) || 0), 0);
+  const month = plSpendMonth(plMonthKey(new Date()), b.key);
+  return `<section class="pld-sec pld-ads"><h4>Google Ads spend</h4>
+    ${rows.length ? `<p class="pld-ok">Connected - ${escapeHtml(plMoney(month.cost))} spent this month, last update ${escapeHtml(plAgo(new Date(last).toISOString()))}.</p>`
+      : `<p class="pld-note">Not connected yet. Takes 2 minutes, once:</p>`}
+    <ol class="pld-steps">
+      <li>Press <b>Copy the Google Ads script</b> below.</li>
+      <li>In Google Ads for ${escapeHtml(b.name || "this business")}: <b>Tools → Bulk actions → Scripts → ＋ New script</b>.</li>
+      <li>Delete what's there, paste, and name it "Mr Priceless CRM".</li>
+      <li>Press <b>Authorise</b>, then <b>Run</b> once.</li>
+      <li>Back on the scripts list, set its <b>Frequency</b> to <b>Hourly</b>.</li>
+    </ol>
+    <button type="button" class="pld-save" data-pl-ads-copy="${escapeHtml(b.key)}">Copy the Google Ads script</button>
+  </section>`;
+}
+function plAdsScript(b){
+  return `// Mr Priceless CRM - sends this Google Ads account's daily spend to the CRM.
+// Set this script to run Hourly. Business: ${b.name || b.key}
+var CRM_URL = ${JSON.stringify(SUPABASE_URL + "/rest/v1/rpc/submit_trade_ad_spend")};
+var CRM_PUBLIC_KEY = ${JSON.stringify(SUPABASE_ANON_KEY)};
+var SYNC_KEY = ${JSON.stringify(b.ads_key)};
+
+function main() {
+  var tz = AdsApp.currentAccount().getTimeZone();
+  var to = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  var from = Utilities.formatDate(new Date(Date.now() - 40 * 864e5), tz, "yyyy-MM-dd");
+  var rows = AdsApp.search(
+    "SELECT segments.date, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions " +
+    "FROM customer WHERE segments.date BETWEEN '" + from + "' AND '" + to + "'");
+  var days = [];
+  while (rows.hasNext()) {
+    var r = rows.next();
+    days.push({ day: r.segments.date, cost: Number(r.metrics.costMicros || 0) / 1e6,
+      clicks: Number(r.metrics.clicks || 0), impressions: Number(r.metrics.impressions || 0),
+      conversions: Number(r.metrics.conversions || 0) });
+  }
+  var res = UrlFetchApp.fetch(CRM_URL, {
+    method: "post", contentType: "application/json", muteHttpExceptions: true,
+    headers: { apikey: CRM_PUBLIC_KEY, Authorization: "Bearer " + CRM_PUBLIC_KEY },
+    payload: JSON.stringify({ p: { key: SYNC_KEY, currency: AdsApp.currentAccount().getCurrencyCode(), days: days } })
+  });
+  Logger.log(res.getResponseCode() + " " + res.getContentText());
+}
+`;
+}
 let plDrawer = null, plPhoneDraft = null; // plDrawer: null | "home" | "biz:<key>" | "biz:new"
 function plDrawerHtml(){
   const s = plSettings || {};
@@ -16829,9 +16909,10 @@ function plDrawerHtml(){
     return `<header class="pld-head"><button type="button" class="pld-back" data-pld="home" aria-label="Back">‹</button><h3>${key === "new" ? "Add a business" : escapeHtml(b.name)}</h3><button type="button" class="pld-x" data-pld-close aria-label="Close">×</button></header>
       <div class="pld-body" data-biz-key="${escapeHtml(key)}">
         <p class="pld-note">These print on every estimate this business sends.</p>
-        ${[["name", "Business name", "e.g. Priceless Roofing"], ["legal_name", "Legal name", "e.g. Priceless Roofing Ltd"], ["gst_number", "GST number", "123-456-789"], ["phone", "Phone", "021 123 4567"], ["email", "Email", "hello@..."], ["website", "Website", "pricelessroofing.co.nz"], ["address", "Address (optional)", ""]].map(([k, t, ph]) => `<label class="pld-field">${t}<input data-bf="${k}" value="${escapeHtml(b[k] || "")}" placeholder="${escapeHtml(ph)}"></label>`).join("")}
+        ${[["name", "Business name", "e.g. Priceless Roofing"], ["legal_name", "Legal name", "e.g. Priceless Roofing Ltd"], ["gst_number", "GST number", "123-456-789"], ["phone", "Phone", "021 123 4567"], ["email", "Email", "hello@..."], ["website", "Website", "pricelessroofing.co.nz"], ["address", "Address (optional)", ""], ["default_margin_pct", "Usual margin % (used when a job has none)", "e.g. 40"]].map(([k, t, ph]) => `<label class="pld-field">${t}<input data-bf="${k}" value="${escapeHtml(b[k] || "")}" placeholder="${escapeHtml(ph)}"></label>`).join("")}
         <div class="pld-field">Colour<div class="pld-swatches">${PL_COLORS.map(c => `<button type="button" class="pld-sw${c === col ? " on" : ""}" style="--c:${c}" data-sw="${c}" aria-label="Colour"></button>`).join("")}</div><input type="hidden" data-bf="color" value="${escapeHtml(col)}"></div>
         ${key !== "new" ? `<p class="pld-key">Website key: <code>${escapeHtml(key)}</code> - the website sends this with each lead.</p>` : ""}
+        ${key !== "new" ? plAdsSyncHtml(b) : ""}
         <button type="button" class="pld-save" data-pl-save-biz>${key === "new" ? "Add business" : "Save"}</button>
         ${key !== "new" && key !== "plastering" ? `<button type="button" class="pld-hide" data-pl-hide-biz>${b.active === false ? "Show this business again" : "Hide this business"}</button>` : ""}
       </div>`;
@@ -16869,7 +16950,7 @@ async function plDrawerClick(e){
   const lid = e.target.closest("[data-pll-id]")?.dataset.pllId;
   if (lid){
     const st = e.target.closest("[data-pll-stage]");
-    if (st){ await plSave(lid, { status: st.dataset.pllStage }); plDrawerRender(); renderPlasteringLeads(); if (st.dataset.pllStage === "won") $("#pl-drawer [data-pll-value]")?.focus(); return; }
+    if (st){ await plSave(lid, { status: st.dataset.pllStage }); plDrawerRender(); renderPlasteringLeads(); if (["won", "paid"].includes(st.dataset.pllStage) && !(plLeads || []).find(x => x.id === lid)?.job_value) $("#pl-drawer [data-pll-value]")?.focus(); return; }
     if (e.target.closest("[data-pll-delete]")){ const before = (plLeads || []).length; await plDelete(lid); if ((plLeads || []).length < before){ plDrawer = null; plDrawerRender(); } return; }
     const en = e.target.closest("[data-est-new]");
     if (en){ plDrawer = null; plDrawerRender(); return estStart(en.dataset.estNew); }
@@ -16890,6 +16971,15 @@ async function plDrawerClick(e){
     return alert(error || data?.error ? `That didn't send: ${data?.error || "try again"}` : "Sent - check your phone.");
   }
   if (e.target.closest("[data-pl-save-biz]")) return plSaveBiz(e.target.closest("[data-biz-key]"));
+  const cs = e.target.closest("[data-pl-ads-copy]");
+  if (cs){
+    const b = (plBiz || []).find(x => x.key === cs.dataset.plAdsCopy);
+    if (!b?.ads_key) return alert("This business's sync key is still being set up - try again in a few minutes.");
+    let ok = false; try { await navigator.clipboard.writeText(plAdsScript(b)); ok = true; } catch(err){}
+    if (!ok) return prompt("Copy this script:", plAdsScript(b));
+    cs.textContent = "Copied ✓ - now paste it into Google Ads"; setTimeout(() => { cs.textContent = "Copy the Google Ads script"; }, 3000);
+    return;
+  }
   if (e.target.closest("[data-pl-hide-biz]")){
     const key = e.target.closest("[data-biz-key]").dataset.bizKey, b = plBiz.find(x => x.key === key), active = b.active === false;
     if (IS_CONFIGURED){ const { error } = await supabase.from("trade_businesses").update({ active }).eq("key", key); if (error) return alert("Couldn't save that. Try again."); }
@@ -16948,15 +17038,20 @@ function renderPlasteringLeads(){
   const by = (k) => leads.filter(l => plStatusOf(l) === k);
   // The numbers (always the whole business, whatever's searched).
   const of = (k) => mine.filter(l => plStatusOf(l) === k), sum = (list) => list.reduce((n, l) => n + (Number(l.job_value) || 0), 0);
-  const month = new Date().toISOString().slice(0, 7);
-  const won = of("won"), wonMonth = won.filter(l => String(l.updated_at || l.created_at || "").slice(0, 7) === month);
-  const open = [...of("contacted"), ...of("quoted")], decided = won.length + of("lost").length;
+  // Money only counts once a job is Paid (by when it was paid); Google ad spend comes off profit.
+  const month = plMonthKey(new Date());
+  const paidMonth = of("paid").filter(l => plMonthKey(l.paid_at || l.updated_at || l.created_at) === month);
+  const open = [...of("contacted"), ...of("quoted"), ...of("won")];
   const toCall = of("new").length;
+  const noMargin = paidMonth.filter(l => l.job_value && plMarginOf(l) == null).length;
+  const grossProfit = paidMonth.reduce((n, l) => n + (plProfitOf(l) || 0), 0);
+  const spend = plSpendMonth(month), profit = grossProfit - spend.cost;
   const kpis = [
     ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
-    ["", "Open pipeline", plMoney(sum(open)), `${open.length} lead${open.length === 1 ? "" : "s"} on the go`],
-    ["green", "Won this month", plMoney(sum(wonMonth)), `${wonMonth.length} job${wonMonth.length === 1 ? "" : "s"}`],
-    ["", "Win rate", decided ? Math.round(won.length / decided * 100) + "%" : "-", decided ? `${won.length} won of ${decided} decided` : "once jobs are won or lost"],
+    ["", "Open pipeline", plMoney(sum(open)), `${open.length} lead${open.length === 1 ? "" : "s"} quoted or accepted`],
+    ["green", "Paid this month", plMoney(sum(paidMonth)), `${paidMonth.length} job${paidMonth.length === 1 ? "" : "s"} paid`],
+    ["", "Google ads this month", spend.synced ? plMoney(spend.cost) : "-", spend.synced ? `synced ${spend.ago}` : "not connected yet - see Settings"],
+    [profit < 0 ? "red" : "green", "Profit this month", (profit < 0 ? "-" : "") + plMoney(Math.abs(profit)), noMargin ? `${noMargin} paid job${noMargin === 1 ? "" : "s"} need a margin` : `margin ${plMoney(grossProfit)} less ads`],
   ];
   const gear = plSettings?.alert_phone ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>` : "Set up lead texts";
   const empty = (k) => `<p class="plx-empty">${q ? "No matches" : k === "new" ? "No new enquiries - nice." : "Drag a lead here"}</p>`;
@@ -16971,7 +17066,7 @@ function renderPlasteringLeads(){
     board = `<div class="plx-board">${PL_STATUSES.map(([k, t]) => {
       const col = by(k), total = sum(col);
       return `<section class="plx-col" data-pl-col="${k}" style="--sc:${PL_STAGE_COLORS[k]}">
-        <header class="plx-col-head"><div><b>${t}</b><em>${total ? escapeHtml(plMoney(total)) : ({ new: "Call these first", contacted: "Get them a quote", quoted: "Waiting to hear back", won: "Jobs won", lost: "Didn't go ahead" })[k]}</em></div><span class="plx-n">${col.length}</span></header>
+        <header class="plx-col-head"><div><b>${t}</b><em>${total ? escapeHtml(plMoney(total)) : ({ new: "Call these first", contacted: "Get them a quote", quoted: "Waiting to hear back", won: "Booked in, not paid yet", paid: "Money in", lost: "Didn't go ahead" })[k]}</em></div><span class="plx-n">${col.length}</span></header>
         <div class="plx-col-body">${col.map(plCardHtml).join("") || empty(k)}</div>
       </section>`;
     }).join("")}</div>`;
@@ -17056,6 +17151,9 @@ function plBindDrag(root){
 async function plSave(id, patch){
   const l = (plLeads || []).find(x => x.id === id);
   if (!l) return;
+  // paid_at follows the Paid stage (money counts by when it was paid).
+  if (patch.status === "paid" && l.status !== "paid") patch = { ...patch, paid_at: new Date().toISOString() };
+  else if (patch.status && patch.status !== "paid" && l.paid_at) patch = { ...patch, paid_at: null };
   Object.assign(l, patch, { updated_at: new Date().toISOString(), updated_by: state.user?.email || null });
   if (IS_CONFIGURED){
     const { error } = await supabase.from("plastering_leads")
@@ -17078,6 +17176,7 @@ async function plLeadChange(e){
   const lid = e.target.closest("[data-pll-id]")?.dataset.pllId;
   if (!lid) return;
   if (e.target.matches("[data-pll-value]")){ const v = e.target.value.trim(); await plSave(lid, { job_value: v === "" ? null : Math.max(0, Number(v)) }); renderPlasteringLeads(); }
+  if (e.target.matches("[data-pll-margin]")){ const v = e.target.value.trim(); await plSave(lid, { margin_pct: v === "" ? null : Math.min(100, Math.max(0, Number(v))) }); renderPlasteringLeads(); plDrawerRender(); }
   if (e.target.matches("[data-pll-notes]")){ await plSave(lid, { notes: e.target.value.trim() || null }); renderPlasteringLeads(); }
   if (e.target.matches("[data-pll-biz]")){ await plSave(lid, { business: e.target.value }); renderPlasteringLeads(); plDrawerRender(); }
 }
