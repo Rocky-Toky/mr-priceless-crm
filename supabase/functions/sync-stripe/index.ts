@@ -60,7 +60,7 @@ const iso = (unix: unknown) => (typeof unix === "number" && unix > 0 ? new Date(
 
 // Stripe's fee, what lands in the bank and any refund, from the charge behind a payment.
 export function chargeMoney(ch: any, currency?: string) {
-  if (!ch || typeof ch !== "object") return { fee: null, net: null, refunded: null, method: null };
+  if (!ch || typeof ch !== "object") return { fee: null, net: null, refunded: null, method: null, card_fp: null };
   const bt = typeof ch.balance_transaction === "object" ? ch.balance_transaction : null;
   // The balance transaction is in the account's own currency; only use it when it matches.
   const same = bt && String(bt.currency || "").toLowerCase() === String(currency || ch.currency || "").toLowerCase();
@@ -71,6 +71,8 @@ export function chargeMoney(ch: any, currency?: string) {
     net: same ? money(bt.net, bt.currency) : null,
     refunded: Number(ch.amount_refunded) > 0 ? money(ch.amount_refunded, ch.currency) : 0,
     method,
+    // The same card always has the same fingerprint, so a payer Rocky has named is recognised next time (sql/137).
+    card_fp: pm.card?.fingerprint ? String(pm.card.fingerprint).slice(0, 64) : null,
   };
 }
 export function payoutRow(p: any) {
@@ -119,7 +121,7 @@ export function invoiceRow(inv: any) {
   };
 }
 function refundStatus(m: ReturnType<typeof chargeMoney>, paid: number | null) {
-  const out: Record<string, unknown> = { fee: m.fee, net: m.net, refunded: m.refunded, method: m.method };
+  const out: Record<string, unknown> = { fee: m.fee, net: m.net, refunded: m.refunded, method: m.method, card_fp: m.card_fp };
   if (paid != null && m.refunded && m.refunded >= paid) out.status = "refunded";
   return out;
 }
