@@ -7266,7 +7266,7 @@ const ONB_VIDEOS = {
 const ONB_PHASES = [
   { key: "pre", label: "Pre-onboarding checklist", blurb: "Their accounts, their details and the pre-onboarding video", sections: ["Pre Setup", "Get Started"] },
   { key: "kickoff", label: "Kickoff call", blurb: "A good lead for them, honest expectations, the catch-up rhythm, and their app set up and shown", sections: ["Define What A Good Lead Looks Like For Them", "Set Honest Expectations", "Lock In The Ongoing Cadence", "Set Up Their App", "Show Them How It Works"] },
-  { key: "tech", label: "Technical setup", blurb: "Into their Meta and Google Ads, test lead through, ads ready to go", sections: ["Meta Access", "Google Ads Access", "Launch Prep"] },
+  { key: "tech", label: "Ads launch", blurb: "Into their Meta and Google Ads, test lead through, ads ready to go", sections: ["Meta Access", "Google Ads Access", "Launch Prep"] },
 ];
 const ONB_PHASE_COLORS = ["#b8862a", "#3d6b96", "#7b4fb8", "#2f7d4f"];
 function onbPhases(c){
