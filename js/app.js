@@ -411,6 +411,7 @@ const ONBOARDING_SECTIONS = [
   ]},
   { section: "Get Started", items: [
     { key: "welcome_email", text: "Send the welcome email." },
+    { key: "video_pre", text: "Send them the pre-onboarding video, so they know what's coming and what to have ready for the kickoff call.", video: "pre" },
     { key: "client_website", text: "Add their website link.", derivedFrom: "website" },
     { key: "client_phone", text: "Add their phone number.", derivedFrom: "phone" },
     { key: "client_email", text: "Add their email address.", derivedFrom: "email" },
@@ -445,6 +446,7 @@ const ONBOARDING_SECTIONS = [
     { key: "app_demo_stages", text: "Show them how to update each lead after the call (site visit booked, quote sent, job won...) and stress it matters - that feedback is what we use to optimise their ads." },
     { key: "app_demo_reports", text: "Show them the Reports tab - every fortnightly report, plus what each lead, quote and job has cost them." },
     { key: "photos_in", text: "Ask for before/after job photos, plus a photo of them and one of the whole team, to use in their ads." },
+    { key: "video_post", text: "Send them the post-onboarding video - a recap of everything we've set up and how it all works from here.", video: "post" },
   ]},
   { section: "Lock In The Ongoing Cadence", items: [
     { key: "cadence_catchup", text: "Set up a recurring fortnightly catch-up to go through progress, goals, and the pipeline together." },
@@ -470,6 +472,7 @@ const ONBOARDING_STEPS = ONBOARDING_SECTIONS.flatMap((s) => s.items.map((item) =
   fieldLabel: item.fieldLabel || null,
   derivedFrom: item.derivedFrom || null,
   targetField: item.targetField || null,
+  video: item.video || null,
 })));
 // Builds the client's Qualified Lead Structure text from every answered
 // onboarding qualifying question, so it's always a live mirror of what was
@@ -7208,11 +7211,55 @@ function clientAsksMessage(c, ls){
 }
 
 /* The board */
+// Onboarding, rebuilt (Rocky, 30 Nov 2026: "needs major modernisation and UI/UX overhaul").
+// The checklist's sections are grouped into five phases; the page is KPI tiles, the two client
+// videos, then a journey board with everyone in the phase they're up to. No dragging - a card
+// opens the client's page, where the checklist works one phase at a time.
+const ONB_VIDEOS = {
+  pre: { id: "QT97BCLd6dU", url: "https://youtu.be/QT97BCLd6dU", key: "video_pre", label: "Pre-onboarding video", when: "Send before the kickoff call",
+    msg: (first, url) => `Hi ${first}, here's a quick video on how we'll get you set up and what to have ready for our kickoff call: ${url}` },
+  post: { id: "GUrlkjYM1Co", url: "https://youtu.be/GUrlkjYM1Co", key: "video_post", label: "Post-onboarding video", when: "Send after the kickoff call",
+    msg: (first, url) => `Hi ${first}, here's a quick recap video of everything we've set up and how it all works from here: ${url}` },
+};
+const ONB_PHASES = [
+  { key: "before", label: "Before kickoff", blurb: "Their accounts, their details and the pre-onboarding video", sections: ["Pre Setup", "Get Started"] },
+  { key: "kickoff", label: "Kickoff call", blurb: "What a good lead is for them, honest expectations and the catch-up rhythm", sections: ["Define What A Good Lead Looks Like For Them", "Set Honest Expectations", "Lock In The Ongoing Cadence"] },
+  { key: "access", label: "Access", blurb: "Into their Meta and Google Ads, ready to run", sections: ["Meta Access", "Google Ads Access"] },
+  { key: "app", label: "Their app", blurb: "Logged in, shown how it works, post-onboarding video sent", sections: ["Set Up Their App", "Show Them How It Works"] },
+  { key: "launch", label: "Launch", blurb: "Ad account in, test lead through, ads on", sections: ["Launch Prep"] },
+];
+const ONB_PHASE_COLORS = ["#b8862a", "#3d6b96", "#7b4fb8", "#c2410c", "#2f7d4f"];
+function onbPhases(c){
+  return ONB_PHASES.map((ph, i) => {
+    const steps = ONBOARDING_STEPS.filter(s => ph.sections.includes(s.section));
+    const done = steps.filter(s => onbStepDone(c, s)).length;
+    return { ...ph, i, steps, done, total: steps.length, complete: done === steps.length };
+  });
+}
+function onbProgress(c){
+  const phases = onbPhases(c);
+  const done = phases.reduce((t, p) => t + p.done, 0), total = phases.reduce((t, p) => t + p.total, 0);
+  const cur = phases.findIndex(p => !p.complete);
+  const current = cur === -1 ? phases.length - 1 : cur;
+  const next = cur === -1 ? null : phases[cur].steps.find(s => !onbStepDone(c, s));
+  return { phases, done, total, pct: total ? Math.round(done / total * 100) : 100, current, allDone: cur === -1, next };
+}
+const onbFirst = (c) => {
+  const p = c.onboarding_progress || {};
+  const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+  return (p.contact_first || (deal?.contact_name || "").split(" - ")[0].trim().split(/\s+/)[0] || "").trim() || "there";
+};
+const onbVideoThumb = (v) => `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`;
+const ONB_PLAY_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>`;
+function onbRingSvg(pct, size = 52, stroke = 5){
+  const r = (size - stroke) / 2, C = 2 * Math.PI * r;
+  return `<svg class="obh-ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="#ece5d6" stroke-width="${stroke}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${pct >= 100 ? "#2f7d4f" : "var(--gold)"}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${C * pct / 100} ${C}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
+}
 function renderOnboarding(){
   const board = $("#onb-board");
   if (!board) return;
   const clients = state.clients.filter(inOnboardingSection);
-  const states = new Map(clients.map(c => [c.id, launchState(c)]));
+  const states = new Map(clients.map(c => [c.id, { ls: launchState(c), op: onbProgress(c) }]));
   const navCount = $("#nav-onb-count");
   if (navCount){ navCount.hidden = !clients.length; navCount.textContent = clients.length; }
   // Average days from signing to ads live, over every client that got there.
@@ -7222,32 +7269,63 @@ function renderOnboarding(){
     const end = p.live_at || (c.ad_start_date && p.signed_at ? c.ad_start_date + "T12:00:00" : null);
     return start && end ? daysBetween(new Date(start), new Date(end)) : null;
   }).filter(v => v != null && v >= 0);
-  const avgLaunch = launchedDurations.length ? Math.round(launchedDurations.reduce((a,b) => a+b, 0) / launchedDurations.length) : null;
-  const waiting = clients.filter(c => states.get(c.id).waitingOnClient).length;
-  const behind = clients.filter(c => ["late", "stalled"].includes(states.get(c.id).status.key)).length;
-  const live = clients.filter(c => states.get(c.id).launched).length;
-  // One quiet summary line instead of a row of boxes.
+  const avgLaunch = launchedDurations.length ? Math.round(launchedDurations.reduce((a, b) => a + b, 0) / launchedDurations.length) : null;
+  const st = (c) => states.get(c.id);
+  const nudge = clients.filter(c => ["late", "stalled"].includes(st(c).ls.status.key)).length;
+  const waiting = clients.filter(c => st(c).ls.waitingOnClient).length;
+  const ready = clients.filter(c => st(c).op.allDone || st(c).ls.launched).length;
   const kpis = $("#onb-kpis");
   if (kpis){
-    kpis.className = "ob-summary";
-    kpis.innerHTML = clients.length ? [
-      `<span><b>${clients.length}</b> being set up</span>`,
-      behind ? `<span class="bad"><b>${behind}</b> behind</span>` : "",
-      waiting ? `<span class="warn"><b>${waiting}</b> waiting on the client</span>` : "",
-      live ? `<span class="ok"><b>${live}</b> ready to finish</span>` : "",
-      avgLaunch != null ? `<span>Signed to live in <b>${avgLaunch}</b> days on average</span>` : "",
-    ].filter(Boolean).join("") : "";
+    kpis.className = "obh-kpis";
+    const tile = (cls, label, big, small) => `<div class="obh-kpi ${cls}"><span>${label}</span><b>${big}</b><small>${small}</small></div>`;
+    kpis.innerHTML = [
+      tile("", "Being set up", clients.length, clients.length === 1 ? "client onboarding" : "clients onboarding"),
+      tile(nudge ? "bad" : "", "Need a nudge", nudge, nudge ? "quiet or overdue" : "everyone's moving"),
+      tile(waiting ? "warn" : "", "Waiting on them", waiting, waiting ? "we need something from them" : "nothing outstanding"),
+      tile(ready ? "ok" : "", "Ready to go live", ready, ready ? "finish their onboarding" : "not yet"),
+      tile("", "Signed to live", avgLaunch != null ? `${avgLaunch}d` : "-", "on average"),
+    ].join("");
   }
-
-  // One plain list, most urgent first: where each client is up to, the one
-  // thing to do next, and whether it's on track. A row opens their page.
-  const rank = (c) => ({ late: 0, stalled: 1, client: 2, soon: 3, ready: 4 })[states.get(c.id).status.key] ?? 5;
-  const rows = clients.slice().sort((a, b) => rank(a) - rank(b) || states.get(b.id).daysIn - states.get(a.id).daysIn);
-  board.className = "ob-list";
-  board.innerHTML = rows.length ? rows.map(c => obRowHtml(c, states.get(c.id))).join("") : "";
+  const vidCard = (k) => { const v = ONB_VIDEOS[k];
+    return `<article class="obh-video">
+      <button type="button" class="obh-thumb" data-action="onb-video" data-video="${k}" data-do="watch" style="background-image:url('${onbVideoThumb(v)}')" aria-label="Watch the ${escapeHtml(v.label.toLowerCase())}"><span class="obh-play">${ONB_PLAY_SVG}</span></button>
+      <div class="obh-vtext"><span class="obh-vtag">${k === "pre" ? "Step 1 · before kickoff" : "After kickoff"}</span><b>${escapeHtml(v.label)}</b><small>${escapeHtml(v.when)}. Each client's card shows if it's gone.</small>
+        <div class="obh-vacts"><button type="button" class="btn gold sm" data-action="onb-video" data-video="${k}" data-do="watch">${ONB_PLAY_SVG}Watch</button><button type="button" class="btn ghost sm" data-action="onb-video" data-video="${k}" data-do="copy">Copy link</button></div></div>
+    </article>`; };
+  // Most urgent first inside each phase.
+  const rank = (c) => ({ late: 0, stalled: 1, client: 2, soon: 3, ready: 4 })[st(c).ls.status.key] ?? 5;
+  const sorted = clients.slice().sort((a, b) => rank(a) - rank(b) || st(b).ls.daysIn - st(a).ls.daysIn);
+  const cols = ONB_PHASES.map((ph, i) => {
+    const list = sorted.filter(c => st(c).op.current === i);
+    return `<section class="obh-col${list.length ? "" : " empty"}" style="--pc:${ONB_PHASE_COLORS[i]}">
+      <header><span class="obh-num">${i + 1}</span><div><b>${escapeHtml(ph.label)}</b><small>${escapeHtml(ph.blurb)}</small></div><em>${list.length}</em></header>
+      <div class="obh-cards">${list.map(c => obhCardHtml(c, st(c))).join("") || `<p class="obh-none">Nobody here</p>`}</div>
+    </section>`;
+  }).join("");
+  board.className = "obh";
+  board.innerHTML = `<section class="obh-videos">${vidCard("pre")}${vidCard("post")}</section>
+    ${clients.length ? `<h3 class="obh-h">Where everyone's up to</h3><div class="obh-journey">${cols}</div>` : ""}`;
   $("#onb-empty")?.toggleAttribute("hidden", clients.length > 0);
   if (state.onbOpenId) renderOnbModal();
 }
+function obhCardHtml(c, { ls, op }){
+  const p = c.onboarding_progress || {};
+  const tone = { late: "bad", stalled: "bad", client: "warn", soon: "warn" }[ls.status.key] || "";
+  const a = ls.owner && ASSIGNEES[ls.owner];
+  const ready = op.allDone || ls.launched;
+  const vchip = (k) => { const v = ONB_VIDEOS[k], sent = !!p[v.key];
+    return `<span class="obh-vchip${sent ? " sent" : ""}" title="${escapeHtml(v.label)}${sent ? " sent" : " not sent yet"}">${ONB_PLAY_SVG}${k === "pre" ? "Pre" : "Post"}${sent ? " ✓" : ""}</span>`; };
+  return `<article class="obh-card ${tone}" role="button" tabindex="0" data-action="view-client" data-id="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
+    <div class="obh-card-top">
+      <div class="obh-ringwrap">${onbRingSvg(op.pct, 46, 5)}<b>${op.pct}%</b></div>
+      <div class="obh-id"><b>${escapeHtml(c.name)}</b><small>Day ${ls.daysIn + 1}${a ? ` · ${escapeHtml(a.label)}` : ""}</small></div>
+    </div>
+    ${ready ? `<button type="button" class="btn gold sm obh-finish" data-action="onb-finish" data-id="${c.id}">Finish onboarding →</button>`
+      : op.next ? `<p class="obh-next"><small>Next</small>${escapeHtml(op.next.label)}</p>` : ""}
+    <div class="obh-chips">${vchip("pre")}${vchip("post")}${tone ? `<span class="obh-status ${tone}">${escapeHtml(ls.status.label)}</span>` : ""}</div>
+  </article>`;
+}
+
 function obRowHtml(c, ls){
   const tone = { late: "bad", stalled: "bad", client: "warn", soon: "warn", ready: "ok" }[ls.status.key] || "ok";
   const steps = LAUNCH_MILESTONES.map((m, i) => `<span class="obx-step ${i < ls.current || ls.milestones[i].complete ? "done" : i === ls.current ? "now" : ""}" title="${escapeHtml(m.label)}"></span>`).join("");
@@ -7348,14 +7426,29 @@ function onbStepDone(c, s){
   if (s.answerable && String(p[s.key + ONBOARDING_ANSWER_SUFFIX] ?? "").trim()) return true;
   return Boolean(p[s.key]);
 }
-// The checklist itself: progress, then every step by section. Used by the
-// pop-up and, inline, on the client's own page.
+// The checklist itself (rebuilt 30 Nov 2026): a progress ring and the five phases as a stepper,
+// then one phase at a time as cards per section. The phase shown is the one they're up to,
+// unless a phase was picked (state.onbPhaseSel). Used by the pop-up and on the client's own page.
+function onbVideoStepHtml(c, s){
+  const v = ONB_VIDEOS[s.video], p = c.onboarding_progress || {};
+  const at = p[v.key + "_at"];
+  return `<div class="obc-vid">
+    <button type="button" class="obc-vthumb" data-action="onb-video" data-video="${s.video}" data-do="watch" data-id="${c.id}" style="background-image:url('${onbVideoThumb(v)}')" aria-label="Watch it"><span class="obh-play">${ONB_PLAY_SVG}</span></button>
+    <div class="obc-vacts">
+      <small>${p[v.key] ? `Sent${at ? ` ${escapeHtml(fmtShortDate(at))}` : ""} ✓` : escapeHtml(v.when)}</small>
+      <div>${c.phone ? `<button type="button" class="btn gold sm" data-action="onb-video" data-video="${s.video}" data-do="text" data-id="${c.id}">Text it to ${escapeHtml(onbFirst(c) === "there" ? "them" : onbFirst(c))}</button>` : ""}
+      <button type="button" class="btn ${c.phone ? "ghost" : "gold"} sm" data-action="onb-video" data-video="${s.video}" data-do="copy" data-id="${c.id}">Copy message</button></div>
+    </div>
+  </div>`;
+}
 function onbChecklistHtml(c, inline = false){
   const p = c.onboarding_progress || {};
-  const done = ONBOARDING_STEPS.filter(s => onbStepDone(c, s)).length, total = ONBOARDING_STEPS.length;
-  const pct = Math.round(done / total * 100);
-
-  const stepRow = (s, n) => {
+  const op = onbProgress(c);
+  const sel = Math.min(ONB_PHASES.length - 1, Math.max(0, state.onbPhaseSel?.[c.id] ?? op.current));
+  const ph = op.phases[sel];
+  let n = op.phases.slice(0, sel).reduce((t, x) => t + x.total, 0);
+  const stepRow = (s) => {
+    n++;
     const isDone = onbStepDone(c, s);
     let extra = "";
     if (s.derivedFrom){
@@ -7364,33 +7457,92 @@ function onbChecklistHtml(c, inline = false){
       extra = `<input class="ob-input" type="${type}" data-onb-field="client:${s.derivedFrom}" value="${escapeHtml(val)}" placeholder="${escapeHtml(s.derivedFrom === "meta_ad_account_id" ? "e.g. act_1234567890" : "Type it here")}">`;
     } else if (s.answerable){
       extra = `<input class="ob-input" type="text" data-onb-field="ess:${s.key}" value="${escapeHtml(p[s.key + ONBOARDING_ANSWER_SUFFIX] || "")}" placeholder="${escapeHtml(s.fieldLabel || "Their answer")}">`;
+    } else if (s.video){
+      extra = onbVideoStepHtml(c, s);
     }
     const check = `<span class="ob-check">${TASK_CHECK_SVG}</span>`;
-    return `<li class="ob-step ${isDone ? "done" : ""}">
+    return `<li class="ob-step obc-step ${isDone ? "done" : ""}">
       ${s.derivedFrom ? `<span class="ob-tick auto" title="Ticks itself once this is filled in">${check}</span>`
         : `<button type="button" class="ob-tick" data-action="onb-toggle" data-id="${c.id}" data-task="${s.key}" aria-pressed="${isDone}" aria-label="${isDone ? "Untick" : "Tick"} step ${n}">${check}</button>`}
       <div class="ob-step-main"><p><span class="ob-n">${n}</span>${escapeHtml(s.label)}</p>${extra}</div>
     </li>`;
   };
-  let n = 0;
+  const stepper = op.phases.map((x, i) => `<button type="button" class="obc-ph${i === sel ? " on" : ""}${x.complete ? " done" : i === op.current ? " now" : ""}" style="--pc:${ONB_PHASE_COLORS[i]}" data-action="onb-phase" data-id="${c.id}" data-phase="${i}">
+      <span class="obc-ph-dot">${x.complete ? TASK_CHECK_SVG : i + 1}</span><span class="obc-ph-txt"><b>${escapeHtml(x.label)}</b><small>${x.done}/${x.total}</small></span></button>`).join("");
+  const sections = ph.sections.map(name => {
+    const steps = ph.steps.filter(s => s.section === name);
+    if (!steps.length) return "";
+    const d = steps.filter(s => onbStepDone(c, s)).length;
+    return `<section class="obc-sec${d === steps.length ? " complete" : ""}"><header><h4>${escapeHtml(name)}</h4><span>${d}/${steps.length}</span></header><ol class="ob-steps">${steps.map(stepRow).join("")}</ol></section>`;
+  }).join("");
   return `
-    <div class="ob-progress">
-      <div class="ob-progress-text"><b>${done} of ${total}</b> steps done<span>${pct}%</span></div>
-      <div class="ob-bar"><i style="width:${pct}%"></i></div>
-      <div class="ob-actions">
-        <button type="button" class="btn ghost sm" data-action="onb-pack" data-id="${c.id}">Welcome pack</button>
-        ${inline ? "" : `<button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button>`}
-        <button type="button" class="btn ${done === total ? "gold" : "ghost"} sm" data-action="onb-finish" data-id="${c.id}">Finish onboarding →</button>
-      </div>
-    </div>
-    ${ONBOARDING_SECTIONS.map(sec => {
-      const steps = ONBOARDING_STEPS.filter(s => s.section === sec.section);
-      const secDone = steps.filter(s => onbStepDone(c, s)).length;
-      return `<section class="ob-section ${secDone === steps.length ? "complete" : ""}">
-        <header><h4>${escapeHtml(sec.section)}</h4><span>${secDone}/${steps.length}</span></header>
-        <ol class="ob-steps">${steps.map(s => stepRow(s, ++n)).join("")}</ol>
-      </section>`;
-    }).join("")}`;
+    <div class="obc">
+      <section class="obc-top">
+        <div class="obc-ring">${onbRingSvg(op.pct, 92, 8)}<div><b>${op.pct}%</b><small>${op.done} of ${op.total}</small></div></div>
+        <div class="obc-head">
+          <span class="obc-eyebrow">Onboarding · day ${launchState(c).daysIn + 1}</span>
+          <h3>${op.allDone ? "All set - ready to go live" : `Up to: ${escapeHtml(op.phases[op.current].label)}`}</h3>
+          <p>${op.allDone ? "Every step's ticked off. Finish onboarding to move them to their next stage." : op.next ? `Next: ${escapeHtml(op.next.label)}` : ""}</p>
+          <div class="obc-acts">
+            <button type="button" class="btn ${op.allDone ? "gold" : "ghost"} sm" data-action="onb-finish" data-id="${c.id}">Finish onboarding →</button>
+            <button type="button" class="btn ghost sm" data-action="onb-pack" data-id="${c.id}">Welcome pack</button>
+            ${inline ? "" : `<button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button>`}
+          </div>
+        </div>
+      </section>
+      <nav class="obc-steps" aria-label="Onboarding phases">${stepper}</nav>
+      <section class="obc-phase" style="--pc:${ONB_PHASE_COLORS[sel]}">
+        <header class="obc-phase-head"><div><span>Phase ${sel + 1} of ${ONB_PHASES.length}</span><h3>${escapeHtml(ph.label)}</h3><p>${escapeHtml(ph.blurb)}</p></div><b>${ph.done}/${ph.total}</b></header>
+        ${sections}
+        <footer class="obc-nav">
+          ${sel > 0 ? `<button type="button" class="btn ghost sm" data-action="onb-phase" data-id="${c.id}" data-phase="${sel - 1}">‹ ${escapeHtml(op.phases[sel - 1].label)}</button>` : "<span></span>"}
+          ${sel < ONB_PHASES.length - 1 ? `<button type="button" class="btn ${ph.complete ? "gold" : "ghost"} sm" data-action="onb-phase" data-id="${c.id}" data-phase="${sel + 1}">${escapeHtml(op.phases[sel + 1].label)} ›</button>` : ""}
+        </footer>
+      </section>
+    </div>`;
+}
+// The two client videos: watch in a pop-up, copy the ready message, or text it to them.
+// Copying or texting it ticks the step on their checklist.
+function onbVideoModal(k){
+  const v = ONB_VIDEOS[k];
+  let el = $("#obv-modal");
+  if (!el){
+    el = document.createElement("div"); el.id = "obv-modal"; el.className = "obv";
+    document.body.appendChild(el);
+    el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-obv-close]")) onbVideoClose(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && el.classList.contains("open")) onbVideoClose(); });
+  }
+  el.innerHTML = `<div class="obv-box" role="dialog" aria-modal="true" aria-label="${escapeHtml(v.label)}">
+    <header><b>${escapeHtml(v.label)}</b><span>${escapeHtml(v.when)}</span><button type="button" class="obv-x" data-obv-close aria-label="Close">×</button></header>
+    <div class="obv-frame"><iframe src="https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0&modestbranding=1" title="${escapeHtml(v.label)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+    <footer><a class="btn ghost sm" href="${v.url}" target="_blank" rel="noopener">Open on YouTube ↗</a><button type="button" class="btn gold sm" data-action="onb-video" data-video="${k}" data-do="copy">Copy link</button></footer>
+  </div>`;
+  el.hidden = false;
+  requestAnimationFrame(() => el.classList.add("open"));
+}
+function onbVideoClose(){
+  const el = $("#obv-modal");
+  if (!el) return;
+  el.classList.remove("open");
+  setTimeout(() => { if (!el.classList.contains("open")){ el.hidden = true; el.innerHTML = ""; } }, 200);
+}
+async function onbVideoAction(btn, c){
+  const k = btn.dataset.video, v = ONB_VIDEOS[k], how = btn.dataset.do;
+  if (!v) return;
+  if (how === "watch") return onbVideoModal(k);
+  const text = c ? v.msg(onbFirst(c), v.url) : v.url;
+  const mark = async () => { if (c && !(c.onboarding_progress || {})[v.key]) await saveLaunchProgress(c, { [v.key]: true, [v.key + "_at"]: new Date().toISOString() }); };
+  if (how === "text" && c?.phone){
+    location.href = `sms:${String(c.phone).replace(/[^\d+]/g, "")}${/iPhone|iPad|Mac/i.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(text)}`;
+    await mark();
+  } else {
+    let ok = false; try { await navigator.clipboard.writeText(text); ok = true; } catch(e){}
+    if (!ok) prompt("Copy this:", text);
+    const was = btn.textContent; btn.textContent = c ? "Copied - paste it to them" : "Link copied ✓";
+    setTimeout(() => { if (btn.isConnected) btn.textContent = was; }, 2200);
+    await mark();
+  }
+  if (c){ if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); } else { renderClients(); renderOnboarding(); } }
 }
 function renderOnbModal(){
   const body = $("#onb-modal-body");
@@ -7458,6 +7610,7 @@ function setupOnboarding(){
   });
 }
 async function handleOnbAction(action, id, btn){
+  if (action === "onb-video"){ await onbVideoAction(btn, id ? state.clients.find(x => x.id === id) : null); return true; }
   if (action === "onb-add-client"){
     $("#add-client-btn")?.click();
     const stageSel = $("#client-stage");
@@ -7467,6 +7620,13 @@ async function handleOnbAction(action, id, btn){
   const c = state.clients.find(x => x.id === id);
   if (!c) return false;
   if (action === "onb-open"){ openOnbModal(id); return true; }
+  if (action === "onb-phase"){
+    state.onbPhaseSel = { ...(state.onbPhaseSel || {}), [c.id]: Number(btn.dataset.phase) || 0 };
+    if (state.onbOpenId) renderOnbModal();
+    renderClientOnboarding(c);
+    document.querySelector("#client-launch-card .obc-steps, #onb-modal-body .obc-steps")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return true;
+  }
   if (action === "onb-toggle"){
     const key = btn.dataset.task;
     const on = !(c.onboarding_progress || {})[key];
@@ -7543,14 +7703,8 @@ function renderClientOnboarding(c){
   const active = document.activeElement;
   const keep = active && card.contains(active) && active.dataset.onbField ? { field: active.dataset.onbField, value: active.value, s: active.selectionStart, e: active.selectionEnd } : null;
   card.dataset.id = c.id;
-  card.innerHTML = `
-    <div class="cl-launch-head">
-      <div>
-        <h3>Onboarding checklist</h3>
-        <p>Signed ${ls.daysIn === 0 ? "today" : `${ls.daysIn} day${ls.daysIn === 1 ? "" : "s"} ago`}${ls.target ? ` · ads due ${escapeHtml(fmtShortDate(ls.target))}` : ""}</p>
-      </div>
-    </div>
-    <div class="onb-modal-body cl-launch-body">${onbChecklistHtml(c, true)}</div>`;
+  void ls;
+  card.innerHTML = `<div class="onb-modal-body cl-launch-body">${onbChecklistHtml(c, true)}</div>`;
   if (keep){
     const el = card.querySelector(`[data-onb-field="${keep.field}"]`);
     if (el){ el.value = keep.value; el.focus(); try { if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch(e){} }
@@ -13012,40 +13166,79 @@ function tdMeetings(){
   return (state.meetings || []).filter(m => m.status === "scheduled" && (!me || m.closer === me || m.setter === me))
     .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
 }
+// Your own Google Calendar (Rocky, 30 Nov 2026: "any meeting on my calendar that has someone in
+// the invite shows as meetings today"): precall-meetings action my_calendar reads the signed-in
+// person's work calendar for today + 7 days, events with someone else invited. Refreshed every 5 minutes.
+let tdCal = { at: 0, loading: false, events: [], ok: null, reason: "" };
+async function tdCalLoad(force){
+  if (tdCal.loading || (!force && Date.now() - tdCal.at < 5 * 60e3)) return;
+  tdCal.loading = true;
+  try {
+    if (!IS_CONFIGURED){
+      const at = (h, m, dayOff = 0) => { const d = nzAddDays(nzDayStr(new Date()), dayOff); return nzToDate(d, `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`).toISOString(); };
+      tdCal = { at: Date.now(), loading: false, ok: true, reason: "", events: [
+        { id: "g1", title: "Kickoff call - Coastline Roofing", start: at(10, 0), who: ["Jake Morris"], more: 0, meet: "https://meet.google.com/demo-kick", link: "https://calendar.google.com" },
+        { id: "g2", title: "Ad review with Max", start: at(14, 30), who: ["Max"], more: 0, meet: "https://meet.google.com/demo-ads", link: "https://calendar.google.com" },
+        { id: "g3", title: "Strategy call - Rubios Pro", start: at(11, 0, 2), who: ["Sam Rubio", "Ana Rubio"], more: 0, meet: "", link: "https://calendar.google.com" },
+      ] };
+    } else {
+      const { data, error } = await supabase.functions.invoke("precall-meetings", { body: { action: "my_calendar" } });
+      tdCal = { at: Date.now(), loading: false, ok: !error && !!data?.ok, reason: data?.reason || (error ? "error" : ""), events: Array.isArray(data?.events) ? data.events : [] };
+    }
+  } catch(e){ tdCal = { at: Date.now(), loading: false, ok: false, reason: "error", events: [] }; }
+  finally { tdCal.loading = false; }
+  if (state.page === "today") renderToday();
+}
+// CRM meetings and calendar events as one list (a CRM meeting's own invite isn't shown twice).
+function tdSchedule(){
+  const crm = tdMeetings().map(m => {
+    const who = [m.first_name, m.last_name].filter(Boolean).join(" ") || m.company || "A prospect";
+    return { src: "crm", id: m.id, t: Date.parse(m.starts_at), who, sub: [m.company && m.company !== who ? m.company : "", m.closer ? `with ${pmPerson(m.closer).split(" ")[0]}` : ""].filter(Boolean).join(" · "), meet: m.meet_link || "" };
+  });
+  const ours = new Set([...(state.meetings || []).map(m => m.google_event_id), ...(state.meetings || []).map(m => String(m.id || "").replace(/-/g, ""))].filter(Boolean));
+  const gcal = (tdCal.events || []).filter(e => !ours.has(e.id)).map(e => ({ src: "google", id: e.id, t: Date.parse(e.start), who: e.title || "Meeting",
+    sub: [...(e.who || []), e.more ? `+${e.more} more` : ""].filter(Boolean).join(", "), meet: e.meet || "", link: e.link || "", tentative: e.response === "needsAction" || e.response === "tentative" }));
+  return [...crm, ...gcal].filter(x => x.t).sort((a, b) => a.t - b.t);
+}
+const TD_G_SVG = `<svg class="tdx-g" viewBox="0 0 24 24" aria-label="Google Calendar"><rect x="3" y="4" width="18" height="17" rx="3" fill="#fff" stroke="#4285F4" stroke-width="2"/><path d="M3 9h18" stroke="#4285F4" stroke-width="2"/><path d="M8 2v4M16 2v4" stroke="#4285F4" stroke-width="2" stroke-linecap="round"/><text x="12" y="18.2" text-anchor="middle" font-size="8" font-weight="800" fill="#4285F4" font-family="Arial,sans-serif">31</text></svg>`;
 function tdDayHtml(){
   const now = Date.now(), today = nzDayStr(new Date());
-  const ms = tdMeetings().filter(m => nzDayStr(new Date(m.starts_at)) === today);
-  const who = (m) => [m.first_name, m.last_name].filter(Boolean).join(" ") || m.company || "A prospect";
-  const nextId = ms.find(m => Date.parse(m.starts_at) + 15 * 60e3 > now)?.id;
+  const ms = tdSchedule().filter(x => nzDayStr(new Date(x.t)) === today);
+  const nextId = ms.find(x => x.t + 15 * 60e3 > now)?.id;
   let rows = "", nowPlaced = false;
   const nowRow = `<li class="tdx-now"><span>Now · ${pmTime(new Date())}</span></li>`;
-  ms.forEach(m => {
-    const t = Date.parse(m.starts_at);
-    if (!nowPlaced && t > now){ rows += nowRow; nowPlaced = true; }
-    const past = t + 15 * 60e3 < now;
-    rows += `<li class="${past ? "past" : m.id === nextId ? "next" : ""}"><time>${pmTime(m.starts_at)}</time>
-      <div class="tdx-tl-what"><b>${escapeHtml(who(m))}</b><small>${escapeHtml([m.company && m.company !== who(m) ? m.company : "", m.closer ? `with ${pmPerson(m.closer).split(" ")[0]}` : ""].filter(Boolean).join(" · "))}</small></div>
-      ${!past && m.meet_link ? `<a class="tdx-join" href="${escapeHtml(m.meet_link)}" target="_blank" rel="noopener">Join</a>` : ""}</li>`;
+  ms.forEach(x => {
+    if (!nowPlaced && x.t > now){ rows += nowRow; nowPlaced = true; }
+    const past = x.t + 15 * 60e3 < now;
+    rows += `<li class="${past ? "past" : x.id === nextId ? "next" : ""}${x.src === "google" ? " gcal" : ""}"><time>${pmTime(new Date(x.t))}</time>
+      <div class="tdx-tl-what"><b>${x.src === "google" ? TD_G_SVG : ""}${escapeHtml(x.who)}</b><small>${escapeHtml(x.sub)}${x.tentative ? " · not answered yet" : ""}</small></div>
+      ${!past && x.meet ? `<a class="tdx-join" href="${escapeHtml(x.meet)}" target="_blank" rel="noopener">Join</a>` : x.src === "google" && x.link ? `<a class="tdx-open" href="${escapeHtml(x.link)}" target="_blank" rel="noopener" title="Open in Google Calendar">›</a>` : ""}</li>`;
   });
   if (ms.length && !nowPlaced) rows += nowRow;
-  const left = ms.filter(m => Date.parse(m.starts_at) + 15 * 60e3 > now).length;
+  const left = ms.filter(x => x.t + 15 * 60e3 > now).length;
+  const calNote = tdCal.ok ? `<p class="tdx-calnote">${TD_G_SVG}Includes your Google Calendar</p>`
+    : tdCal.ok === false && tdCal.reason === "error" ? `<p class="tdx-calnote warn">Couldn't read your Google Calendar just now.</p>` : "";
   return `<section class="tdx-panel">
     <header><b>Your day</b><span>${ms.length ? `${left} meeting${left === 1 ? "" : "s"} to go` : ""}</span></header>
-    ${ms.length ? `<ol class="tdx-tl">${rows}</ol>` : `<p class="tdx-empty">No meetings today.</p>`}
+    ${ms.length ? `<ol class="tdx-tl">${rows}</ol>` : `<p class="tdx-empty">${tdCal.loading && !tdCal.at ? "Checking your calendar…" : "No meetings today."}</p>`}
+    ${calNote}
   </section>`;
 }
 function tdSoonHtml(){
   const today = nzDayStr(new Date()), weekOut = Date.now() + 7 * 864e5;
-  const ms = tdMeetings().filter(m => nzDayStr(new Date(m.starts_at)) > today && Date.parse(m.starts_at) < weekOut);
+  const ms = tdSchedule().filter(x => nzDayStr(new Date(x.t)) > today && x.t < weekOut);
   if (!ms.length) return "";
-  const who = (m) => [m.first_name, m.last_name].filter(Boolean).join(" ") || m.company || "A prospect";
-  const day = (iso) => new Date(iso).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", weekday: "short" });
-  const date = (iso) => new Date(iso).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", day: "numeric" });
+  const day = (t) => new Date(t).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", weekday: "short" });
+  const date = (t) => new Date(t).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", day: "numeric" });
+  const li = (x) => {
+    const inner = `<span class="tdx-cal"><small>${day(x.t)}</small><b>${date(x.t)}</b></span>
+      <div><b>${x.src === "google" ? TD_G_SVG : ""}${escapeHtml(x.who)}</b><small>${pmTime(new Date(x.t))}${x.sub ? ` · ${escapeHtml(x.sub)}` : ""}</small></div>`;
+    return x.src === "google" ? `<li><a href="${escapeHtml(x.link || "https://calendar.google.com")}" target="_blank" rel="noopener">${inner}</a></li>` : `<li data-td-go="meetings">${inner}</li>`;
+  };
   return `<section class="tdx-panel">
     <header><b>Coming up</b><span>${ms.length} this week</span></header>
-    <ul class="tdx-soon">${ms.slice(0, 5).map(m => `<li data-td-go="meetings"><span class="tdx-cal"><small>${day(m.starts_at)}</small><b>${date(m.starts_at)}</b></span>
-      <div><b>${escapeHtml(who(m))}</b><small>${pmTime(m.starts_at)}${m.company && m.company !== who(m) ? ` · ${escapeHtml(m.company)}` : ""}</small></div></li>`).join("")}</ul>
-    ${ms.length > 5 ? `<button type="button" class="tdx-more" data-td-go="meetings">See all ${ms.length}</button>` : ""}
+    <ul class="tdx-soon">${ms.slice(0, 6).map(li).join("")}</ul>
+    ${ms.length > 6 ? `<button type="button" class="tdx-more" data-td-go="meetings">See all ${ms.length}</button>` : ""}
   </section>`;
 }
 function renderToday(){
@@ -13087,6 +13280,7 @@ function renderToday(){
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
   root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
+  tdCalLoad();
 }
 
 // Ticking something off: the row flashes green, slides away, the ring fills.
