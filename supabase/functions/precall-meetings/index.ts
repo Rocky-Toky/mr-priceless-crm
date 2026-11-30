@@ -18,6 +18,8 @@
 //     { action: "task", meeting_id, task: A-G | "joined", status, result, note }  see "Tasks"
 //     { action: "log", meeting_id, type: text_sent | replied | called | note, note }  manual timeline entry
 //     { action: "messages", meeting_id }  pulls that prospect's GHL messages now
+//     { action: "my_calendar" }  the signed-in person's own Google Calendar for today and
+//       the next 7 days, only events with someone else invited (for Today's "Your day")
 //   Each of those (and an accept / decline seen by the poll) also syncs the
 //   meeting to our GHL sub-account - see "GoHighLevel" below.
 //   Deploy workflow (header x-cron-secret = app_secrets.precall_cron_secret):
@@ -732,6 +734,50 @@ async function resolveFlag(admin: SupabaseClient, b: any, caller: string) {
   return { error: "That can't be done for this meeting." };
 }
 
+/* ───────── Your own calendar on Today (Rocky, 30 Nov 2026) ─────────
+   Read-only: the signed-in person's own calendar (never anyone else's), today
+   (NZ) and the next 7 days. Only events with at least one other person invited
+   count as meetings; ones they declined, all-day events and cancelled ones are
+   left out. Personal logins read the work calendar they belong to. */
+const CALENDAR_OF: Record<string, string> = { "rockyoneill02@gmail.com": "rocky.oneill@mrpriceless.com" };
+function calendarFor(email: string) {
+  if (email.endsWith("@" + DOMAIN)) return email;
+  return CALENDAR_OF[email] || "";
+}
+function nzMidnight(d: Date) {
+  // The UTC instant of 00:00 NZ on d's NZ date.
+  const day = nzDay(d);
+  const guess = new Date(day + "T00:00:00Z");
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(guess).map((x) => [x.type, x.value]));
+  const asNz = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  return new Date(guess.getTime() - (asNz - guess.getTime()));
+}
+async function myCalendar(email: string) {
+  const subject = calendarFor(email);
+  if (!subject) return { ok: false, reason: "no_work_calendar", events: [] };
+  const from = nzMidnight(new Date()), to = new Date(from.getTime() + 8 * 86400e3);
+  const q = `?singleEvents=true&orderBy=startTime&maxResults=150&timeMin=${encodeURIComponent(from.toISOString())}&timeMax=${encodeURIComponent(to.toISOString())}` +
+    "&fields=" + encodeURIComponent("items(id,status,summary,htmlLink,hangoutLink,start,end,attendees(email,displayName,self,resource,responseStatus,organizer),conferenceData(entryPoints(entryPointType,uri)),location)");
+  const r = await cal(subject, q);
+  const events = (r.items || []).filter((e: any) => e.status !== "cancelled" && e.start?.dateTime).flatMap((e: any) => {
+    const att = Array.isArray(e.attendees) ? e.attendees : [];
+    const me = att.find((a: any) => a.self);
+    const others = att.filter((a: any) => !a.self && !a.resource);
+    if (!others.length || me?.responseStatus === "declined") return [];
+    const video = e.hangoutLink || (e.conferenceData?.entryPoints || []).find((x: any) => x.entryPointType === "video")?.uri || "";
+    const loc = String(e.location || "");
+    return [{
+      id: String(e.id || ""), title: clean(e.summary, 200) || "Meeting", start: e.start.dateTime, end: e.end?.dateTime || null,
+      link: /^https:\/\//.test(String(e.htmlLink || "")) ? e.htmlLink : "",
+      meet: /^https:\/\//.test(video) ? video : /^https:\/\/[^\s]*(zoom\.us|meet\.google|teams\.microsoft)/i.test(loc) ? loc.split(/\s/)[0] : "",
+      who: others.slice(0, 4).map((a: any) => clean(a.displayName || a.email, 80)),
+      more: Math.max(0, others.length - 4),
+      response: me?.responseStatus || "accepted",
+    }];
+  });
+  return { ok: true, calendar: subject, events };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: corsHeaders });
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
@@ -772,6 +818,9 @@ Deno.serve(async (req: Request) => {
   const email = userData?.user?.email?.toLowerCase();
   if (!email || !userData?.user?.email_confirmed_at || !(await allowlisted(admin, email))) return json({ error: "Unauthorized." }, 401);
 
+  if (body.action === "my_calendar") {
+    try { return json(await myCalendar(email)); } catch (e) { return json({ ok: false, reason: "error", error: String((e as Error)?.message || e), events: [] }); }
+  }
   const synced = async (r: any) => (r?.meeting ? { ...r, meeting: await syncGhl(admin, r.meeting, email) } : r);
   if (body.action === "book") return json(await synced(await book(admin, body, email)));
   if (body.action === "retry_calendar") {
