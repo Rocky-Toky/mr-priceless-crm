@@ -57,6 +57,10 @@ create table if not exists google_accounts (
   last_error text,
   hidden boolean not null default false
 );
+-- sql/141: manager accounts are flagged by the script; set_by_hand = the team picked
+-- the client / hid it, so the CRM's automatic linking leaves it alone.
+alter table google_accounts add column if not exists is_manager boolean not null default false;
+alter table google_accounts add column if not exists set_by_hand boolean not null default false;
 
 create table if not exists google_daily (
   customer_id text not null,
@@ -154,10 +158,10 @@ begin
     v_cid := regexp_replace(coalesce(a->>'customer_id', ''), '\D', '', 'g');
     if length(v_cid) < 6 then continue; end if;
     n_acc := n_acc + 1;
-    insert into google_accounts (customer_id, name, currency, last_sync_at, last_error)
-    values (v_cid, nullif(left(a->>'name', 200), ''), nullif(left(a->>'currency', 8), ''), now(), nullif(left(a->>'error', 500), ''))
+    insert into google_accounts (customer_id, name, currency, last_sync_at, last_error, is_manager)
+    values (v_cid, nullif(left(a->>'name', 200), ''), nullif(left(a->>'currency', 8), ''), now(), nullif(left(a->>'error', 500), ''), coalesce((a->>'manager')::boolean, false))
     on conflict (customer_id) do update set name = coalesce(excluded.name, google_accounts.name), currency = coalesce(excluded.currency, google_accounts.currency),
-      last_sync_at = now(), last_error = excluded.last_error;
+      last_sync_at = now(), last_error = excluded.last_error, is_manager = excluded.is_manager;
     if jsonb_typeof(a->'daily') = 'array' then
       for d in select * from jsonb_array_elements(a->'daily') limit 400 loop
         begin v_day := (d->>'day')::date; exception when others then continue; end;
@@ -185,6 +189,8 @@ begin
     end if;
   end loop;
   update ads_live_status set last_ok_at = now(), last_error = null, updated_at = now(), detail = jsonb_build_object('accounts', n_acc) where id = 'google';
+  -- Link new accounts to their clients, hide manager / "Other" accounts (sql/141).
+  if exists (select 1 from pg_proc where proname = 'google_link_accounts') then perform public.google_link_accounts(); end if;
   return jsonb_build_object('ok', true, 'accounts', n_acc, 'days', n_day, 'objects', n_obj);
 end $$;
 revoke all on function public.submit_google_ads(jsonb) from public;
