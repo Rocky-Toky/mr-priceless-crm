@@ -13324,13 +13324,50 @@ function tdTickSet(id, on){
   try { localStorage.setItem(tdTickKey(), JSON.stringify(t)); } catch(e){}
 }
 function tdDoneDrop(){ try { localStorage.setItem(tdDoneKey(), String(Math.max(0, tdDoneCount() - 1))); } catch(e){} }
+// Everything ticked off today, newest first, so an accidental tick can be undone (Rocky, 30 Nov 2026:
+// "allow me to click here in case I accidentally tick one"): { id, kind: local | email | task, ref, title, sub, area, at }.
+const tdLogKey = () => "mp_today_log_" + localDayStr();
+function tdLog(){ try { const v = JSON.parse(localStorage.getItem(tdLogKey()) || "[]"); return Array.isArray(v) ? v : []; } catch(e){ return []; } }
+function tdLogSave(list){ try { localStorage.setItem(tdLogKey(), JSON.stringify(list.slice(0, 200))); } catch(e){} }
+function tdLogAdd(btn, kind, ref){
+  const row = btn.closest(".tdl-row");
+  const entry = { id: `${kind}:${ref}`, kind, ref, at: Date.now(), area: row?.dataset.area || "tasks",
+    title: row?.querySelector(".tdl-main b")?.textContent || "Ticked off", sub: row?.querySelector(".tdl-main small")?.textContent || "" };
+  tdLogSave([entry, ...tdLog().filter(x => x.id !== entry.id)]);
+}
+// Today's ticks: the log, plus anything ticked off before the log existed.
+function tdDoneEntries(all){
+  const log = tdLog(), have = new Set(log.map(x => x.id)), ticks = tdTicked();
+  const old = all.filter(x => ticks[tdId(x)] && !have.has("local:" + tdId(x))).map(x => ({ id: "local:" + tdId(x), kind: "local", ref: tdId(x), title: x.title, sub: x.sub || "", area: x.area, at: ticks[tdId(x)] }));
+  return [...log, ...old].sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+function tdDoneRowHtml(e){
+  const st = TD_AREA_STYLE[e.area] || TD_AREA_STYLE.tasks, id = escapeHtml(e.id);
+  return `<li class="tdl-row ticked" style="--ac:${st.c}">
+    <button type="button" class="tdl-tick" data-td-undo="${id}" aria-label="Untick: ${escapeHtml(e.title)}"><span>${TASK_CHECK_SVG}</span></button>
+    <div class="tdl-main"><b>${escapeHtml(e.title)}</b><small>Ticked off at ${escapeHtml(pmTime(new Date(e.at || Date.now())))}${e.kind === "email" ? " · marked done in the inbox" : e.kind === "task" ? " · to-do marked done" : ""}</small></div>
+    <span class="tdl-tag"><i></i>${escapeHtml(TODAY_AREAS[e.area] || "To-do")}</span>
+    <div class="tdl-acts"><button type="button" class="td-btn" data-td-undo="${id}">Undo</button></div>
+  </li>`;
+}
+async function tdUndo(logId){
+  const e = tdLog().find(x => x.id === logId) || (logId.startsWith("local:") ? { id: logId, kind: "local", ref: logId.slice(6) } : null);
+  if (!e) return;
+  if (e.kind === "local") tdTickSet(e.ref, false);
+  else if (e.kind === "email") await setClientEmailStatus(e.ref, "new");
+  else if (e.kind === "task"){ await DataLayer.update("tasks", e.ref, { status: "open", updated_at: new Date().toISOString() }); if (IS_CONFIGURED) await DataLayer.fetchAll(); }
+  tdLogSave(tdLog().filter(x => x.id !== logId));
+  tdDoneDrop();
+  rcToast("Put back on today's list");
+  renderToday(); mainNavRender();
+}
 function tdRowHtml(x, ticked){
   const st = TD_AREA_STYLE[x.area] || TD_AREA_STYLE.tasks, id = escapeHtml(tdId(x));
   const real = /data-td-(done|task)="([^"]+)"/.exec(x.actions || "");
   // The row's own Done / Called them / Sent it button is the tick now, so it's left off the buttons.
   const acts = String(x.actions || "").replace(/<button[^>]*data-td-(?:done|task)="[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
   const tick = ticked ? `data-td-untick="${id}"` : real ? `data-td-${real[1]}="${escapeHtml(real[2])}"` : `data-td-tick="${id}"`;
-  return `<li class="tdl-row ${x.tone}${ticked ? " ticked" : ""}" style="--ac:${st.c}">
+  return `<li class="tdl-row ${x.tone}${ticked ? " ticked" : ""}" style="--ac:${st.c}" data-area="${escapeHtml(x.area || "tasks")}">
     <button type="button" class="tdl-tick" ${tick} aria-label="${ticked ? "Untick" : "Tick off"}: ${escapeHtml(x.title)}"><span>${TASK_CHECK_SVG}</span></button>
     <div class="tdl-main"><b>${escapeHtml(x.title)}</b>${x.sub ? `<small>${escapeHtml(x.sub)}</small>` : ""}</div>
     <span class="tdl-tag"><i></i>${escapeHtml(TODAY_AREAS[x.area] || "To-do")}</span>
@@ -13347,7 +13384,9 @@ function renderToday(){
   const first = (ASSIGNEES[me]?.label || "").split(" ")[0];
   const hour = nzParts(new Date()).h, hello = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
   const dateLine = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
-  const done = Math.max(tdDoneCount(), ticked.length), total = done + urgent, pct = total ? done / total : 1;
+  const doneList = tdDoneEntries(all);
+  const done = Math.max(tdDoneCount(), doneList.length), total = done + urgent, pct = total ? done / total : 1;
+  const wasOpen = !!root.querySelector(".tdl-done[open]");
   // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
   if (!root.querySelector(".td-hero") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
@@ -13364,11 +13403,11 @@ function renderToday(){
   ring.classList.toggle("full", !urgent);
   ring.querySelector(".td-ring-num b").textContent = urgent ? `${done}/${total}` : "✓";
   ring.querySelector(".td-ring-num span").textContent = urgent ? "done today" : "all clear";
-  root.querySelector(".tdx-main").innerHTML = open.length || ticked.length ? `<section class="tdl">
+  root.querySelector(".tdx-main").innerHTML = open.length || doneList.length ? `<section class="tdl">
       <header class="tdl-head"><div><h3>Today's list</h3><p>${open.length ? "Tick each one off as you go - it all needs doing today." : "Everything's ticked off for today. Nice work."}</p></div>
-        <div class="tdl-prog"><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span></div></header>
+        <button type="button" class="tdl-prog"${doneList.length ? ` data-td-showdone title="See what you've ticked off today - undo any by mistake"` : " disabled"}><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span>${doneList.length ? `<em>See done ›</em>` : ""}</button></header>
       ${open.length ? `<ol class="tdl-list">${open.map(x => tdRowHtml(x, false)).join("")}</ol>` : ""}
-      ${ticked.length ? `<details class="tdl-done"${open.length ? "" : " open"}><summary>Done today <span>${ticked.length}</span></summary><ol class="tdl-list">${ticked.map(x => tdRowHtml(x, true)).join("")}</ol></details>` : ""}
+      ${doneList.length ? `<details class="tdl-done"${open.length && !wasOpen ? "" : " open"}><summary>Done today <span>${doneList.length}</span><small>Ticked one by mistake? Undo it here.</small></summary><ol class="tdl-list">${doneList.map(tdDoneRowHtml).join("")}</ol></details>` : ""}
     </section>`
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
@@ -13398,16 +13437,21 @@ function setupToday(){
   if (!root || root.dataset.wired) return;
   root.dataset.wired = "1";
   root.addEventListener("click", async (e) => {
+    const sd = e.target.closest("[data-td-showdone]");
+    if (sd){ const d = root.querySelector(".tdl-done"); if (d){ d.open = true; d.scrollIntoView({ behavior: "smooth", block: "center" }); d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash"); } return; }
+    const ud = e.target.closest("[data-td-undo]");
+    if (ud){ ud.disabled = true; return tdUndo(ud.dataset.tdUndo); }
     const tk = e.target.closest("[data-td-tick]");
-    if (tk) return tdComplete(tk, async () => tdTickSet(tk.dataset.tdTick, true));
+    if (tk){ tdLogAdd(tk, "local", tk.dataset.tdTick); return tdComplete(tk, async () => tdTickSet(tk.dataset.tdTick, true)); }
     const ut = e.target.closest("[data-td-untick]");
-    if (ut){ tdTickSet(ut.dataset.tdUntick, false); tdDoneDrop(); renderToday(); mainNavRender(); return; }
+    if (ut){ tdTickSet(ut.dataset.tdUntick, false); tdLogSave(tdLog().filter(x => x.id !== "local:" + ut.dataset.tdUntick)); tdDoneDrop(); renderToday(); mainNavRender(); return; }
     const t = e.target.closest("[data-td-go],[data-td-client],[data-td-done],[data-td-ws],[data-td-task]");
     if (!t) return;
     if (t.dataset.tdGo) return goPage(t.dataset.tdGo);
     if (t.dataset.tdClient){ state.selectedClientId = t.dataset.tdClient; state.clientBackTo = null; goPage("clients"); return renderClients(); }
     if (t.dataset.tdWs) return openWorkshopModal(t.dataset.tdWs);
-    if (t.dataset.tdDone) return tdComplete(t, () => setClientEmailStatus(t.dataset.tdDone, "done"));
+    if (t.dataset.tdDone){ tdLogAdd(t, "email", t.dataset.tdDone); return tdComplete(t, () => setClientEmailStatus(t.dataset.tdDone, "done")); }
+    if (t.dataset.tdTask) tdLogAdd(t, "task", t.dataset.tdTask);
     if (t.dataset.tdTask) return tdComplete(t, async () => { await DataLayer.update("tasks", t.dataset.tdTask, { status: "done", updated_at: new Date().toISOString() }); if (IS_CONFIGURED){ await DataLayer.fetchAll(); } renderAll(); });
   });
   // Times move on: refresh the list every minute while it's open; the waves only flow while Today is showing.
