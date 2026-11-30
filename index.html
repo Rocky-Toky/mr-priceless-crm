@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=478">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=478">
+<link rel="stylesheet" href="css/style.css?v=479">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=479">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -1025,7 +1025,7 @@
     <section class="page" id="page-clients">
       <div id="clients-list-view">
         <div class="page-header">
-          <div><h2>Client portfolio</h2><p>Every client on one board. The ones that need you come first.</p></div>
+          <div><h2>Clients</h2><p>Who needs you, and how everyone's going.</p></div>
           <button class="btn gold" id="add-client-btn">+ Add Client</button>
         </div>
         <div class="stat-grid as-line stat-grid-5">
@@ -1048,33 +1048,27 @@
         <div class="cl-list" id="clients-gallery"></div>
       </div>
 
-      <div id="clients-detail-view" class="cl-detail cp" style="display:none;">
-        <button class="cl-back" data-action="back-to-clients">← All Clients</button>
+      <div id="clients-detail-view" class="cl-detail cp cpx" style="display:none;">
+        <button class="cl-back" data-action="back-to-clients">‹ Clients</button>
 
-        <section class="cp-hero">
-          <div class="cp-hero-glow" aria-hidden="true"></div>
-          <div class="cp-hero-top">
-            <span class="cp-avatar" id="client-detail-avatar">?</span>
-            <div class="cp-hero-text">
-              <div class="cp-eyebrow"><label class="cp-stage"><span>Stage</span><select id="client-detail-stage-select" aria-label="Stage"></select></label><span id="cp-since"></span></div>
-              <h2 id="client-detail-name">Client</h2>
-              <div class="cp-contact" id="client-detail-contact"></div>
-              <div class="cp-quick" id="cp-quick"></div>
-              <div class="cp-meta">
-                <span id="client-detail-churn-risk"></span>
-                <span class="cp-meta-item"><span class="cp-meta-k">Ads live since</span><span id="client-detail-ad-start-date">-</span></span>
-                <span class="cp-meta-item"><span class="cp-meta-k">Rough margin</span><span id="client-detail-margin">-</span></span>
-              </div>
-            </div>
-            <div class="cp-hero-actions">
-              <button class="btn gold sm" data-action="ws-open" id="cp-log-workshop">Log workshop</button>
-              <button class="btn cp-ghost sm" data-action="open-welcome-pack">Welcome pack</button>
-              <button class="btn cp-ghost sm" data-action="edit-client-header">Edit</button>
-              <button class="icon-btn cp-icon" data-action="delete-client" title="Delete Client"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6"/></svg></button>
-            </div>
+        <!-- The client page, calmed down (Rocky, 30 Nov 2026: "way too much going on"): who they are and
+             the three one-tap jobs, four numbers, this month's checklist beside the latest leads, then tabs. -->
+        <section class="cpx-head">
+          <span class="cp-avatar" id="client-detail-avatar">?</span>
+          <div class="cpx-id">
+            <h2 id="client-detail-name">Client</h2>
+            <div class="cpx-meta"><label class="cp-stage"><span class="sr-only">Stage</span><select id="client-detail-stage-select" aria-label="Stage"></select></label><span id="cp-since"></span><span class="cpx-plat" id="cpx-plat"></span></div>
+            <div class="cp-contact cpx-contact" id="client-detail-contact"></div>
           </div>
+          <div class="cpx-acts" id="cp-quick"></div>
+        </section>
+        <div class="cp-stage-prompt" id="cp-stage-prompt" hidden></div>
+        <div class="cp-big cpx-tiles" id="cp-big"></div>
 
-          <div class="cp-stage-prompt" id="cp-stage-prompt" hidden></div>
+        <!-- Older pieces the code still fills in; not shown. -->
+        <div class="cp-legacy" hidden>
+          <span id="client-detail-churn-risk"></span><span id="client-detail-ad-start-date"></span><span id="client-detail-margin"></span>
+          <button class="btn gold sm" data-action="ws-open" id="cp-log-workshop">Log workshop</button>
           <div class="cl-qg cp-qg" id="quote-guarantee-banner" style="display:none;">
             <div class="cl-qg-text">
               <span class="cl-qg-label">Quote Guarantee</span>
@@ -1101,17 +1095,16 @@
               </span></span></div>
           </div>
           <div class="cp-quote-strip" id="cp-quote-strip"></div>
-        <div class="cp-big" id="cp-big"></div>
           <div class="cp-subline" id="cp-subline"></div>
-        </section>
+        </div>
 
         <div class="card cl-launch" id="client-launch-card" hidden></div>
         <div class="cp-row2"><div class="cp-month" id="cp-month"></div><div class="cp-leads-wrap" id="cp-leads"></div></div>
         <div class="country-toggle cp-tabs" id="cp-tabs" role="tablist">
           <button type="button" data-cp-tab="ads" class="active">Ads</button>
           <button type="button" data-cp-tab="workshops">Workshops</button>
-          <button type="button" data-cp-tab="info">Info &amp; notes</button>
-          <button type="button" data-cp-tab="portal">Client portal</button>
+          <button type="button" data-cp-tab="info">Reports &amp; info</button>
+          <button type="button" data-cp-tab="portal">Their app</button>
         </div>
         <div class="cp-pane" data-cp-pane="ads">
           <div class="card cl-panel cp-panel">
@@ -3034,17 +3027,17 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=478"></script>
-<script src="js/supabaseClient.js?v=478"></script>
-<script src="js/report-pdf.js?v=478"></script>
-<script src="js/plan-pdf.js?v=478"></script>
-<script src="js/workshop-pdf.js?v=478"></script>
-<script src="js/receipt-pdf.js?v=478"></script>
-<script src="js/welcome-pdf.js?v=478"></script>
-<script src="js/builtin-playbooks.js?v=478"></script>
-<script src="js/builtin-email-templates.js?v=478"></script>
-<script src="js/app.js?v=478"></script>
-<script src="js/meetings-tracker.js?v=478"></script>
-<script src="js/todo.js?v=478"></script>
+<script src="js/config.js?v=479"></script>
+<script src="js/supabaseClient.js?v=479"></script>
+<script src="js/report-pdf.js?v=479"></script>
+<script src="js/plan-pdf.js?v=479"></script>
+<script src="js/workshop-pdf.js?v=479"></script>
+<script src="js/receipt-pdf.js?v=479"></script>
+<script src="js/welcome-pdf.js?v=479"></script>
+<script src="js/builtin-playbooks.js?v=479"></script>
+<script src="js/builtin-email-templates.js?v=479"></script>
+<script src="js/app.js?v=479"></script>
+<script src="js/meetings-tracker.js?v=479"></script>
+<script src="js/todo.js?v=479"></script>
 </body>
 </html>

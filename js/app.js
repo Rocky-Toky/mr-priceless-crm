@@ -5363,7 +5363,7 @@ function renderClients(){
     listView.style.display = "none";
     detailView.style.display = "";
     const back = detailView.querySelector(".cl-back");
-    if (back) back.textContent = state.clientBackTo === "onboarding" ? "← Onboarding" : "← All Clients";
+    if (back) back.textContent = state.clientBackTo === "onboarding" ? "‹ Onboarding" : "‹ Clients";
     renderClientDetail(selected);
   }
 }
@@ -5427,6 +5427,44 @@ function pfPlatHtml(c){
   const on = pfPlatforms(c);
   return `<span class="pf-plat" title="Where we run their ads - tap to change">${Object.entries(PF_PLAT).map(([k, [label, svg]]) => `<button type="button" class="pf-plat-b ${k}${on.includes(k) ? " on" : ""}" data-pf-plat="${k}" data-id="${c.id}" aria-pressed="${on.includes(k)}" title="${label} ads${on.includes(k) ? " (on)" : " - tap to add"}">${svg}</button>`).join("")}</span>`;
 }
+// Where we run a client's ads (Meta / Google): tap the icon on their client page.
+document.addEventListener("click", (e) => {
+  const pl = e.target.closest("[data-pf-plat]");
+  if (pl){
+    const c = state.clients.find(x => x.id === pl.dataset.id);
+    if (!c) return;
+    const cur = pfPlatforms(c), k = pl.dataset.pfPlat;
+    const next = cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k].sort((a, b) => a === "meta" ? -1 : b === "meta" ? 1 : 0);
+    c.ad_platforms = next;
+    const el = $("#cpx-plat"); if (el && state.selectedClientId === c.id) el.innerHTML = `<span class="cpx-plat-l">Ads on</span>${pfPlatHtml(c)}`;
+    renderClientPortfolio();
+    DataLayer.update("clients", c.id, { ad_platforms: next }).catch(err => console.warn("Couldn't save ad platforms:", err?.message));
+    return;
+  }
+  // The client page's More menu closes on any click outside it, or after picking something in it.
+  $$("details.cpx-more[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest(".cpx-menu [role=menuitem]")) d.open = false; });
+});
+// One client row on the Clients list: who they are, the one thing that's up, three numbers.
+function clxRowHtml(c, h){
+  const stage = normalizeClientStage(c.stage);
+  const retainer = stClientMonthly(c) ?? clientRetainer(c);
+  let stState = null; try { stState = stClientState(c); } catch(e){}
+  const leads30 = state.clientLeads.filter(l => l.client_id === c.id && Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3).length;
+  const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+  const owner = ASSIGNEES[(c.onboarding_progress || {}).owner || deal?.assignee]?.label?.split(" ")[0] || "";
+  const tag = stage === "quote_guarantee" && c.quote_target ? `Guarantee ${Number(c.quotes_sent || 0)}/${c.quote_target}`
+    : stage === "at_risk" ? "At risk" : clientMonthNumber(c) ? `Month ${clientMonthNumber(c)}` : (CLIENT_STAGE_MAP[stage]?.label || "Live");
+  const cpq = pfCostPerQuote(c), why = h.why[0] || "All good";
+  return `<button type="button" class="clx-row ${h.band}" data-pf-open="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
+    <span class="clx-av" aria-hidden="true">${escapeHtml((c.name || "?").trim().charAt(0).toUpperCase())}</span>
+    <span class="clx-name"><b>${escapeHtml(inboxShortName(c.name))}</b><small><em class="pf-tag ${stage}">${escapeHtml(tag)}</em>${owner ? ` · ${escapeHtml(owner)}` : ""}</small></span>
+    <span class="clx-why ${h.why.length ? (h.band === "good" ? "watch" : h.band) : "good"}"><i aria-hidden="true"></i>${escapeHtml(why)}</span>
+    <span class="clx-num"><b>${leads30}</b><small>leads · 30d</small></span>
+    <span class="clx-num"><b>${cpq != null ? fmtMoney(cpq) : "-"}</b><small>per quote</small></span>
+    <span class="clx-num"><b>${retainer != null ? fmtMoney(retainer) : "-"}</b><small>${stState ? (stState.state === "bad" ? "payment failed" : "paid up") : "a month"}</small></span>
+    <span class="clx-go" aria-hidden="true">›</span>
+  </button>`;
+}
 function pfCardHtml(c, h){
   const stage = normalizeClientStage(c.stage);
   const retainer = stClientMonthly(c) ?? clientRetainer(c);
@@ -5481,38 +5519,26 @@ function renderClientPortfolio(){
   const mrr = clients.map(c => stClientMonthly(c) ?? clientRetainer(c)).filter(v => v != null).reduce((a, b) => a + b, 0);
   const leads30 = state.clientLeads.filter(l => Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3 && clients.some(c => c.id === l.client_id)).length;
   const onb = state.clients.filter(c => !c.is_test && inOnboardingSection(c)).length;
-  const kpis = `<div class="pf-kpis">
-      <div class="pf-kpi"><b>${clients.length}</b><span>clients${onb ? ` · ${onb} onboarding` : ""}</span></div>
-      <div class="pf-kpi"><b>${mrr ? fmtMoney(mrr) : "-"}</b><span>retainers / month</span></div>
-      <div class="pf-kpi"><b>${leads30}</b><span>leads in 30 days</span></div>
-      <div class="pf-kpi"><b>${(() => { const both = clients.filter(c => pfCostPerQuote(c) != null), q = both.reduce((t, c) => t + pfQuotes(c), 0), sp = both.reduce((t, c) => t + pfSpend(c), 0); return q && sp ? fmtMoney(sp / q) : "-"; })()}</b><span>average cost / quote</span></div>
-      <div class="pf-kpi ${needYou ? "bad" : watch ? "watch" : "good"}"><b>${needYou || watch || "✓"}</b><span>${needYou ? "need you now" : watch ? "to keep an eye on" : "all healthy"}</span></div>
+  // One calm list (Rocky, 30 Nov 2026: "way too much going on"): a summary line, find + sort,
+  // then the clients who need you, then everyone on track. One row each: who, what's up, three numbers.
+  const sortSel = `<label class="clx-sort"><span>Sort</span><select data-pf-sortsel aria-label="Sort clients">${PF_SORTS.map(([k, t]) => `<option value="${k}"${k === pfSort ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select></label>`;
+  const head = `<div class="clx-bar">
+      <p class="clx-sum"><b>${clients.length}</b> client${clients.length === 1 ? "" : "s"}${mrr ? ` · <b>${fmtMoney(mrr)}</b> a month` : ""} · <b>${leads30}</b> leads in 30 days${onb ? ` · <button type="button" class="clx-onb" data-clx-onb>${onb} being set up ›</button>` : ""}</p>
+      <div class="clx-tools"><input type="search" id="pf-search" class="clx-search" placeholder="Find a client" value="${escapeHtml(state.clientsGallerySearch || "")}" aria-label="Find a client">${sortSel}</div>
     </div>`;
-  const bar = `<div class="pf-bar"><span class="pf-bar-label">${rows.length} client${rows.length === 1 ? "" : "s"}</span>
-      <div class="pf-sort" role="tablist">${PF_SORTS.map(([k, t]) => `<button type="button" class="${k === pfSort ? "on" : ""}" data-pf-sort="${k}">${t}</button>`).join("")}</div></div>`;
+  const group = (title, cls, list) => list.length ? `<section class="clx-group ${cls}"><h3>${title} <span>${list.length}</span></h3><div class="clx-list">${list.map(r => clxRowHtml(r.c, r.h)).join("")}</div></section>` : "";
+  const body = !rows.length ? `<div class="cl-empty">${q ? `No clients match "${escapeHtml(state.clientsGallerySearch.trim())}".` : state.clients.length ? "Everyone's still being set up - they'll show here once they're live." : "No clients yet. Add your first client to get started."}</div>`
+    : pfSort === "health" ? group("Needs you", "need", rows.filter(r => r.h.band !== "good")) + group("On track", "ok", rows.filter(r => r.h.band === "good"))
+    : group("All clients", "all", rows);
   const focused = document.activeElement?.id === "pf-search";
-  // Clients still being set up sit on the same board, above the rest (Rocky's clear-out, 25 Nov 2026).
-  const onbRows = state.clients.filter(c => !c.is_test && inOnboardingSection(c)).map(c => ({ c, ls: launchState(c) }))
-    .sort((a, b) => (({ late: 0, stalled: 1, client: 2, soon: 3, ready: 4 })[a.ls.status.key] ?? 5) - (({ late: 0, stalled: 1, client: 2, soon: 3, ready: 4 })[b.ls.status.key] ?? 5));
-  const onbBlock = onbRows.length && !q ? `<section class="pf-onb"><h3>Being set up <span>${onbRows.length}</span></h3><div class="ob-list">${onbRows.map(r => obRowHtml(r.c, r.ls)).join("")}</div></section>` : "";
-  list.innerHTML = kpis + bar + (rows.length ? `<div class="pf-grid">${rows.map(r => pfCardHtml(r.c, r.h)).join("")}</div>`
-    : `<div class="cl-empty">${q ? `No clients match "${escapeHtml(state.clientsGallerySearch.trim())}".` : state.clients.length ? "Everyone's still onboarding - they'll show here once they're past it." : "No clients yet. Add your first client to get started."}</div>`);
+  list.innerHTML = head + body;
   if (focused){ const s = $("#pf-search"); if (s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
   if (!list.dataset.pfWired){
     list.dataset.pfWired = "1";
     list.addEventListener("input", (e) => { if (e.target.id === "pf-search"){ state.clientsGallerySearch = e.target.value; renderClientPortfolio(); } });
+    list.addEventListener("change", (e) => { if (e.target.matches("[data-pf-sortsel]")){ pfSort = e.target.value; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} renderClientPortfolio(); } });
     list.addEventListener("click", (e) => {
-      const pl = e.target.closest("[data-pf-plat]");
-      if (pl){
-        const c = state.clients.find(x => x.id === pl.dataset.id);
-        if (!c) return;
-        const cur = pfPlatforms(c), k = pl.dataset.pfPlat;
-        const next = cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k].sort((a, b) => a === "meta" ? -1 : b === "meta" ? 1 : 0);
-        c.ad_platforms = next;
-        renderClientPortfolio();
-        DataLayer.update("clients", c.id, { ad_platforms: next }).catch(err => console.warn("Couldn't save ad platforms:", err?.message));
-        return;
-      }
+      if (e.target.closest("[data-clx-onb]")) return goPage("onboarding");
       const s = e.target.closest("[data-pf-sort]");
       if (s){ pfSort = s.dataset.pfSort; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} return renderClientPortfolio(); }
       if (e.target.closest("[data-action]")) return;
@@ -6117,16 +6143,23 @@ function renderClientDetail(c){
   if (qa){
     const tel = (c.phone || "").replace(/[^0-9+]/g, "");
     const site = c.website ? (/^https?:\/\//i.test(c.website) ? c.website : "https://" + c.website) : "";
-    qa.innerHTML = [
-      tel ? `<button type="button" class="cpq-btn gold" data-action="call-number" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(c.name)}">Call</button>` : "",
-      tel ? `<a class="cpq-btn" href="sms:${escapeHtml(tel)}">Text</a>` : "",
-      c.email ? `<a class="cpq-btn" href="mailto:${escapeHtml(c.email)}">Email</a>` : "",
-      `<button type="button" class="cpq-btn" data-action="make-report" data-id="${c.id}">Make report</button>`,
-      `<button type="button" class="cpq-btn" data-cp-goto="portal">Client portal</button>`,
-      site ? `<a class="cpq-btn" href="${escapeHtml(site)}" target="_blank" rel="noopener">Website</a>` : "",
-    ].filter(Boolean).join("");
+    // Calm header (Rocky, 30 Nov 2026: "way too much going on"): the three one-tap jobs, everything else under More.
+    qa.innerHTML = `${tel ? `<button type="button" class="btn gold sm" data-action="call-number" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(c.name)}">Call</button>` : ""}
+      ${tel ? `<a class="btn ghost sm" href="sms:${escapeHtml(tel)}">Text</a>` : ""}
+      ${c.email ? `<a class="btn ghost sm" href="mailto:${escapeHtml(c.email)}">Email</a>` : ""}
+      <details class="cpx-more"><summary class="btn ghost sm">More <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <div class="cpx-menu" role="menu">
+          ${site ? `<a role="menuitem" href="${escapeHtml(site)}" target="_blank" rel="noopener">Their website ↗</a>` : ""}
+          <button type="button" role="menuitem" data-cp-goto="portal">Their app &amp; logins</button>
+          <button type="button" role="menuitem" data-action="make-report" data-id="${c.id}">Make a report</button>
+          <button type="button" role="menuitem" data-action="open-welcome-pack">Welcome pack</button>
+          <button type="button" role="menuitem" data-action="edit-client-header">Edit details</button>
+          <button type="button" role="menuitem" class="danger" data-action="delete-client">Delete client</button>
+        </div></details>`;
   }
   renderClientLeadsCard(c);
+  const platEl = $("#cpx-plat");
+  if (platEl) platEl.innerHTML = isOnboardingClient(c) ? "" : `<span class="cpx-plat-l">Ads on</span>${pfPlatHtml(c)}`;
   const avatarEl = $("#client-detail-avatar");
   if (avatarEl) avatarEl.textContent = (c.name||"?").trim().charAt(0).toUpperCase();
   const churnRiskEl = $("#client-detail-churn-risk");
@@ -6232,7 +6265,7 @@ function renderClientLeadsCard(c){
   const since = (d) => leads.filter(l => Date.now() - (Date.parse(l.created_at) || 0) < d * 86400e3).length;
   const booked = leads.filter(l => ["site_visit", "consult_call", "booked", "qualified"].includes(l.follow_status) && Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3).length;
   el.innerHTML = `<div class="cp-leads">
-    <div class="cp-leads-head"><h3>Leads</h3><span><b>${since(7)}</b> this week · <b>${since(30)}</b> in 30 days · <b>${booked}</b> booked</span></div>
+    <div class="cp-leads-head cpx-card-h"><h3>Latest leads</h3><span>${since(30)} in 30 days · ${booked} booked</span></div>
     ${leads.length ? `<div class="cp-leads-list">${leads.slice(0, 5).map(l => `<button type="button" class="cp-lead" data-cp-lead="${l.id}"><b>${escapeHtml(l.name || "No name")}</b><small>${escapeHtml(lqTime(l.created_at))}</small><span class="cp-lead-st st-${escapeHtml(l.follow_status || "new")}">${escapeHtml(LQ_STATUS_LABEL[l.follow_status || "new"] || l.follow_status || "New")}</span></button>`).join("")}</div>`
       : `<p class="cp-leads-empty">No leads synced for ${escapeHtml(inboxShortName(c.name))} yet.</p>`}
   </div>`;
@@ -6306,30 +6339,29 @@ function renderClientProfileTop(c, qs){
   const stage = normalizeClientStage(c.stage), isQG = stage === "quote_guarantee" && c.quote_target;
   const perf = clientPerformance(c), x = perfRatios(perf);
   const sent = Number(c.quotes_sent || 0);
+  // Four numbers, nothing else (Rocky, 30 Nov 2026: "way too much going on").
+  const lds = state.clientLeads.filter(l => l.client_id === c.id), ago = (l) => Date.now() - (Date.parse(l.created_at) || 0);
+  const l30 = lds.filter(l => ago(l) < 30 * 864e5).length, l7 = lds.filter(l => ago(l) < 7 * 864e5).length;
+  const cpl = x.cpl != null ? x.cpl : c.cost_per_lead;
+  const steps = `<span class="cpx-steps"><button type="button" class="cp-step" data-action="quote-decrement" title="Take a quote off" aria-label="Take a quote off">−</button><button type="button" class="cp-step" data-action="quote-increment" title="Add a quote" aria-label="Add a quote">+</button></span>`;
+  const togo = isQG ? Math.max(0, c.quote_target - sent) : 0, pct = isQG ? Math.min(100, Math.round(sent / c.quote_target * 100)) : 0;
   big.innerHTML = `
-    <div class="cp-bigstat"><span>Cost per quote</span><b>${qs.cpq != null ? fmtMoney(qs.cpq) : "-"}</b><small>${qs.cpq != null ? `${qs.quotes} quote${qs.quotes === 1 ? "" : "s"} all-time` : escapeHtml(qs.missing || "")}</small></div>
-    <div class="cp-bigstat"><span>${isQG ? "Quote guarantee" : "Quotes"}</span>
-      <b>${isQG ? `${sent}<small>/${c.quote_target}</small>` : qs.quotes}</b>
-      <small class="cp-steps">${isQG ? `${Math.max(0, c.quote_target - sent)} to go` : `${qs.month} this month`}
-        <button type="button" class="cp-step" data-action="quote-decrement" title="Take one off">−</button><button type="button" class="cp-step" data-action="quote-increment" title="Add a quote">+</button></small></div>
-    <div class="cp-bigstat"><span>Cost per lead</span><b>${x.cpl != null ? fmtMoney(x.cpl) : (c.cost_per_lead != null ? fmtMoney(c.cost_per_lead) : "-")}</b><small>${perf.leads ? `${perf.leads} leads` : "from Meta"}</small></div>`;
-  const live = runningCampaignsFor(c.id).length, total = campaignsFor(c.id).length;
-  sub.innerHTML = [
-    c.monthly_ad_spend ? `${fmtMoney(c.monthly_ad_spend)}/mo ad spend` : "",
-    total ? `${live} of ${total} campaigns live` : "",
-    perf.revenue ? `${fmtMoney(perf.revenue)} revenue won` : "",
-    x.roi ? `${fmtTimes(x.roi)} return` : "",
-  ].filter(Boolean).map(escapeHtml).join(" · ");
+    <div class="cpx-tile"><span>Leads · 30 days</span><b>${l30}</b><small>${l7} this week</small></div>
+    <div class="cpx-tile"><span>Cost per lead</span><b>${cpl != null ? fmtMoney(cpl) : "-"}</b><small>${perf.leads ? `${perf.leads} leads` : "from Meta"}</small></div>
+    ${isQG ? `<div class="cpx-tile qg"><span>Quote guarantee${steps}</span><b>${sent}<em> / ${c.quote_target}</em></b><i class="cpx-bar" aria-hidden="true"><i style="width:${pct}%"></i></i><small>${togo ? `${togo} to go` : "Delivered"}</small></div>`
+      : `<div class="cpx-tile"><span>Quotes${steps}</span><b>${qs.quotes}</b><small>${qs.month} this month</small></div>`}
+    <div class="cpx-tile"><span>Cost per quote</span><b>${qs.cpq != null ? fmtMoney(qs.cpq) : "-"}</b><small>${qs.cpq != null ? `${fmtMoney(qs.spend)} on ads` : escapeHtml(qs.missing || "")}</small></div>`;
+  if (sub) sub.innerHTML = "";
   if (!month) return;
   if (!["quote_guarantee", "live", "at_risk"].includes(stage)){ month.innerHTML = ""; return; }
   const am = amClientProgress(c), wsDone = isWorkshopClient(c) ? doneThisMonth(c) : null, due = reportDueInfo(c);
   const mName = monthNameOf(localDayStr());
   // This month's three jobs as one short list: what it is, where it's at, the button.
-  const row = (label, status, ok, action) => `<div class="cp-todo-row"><span class="cp-todo-k">${label}</span><span class="cp-todo-s${ok ? " ok" : ""}">${status}</span><span class="cp-todo-a">${action}</span></div>`;
-  month.innerHTML = `<div class="cp-todo"><h3>This month</h3>
+  const row = (label, status, ok, action) => `<div class="cp-todo-row${ok ? " ok" : ""}"><span class="cpx-tick" aria-hidden="true">${ok ? TASK_CHECK_SVG : "!"}</span><div class="cpx-todo-t"><b>${label}</b><small>${status}</small></div><span class="cp-todo-a">${action}</span></div>`;
+  month.innerHTML = `<div class="cp-todo"><header class="cpx-card-h"><h3>This month</h3><span class="cpx-todo-count"></span></header>
     ${row(`Ads for ${escapeHtml(mName)}`, `${am.live} of 3 live`, am.live >= 3, `<span class="cp-tile-ads">${am.slots.map(s => { const look = AM_LOOK[s.status] || AM_LOOK[""]; return `<button type="button" class="am-box am-${look.cls}${s.late ? " is-late" : ""}" data-action="am-tap" data-id="${c.id}" data-slot="${s.key}" title="${escapeHtml(s.label)} - tap to change">${escapeHtml(s.kind === "video" ? "Video" : s.label.replace("Static ad ", "Static "))}</button>`; }).join("")}</span>`)}
     ${isWorkshopClient(c) ? row("Workshop", wsDone ? `Done ${escapeHtml(fmtShortDate(wsDone.date))}` : "Due this month", !!wsDone, `<button type="button" class="btn ${wsDone ? "ghost" : "gold"} sm" data-action="ws-open" data-id="${c.id}">${wsDone ? "Open" : "Log workshop"}</button>`) : ""}
-    ${row("Fortnightly report", escapeHtml(due.label), !due.due, `${rpDayPickHtml(c, due)}<button type="button" class="btn ${due.due ? "gold" : "ghost"} sm" data-action="make-report" data-id="${c.id}">Make report</button>`)}
+    ${row("Fortnightly report", `${escapeHtml(due.label)} <details class="cpx-day"><summary>${c.report_anchor ? "Change report day" : "Set report day"}</summary>${rpDayPickHtml(c, due)}</details>`, !due.due, `<button type="button" class="btn ${due.due ? "gold" : "ghost"} sm" data-action="make-report" data-id="${c.id}">Make report</button>`)}
     ${(() => {
       // Their Stripe payment, straight from Stripe.
       let st = null; try { stEnsure(); st = stClientState(c); } catch(e){}
@@ -6341,6 +6373,9 @@ function renderClientProfileTop(c, qs){
       return row("Payment", escapeHtml(words), st.state !== "bad" && st.state !== "ending", `<a class="btn ${st.state === "bad" ? "gold" : "ghost"} sm" href="${escapeHtml(link)}" target="_blank" rel="noopener">Open in Stripe</a>`);
     })()}
   </div>`;
+  const rowsAll = month.querySelectorAll(".cp-todo-row"), rowsOk = month.querySelectorAll(".cp-todo-row.ok");
+  const cnt = month.querySelector(".cpx-todo-count");
+  if (cnt) cnt.textContent = rowsAll.length ? `${rowsOk.length} of ${rowsAll.length} done` : "";
 }
 /* ───────── Client portal (portal/, sql/112) ─────────
    Clients get their own small app - their leads with the form answers, one
