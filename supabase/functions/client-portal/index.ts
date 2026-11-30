@@ -138,7 +138,7 @@ function e164(phone: string): string | null {
   if (d.startsWith("0")) return "+64" + d.slice(1);
   return null;
 }
-// A text: from our GoHighLevel number first, else Twilio. Returns null when sent, else why not.
+// Texts: Twilio first when set up, else our GoHighLevel number (sendText). Each returns null when sent, else why not.
 const ghlContacts = new Map<string, string>();
 async function ghlText(to: string, body: string, name: string): Promise<string | null> {
   const call = async (path: string, payload: unknown, version: string) => {
@@ -162,26 +162,38 @@ async function ghlText(to: string, body: string, name: string): Promise<string |
 }
 // Which way the last text went (ghl / twilio), for the texts log.
 let lastVia: string | null = null;
+async function twilioText(to: string, body: string): Promise<string | null> {
+  try {
+    const form = new URLSearchParams({ To: to, Body: body.slice(0, 600) });
+    form.set(TWILIO_FROM.startsWith("MG") ? "MessagingServiceSid" : "From", TWILIO_FROM);
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
+      method: "POST",
+      headers: { Authorization: "Basic " + btoa(`${TWILIO_SID}:${TWILIO_TOKEN}`), "Content-Type": "application/x-www-form-urlencoded" },
+      body: form,
+    });
+    if (res.ok) { await res.body?.cancel(); return null; }
+    const out = await res.json().catch(() => ({}));
+    return String(out?.message || `Twilio returned ${res.status}`).slice(0, 200);
+  } catch (e) { return String((e as any)?.message || e).slice(0, 200); }
+}
+// Twilio first once its three secrets are set (30 Nov 2026: moving texts off GoHighLevel),
+// with our GoHighLevel number as the back-up; GoHighLevel alone until then.
 async function sendText(to: string, body: string, name = ""): Promise<string | null> {
-  let ghlErr: string | null = null;
+  const twilioOn = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
   lastVia = null;
+  let twErr: string | null = null;
+  if (twilioOn) {
+    lastVia = "twilio";
+    twErr = await twilioText(to, body);
+    if (!twErr) return null;
+  }
   if (GHL_TOKEN && GHL_LOCATION) {
     lastVia = "ghl";
-    ghlErr = await ghlText(to, body, name);
+    const ghlErr = await ghlText(to, body, name);
     if (!ghlErr) return null;
+    return twErr ? `Twilio: ${twErr} / GoHighLevel: ${ghlErr}` : ghlErr;
   }
-  lastVia = "twilio";
-  if (!TWILIO_SID || !TWILIO_TOKEN || !TWILIO_FROM) return ghlErr || "Texts aren't set up";
-  const form = new URLSearchParams({ To: to, Body: body.slice(0, 600) });
-  form.set(TWILIO_FROM.startsWith("MG") ? "MessagingServiceSid" : "From", TWILIO_FROM);
-  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`, {
-    method: "POST",
-    headers: { Authorization: "Basic " + btoa(`${TWILIO_SID}:${TWILIO_TOKEN}`), "Content-Type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  if (res.ok) { await res.body?.cancel(); return null; }
-  const out = await res.json().catch(() => ({}));
-  return String(out?.message || `Twilio returned ${res.status}`);
+  return twErr || "Texts aren't set up";
 }
 // Every text (or try) goes in portal_texts, so the CRM can show them all.
 async function logText(admin: any, row: Record<string, unknown>) {
