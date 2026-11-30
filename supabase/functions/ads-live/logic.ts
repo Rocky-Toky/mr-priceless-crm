@@ -64,7 +64,7 @@ export function dailyRow(clientId: string, row: any) {
 }
 
 // A campaign / ad / account insight row -> a meta_objects row.
-export function objectRow(clientId: string, level: "account" | "campaign" | "ad", period: "7d" | "30d", row: any, status?: string | null) {
+export function objectRow(clientId: string, level: "account" | "campaign" | "ad", period: "3d" | "7d" | "30d", row: any, status?: string | null) {
   const t = totalsFrom(row);
   const id = level === "ad" ? row?.ad_id : level === "campaign" ? row?.campaign_id : row?.account_id;
   const name = level === "ad" ? row?.ad_name : level === "campaign" ? row?.campaign_name : row?.account_name;
@@ -87,4 +87,53 @@ export function plainMetaError(e: any, status: number): string {
   if (code === 100 && /does not exist|cannot be loaded|missing permissions/i.test(msg)) return "Can't open this ad account - check the ad account ID and that it's shared with our Meta system user.";
   if (code === 200 || code === 10 || /permission/i.test(msg)) return "Our Meta connection can't read this ad account - share it with our Meta system user.";
   return msg.slice(0, 200);
+}
+
+// ── Ads whose cost per lead has suddenly jumped (Rocky, 30 Nov 2026: "BB Build's CPL on a certain
+// video has climbed like crazy - this kind of shit needs to be flagged asap"). The same rule runs in
+// the CRM (axAdSpikes in app.js) - keep them in step.
+// A live ad is flagged when, over the last 3 or 7 days, either
+//   - its cost per lead is at least 1.8x what it was before that (the rest of the 30 days, which needs
+//     3+ leads to be a fair comparison) and at least 80% of the client's target, or
+//   - it has had no leads while spending at least 2 of its old cost per lead (and $25+).
+export const SPIKE = { mult: 1.8, minBaseLeads: 3, noLeadMult: 2, minSpend: 25, targetShare: 0.8 };
+export type AdRow = { object_id: string; name?: string | null; campaign?: string | null; status?: string | null; spend: number; leads: number };
+export type Spike = {
+  ad_id: string; ad_name: string; campaign: string | null; kind: "cpl_up" | "no_leads"; win: "3d" | "7d";
+  recent_spend: number; recent_leads: number; recent_cpl: number | null; base_cpl: number; ratio: number;
+};
+export function adSpikes(by: { "3d": AdRow[]; "7d": AdRow[]; "30d": AdRow[] }, target: number): Spike[] {
+  const m30 = new Map(by["30d"].map((a) => [a.object_id, a]));
+  const out = new Map<string, Spike>();
+  for (const win of ["3d", "7d"] as const) {
+    for (const r of by[win]) {
+      const all = m30.get(r.object_id);
+      if (!all || (all.status && all.status !== "ACTIVE") || out.has(r.object_id)) continue;
+      const baseSpend = Math.max(0, (all.spend || 0) - (r.spend || 0)), baseLeads = Math.max(0, (all.leads || 0) - (r.leads || 0));
+      if (baseLeads < SPIKE.minBaseLeads || baseSpend <= 0) continue;
+      const base = baseSpend / baseLeads, spend = r.spend || 0, leads = r.leads || 0;
+      let s: Spike | null = null;
+      if (leads > 0) {
+        const cpl = spend / leads;
+        if (spend >= Math.max(SPIKE.minSpend, base) && cpl >= base * SPIKE.mult && cpl >= target * SPIKE.targetShare) {
+          s = { ad_id: r.object_id, ad_name: String(r.name || all.name || "An ad"), campaign: all.campaign ?? null, kind: "cpl_up", win, recent_spend: round2(spend), recent_leads: leads, recent_cpl: round2(cpl), base_cpl: round2(base), ratio: round2(cpl / base) };
+        }
+      } else if (spend >= Math.max(SPIKE.minSpend, base * SPIKE.noLeadMult)) {
+        s = { ad_id: r.object_id, ad_name: String(r.name || all.name || "An ad"), campaign: all.campaign ?? null, kind: "no_leads", win, recent_spend: round2(spend), recent_leads: 0, recent_cpl: null, base_cpl: round2(base), ratio: round2(spend / base) };
+      }
+      if (s) out.set(r.object_id, s);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.ratio - a.ratio);
+}
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+// One text for everything new this run (to Rocky's own phone).
+export function spikeText(list: { client: string; s: Spike }[], link: string): string {
+  const money = (v: number | null) => v == null ? "-" : "$" + Math.round(v).toLocaleString("en-NZ");
+  const one = ({ client, s }: { client: string; s: Spike }) => s.kind === "no_leads"
+    ? `${client} "${s.ad_name.slice(0, 40)}" spent ${money(s.recent_spend)} with no leads (was ${money(s.base_cpl)} a lead)`
+    : `${client} "${s.ad_name.slice(0, 40)}" ${money(s.recent_cpl)} a lead (was ${money(s.base_cpl)})`;
+  const head = list.length === 1 ? "Mr Priceless: an ad's cost per lead jumped - " : `Mr Priceless: ${list.length} ads' cost per lead jumped - `;
+  return `${head}${list.slice(0, 3).map(one).join("; ")}${list.length > 3 ? `; +${list.length - 3} more` : ""}. Check it: ${link}`;
 }

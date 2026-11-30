@@ -12,10 +12,14 @@
 // daily account numbers -> meta_daily, and account / campaign / ad numbers for
 // the last 7 and 30 days (today included) -> meta_objects. Google numbers come
 // in from a Google Ads script straight into submit_google_ads() (sql/138).
+// After each client: live ads whose cost per lead has suddenly jumped (adSpikes) are saved in
+// ad_alerts (one open alert per ad; numbers kept current; closed by themselves once the ad is paused
+// or back to normal), and new ones are texted to Rocky (trade_settings.alert_phone, unless
+// ad_alerts_on is off) between 7am and 9pm NZ, all in one text per run.
 // Logs carry counts only.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { dailyRow, dayIn, objectRow, plainMetaError, windows } from "./logic.ts";
+import { adSpikes, dailyRow, dayIn, objectRow, plainMetaError, spikeText, windows, type AdRow, type Spike } from "./logic.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -88,7 +92,7 @@ Deno.serve(async (req) => {
 
 async function metaSync(admin: any, token: string, onlyId: string | null) {
   const started = Date.now();
-  let q = admin.from("clients").select("id, stage, is_test, meta_ad_account_id").not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
+  let q = admin.from("clients").select("id, name, stage, is_test, meta_ad_account_id").not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
   if (onlyId) q = q.eq("id", onlyId);
   const { data: clients, error } = await q;
   if (error) throw new Error(error.message);
@@ -98,13 +102,16 @@ async function metaSync(admin: any, token: string, onlyId: string | null) {
     .filter((c: any) => onlyId || (!c.is_test && !["archived", "churned"].includes(c.stage || "")))
     .sort((a: any, b: any) => String(seen[a.id]?.at || "").localeCompare(String(seen[b.id]?.at || "")));
 
-  let synced = 0, failed = 0, i = 0;
+  const { data: sets } = await admin.from("ad_pilot_settings").select("client_id, target_cpl");
+  const targets = new Map<string, number>((sets || []).map((r: any) => [String(r.client_id), Number(r.target_cpl) || 0]));
+  let synced = 0, failed = 0, i = 0, flagged = 0;
   const worker = async () => {
     while (i < todo.length) {
       if (Date.now() - started > RUN_BUDGET_MS) return;
       const c = todo[i++];
       try {
-        await syncClient(admin, token, c.id, c.meta_ad_account_id);
+        const r = await syncClient(admin, token, c.id, c.meta_ad_account_id, targets.get(c.id) || 50);
+        flagged += r.flagged;
         seen[c.id] = { at: new Date().toISOString(), error: null };
         synced++;
       } catch (e) {
@@ -126,22 +133,26 @@ async function metaSync(admin: any, token: string, onlyId: string | null) {
     detail: { clients: seen, failed, synced },
     updated_at: now,
   }).eq("id", "meta");
-  return { ok: true, clients: todo.length, synced, failed, left: Math.max(0, todo.length - synced - failed) };
+  let texted = 0;
+  try { texted = await textNewSpikes(admin, new Map((clients || []).map((c: any) => [c.id, c.name]))); } catch (_e) { /* the alerts are still on Today */ }
+  return { ok: true, clients: todo.length, synced, failed, left: Math.max(0, todo.length - synced - failed), flagged, texted };
 }
 
-async function syncClient(admin: any, token: string, clientId: string, account: string) {
+async function syncClient(admin: any, token: string, clientId: string, account: string, target: number) {
   const act = actOf(account);
   const info = await graph(act, { fields: "name,currency,timezone_name" }, token);
   const today = dayIn(info?.timezone_name || "Pacific/Auckland");
   const w = windows(today);
   const tr = (r: { since: string; until: string }) => JSON.stringify(r);
 
-  const [daily, acc7, acc30, camp7, camp30, ad7, ad30, camps, ads] = await Promise.all([
+  const ad3Range = { since: addDaysLocal(today, -2), until: today };
+  const [daily, acc7, acc30, camp7, camp30, ad3, ad7, ad30, camps, ads] = await Promise.all([
     graphAll(`${act}/insights`, { level: "account", time_increment: "1", time_range: tr(w.daily), fields: `date_start,${NUMS}`, limit: "100" }, token),
     graphAll(`${act}/insights`, { level: "account", time_range: tr(w["7d"]), fields: `account_id,account_name,${NUMS}` }, token),
     graphAll(`${act}/insights`, { level: "account", time_range: tr(w["30d"]), fields: `account_id,account_name,${NUMS}` }, token),
     graphAll(`${act}/insights`, { level: "campaign", time_range: tr(w["7d"]), fields: `campaign_id,campaign_name,${NUMS}`, limit: "200" }, token),
     graphAll(`${act}/insights`, { level: "campaign", time_range: tr(w["30d"]), fields: `campaign_id,campaign_name,${NUMS}`, limit: "200" }, token),
+    graphAll(`${act}/insights`, { level: "ad", time_range: tr(ad3Range), fields: `ad_id,ad_name,adset_name,campaign_name,${NUMS}`, limit: "500" }, token),
     graphAll(`${act}/insights`, { level: "ad", time_range: tr(w["7d"]), fields: `ad_id,ad_name,adset_name,campaign_name,${NUMS}`, limit: "500" }, token),
     graphAll(`${act}/insights`, { level: "ad", time_range: tr(w["30d"]), fields: `ad_id,ad_name,adset_name,campaign_name,${NUMS}`, limit: "500" }, token),
     graphAll(`${act}/campaigns`, { fields: "id,effective_status", limit: "200" }, token, 5),
@@ -157,6 +168,7 @@ async function syncClient(admin: any, token: string, clientId: string, account: 
     ...acc30.map((r: any) => objectRow(clientId, "account", "30d", { ...r, account_id: act })),
     ...camp7.map((r: any) => objectRow(clientId, "campaign", "7d", r, status.get(String(r.campaign_id)))),
     ...camp30.map((r: any) => objectRow(clientId, "campaign", "30d", r, status.get(String(r.campaign_id)))),
+    ...ad3.map((r: any) => objectRow(clientId, "ad", "3d", r, status.get(String(r.ad_id)))),
     ...ad7.map((r: any) => objectRow(clientId, "ad", "7d", r, status.get(String(r.ad_id)))),
     ...ad30.map((r: any) => objectRow(clientId, "ad", "30d", r, status.get(String(r.ad_id)))),
   ].filter((r) => r.object_id).map((r) => ({ ...r, synced_at: runAt }));
@@ -171,5 +183,57 @@ async function syncClient(admin: any, token: string, clientId: string, account: 
   }
   // Anything not in this run (an ad with no delivery in the window any more) goes.
   await admin.from("meta_objects").delete().eq("client_id", clientId).lt("synced_at", runAt);
-  return { days: days.length, objects: objects.length };
+  const pick = (per: string): AdRow[] => objects.filter((o) => o.level === "ad" && o.period === per)
+    .map((o) => ({ object_id: o.object_id, name: o.name, campaign: o.campaign, status: o.status, spend: o.spend, leads: o.leads }));
+  const flagged = await saveSpikes(admin, clientId, adSpikes({ "3d": pick("3d"), "7d": pick("7d"), "30d": pick("30d") }, target), new Set(pick("30d").filter((a) => a.status === "ACTIVE").map((a) => a.object_id)));
+  return { days: days.length, objects: objects.length, flagged };
+}
+
+function addDaysLocal(day: string, k: number) {
+  const d = new Date(day + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + k);
+  return d.toISOString().slice(0, 10);
+}
+
+// Keep one open alert per ad, up to date. A new one isn't made for an ad the team dealt with in the
+// last 7 days unless it's got a lot worse (1.5x the ratio they saw). Open ones whose ad is paused or
+// back to normal close themselves.
+async function saveSpikes(admin: any, clientId: string, spikes: Spike[], liveAds: Set<string>) {
+  const since = new Date(Date.now() - 7 * 864e5).toISOString();
+  const { data: rows, error } = await admin.from("ad_alerts").select("id, ad_id, ratio, done_at")
+    .eq("client_id", clientId).or(`done_at.is.null,done_at.gte.${since}`);
+  if (error) return 0; // table not there yet
+  const now = new Date().toISOString();
+  let made = 0;
+  for (const s of spikes) {
+    const open = (rows || []).find((r: any) => r.ad_id === s.ad_id && !r.done_at);
+    const fields = { ad_name: s.ad_name, campaign: s.campaign, kind: s.kind, win: s.win, recent_spend: s.recent_spend, recent_leads: s.recent_leads,
+      recent_cpl: s.recent_cpl, base_cpl: s.base_cpl, ratio: s.ratio, updated_at: now };
+    if (open) { await admin.from("ad_alerts").update(fields).eq("id", open.id); continue; }
+    const dealt = (rows || []).filter((r: any) => r.ad_id === s.ad_id && r.done_at).sort((a: any, b: any) => Number(b.ratio) - Number(a.ratio))[0];
+    if (dealt && s.ratio < Number(dealt.ratio) * 1.5) continue;
+    const { error: e } = await admin.from("ad_alerts").insert({ client_id: clientId, ad_id: s.ad_id, ...fields });
+    if (!e) made++;
+  }
+  const still = new Set(spikes.map((s) => s.ad_id));
+  for (const r of (rows || []).filter((r: any) => !r.done_at && !still.has(r.ad_id))) {
+    await admin.from("ad_alerts").update({ done_at: now, done_by: liveAds.has(r.ad_id) ? "Back to normal" : "Ad paused", updated_at: now }).eq("id", r.id);
+  }
+  return made;
+}
+
+// New alerts go to Rocky's phone in one text, 7am-9pm NZ (ones from overnight go in the morning).
+async function textNewSpikes(admin: any, names: Map<string, string>) {
+  const hour = Number(new Intl.DateTimeFormat("en-NZ", { timeZone: "Pacific/Auckland", hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  if (hour < 7 || hour >= 21) return 0;
+  const { data: ts } = await admin.from("trade_settings").select("alert_phone, ad_alerts_on").eq("id", 1).maybeSingle();
+  if (!ts?.alert_phone || ts.ad_alerts_on === false) return 0;
+  const { data: open } = await admin.from("ad_alerts").select("*").is("texted_at", null).is("done_at", null).order("ratio", { ascending: false }).limit(20);
+  if (!open?.length) return 0;
+  const body = spikeText(open.map((a: any) => ({ client: String(names.get(a.client_id) || "A client").replace(/\s+(ltd|limited)\.?$/i, ""), s: a as Spike })), "https://rocky-toky.github.io/mr-priceless-crm/");
+  const { error } = await admin.from("trade_alerts").insert({ to_phone: ts.alert_phone, body });
+  if (error) return 0;
+  await admin.from("ad_alerts").update({ texted_at: new Date().toISOString() }).in("id", open.map((a: any) => a.id));
+  try { await admin.rpc("portal_kick"); } catch (_e) { /* the 5-minute tick sends it */ }
+  return open.length;
 }

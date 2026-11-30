@@ -13067,6 +13067,16 @@ function todayItems(){
   const delivery = canAccessDelivery();
   const safe = (fn) => { try { fn(); } catch(e){ console.warn("today:", e); } };
 
+  // Ads whose cost per lead has suddenly jumped - at the very top (Rocky: "needs to be flagged asap").
+  if (delivery) safe(() => tdAds.list.forEach(a => {
+    const c = state.clients.find(x => x.id === a.client_id), name = inboxShortName(c?.name || "") || "A client";
+    const money = (v) => v == null ? "-" : fmtMoney(v);
+    items.push({ prio: 0, area: "ads", tone: "bad", at: Date.parse(a.created_at) || now,
+      title: a.kind === "no_leads" ? `${name}: "${a.ad_name}" has spent ${money(a.recent_spend)} with no leads` : `${name}: "${a.ad_name}" cost per lead jumped to ${money(a.recent_cpl)}`,
+      sub: `${a.kind === "no_leads" ? `It was getting leads at ${money(a.base_cpl)} each` : `Was ${money(a.base_cpl)} a lead - ${Number(a.ratio).toFixed(1)}x`} over the last ${a.win === "3d" ? "3" : "7"} days. Pause it or swap the creative.`,
+      actions: btn("Look at it", `data-td-adopen="${a.client_id}"`, "gold") + btn("Dealt with ✓", `data-td-adalert="${a.id}"`) });
+  }));
+
   // Client inbox: emails waiting on a reply, Friday check-in calls, fortnightly reports.
   if (delivery) safe(() => inboxWaiting().filter(e => e.client_id).forEach(e => {
     const c = state.clients.find(x => x.id === e.client_id), name = inboxShortName(c?.name || e.client_name) || "a client";
@@ -13207,7 +13217,7 @@ function todayItems(){
   // jobs, client calls / emails / reports, onboarding, ads and to-dos, then the rest.
   // Within the same kind, late ones first, then the longest waiting.
   const rank = { bad: 0, warn: 1, ok: 2 };
-  return items.sort((a, b) => (a.prio || 9) - (b.prio || 9) || rank[a.tone] - rank[b.tone] || a.at - b.at);
+  return items.sort((a, b) => (a.prio ?? 9) - (b.prio ?? 9) || rank[a.tone] - rank[b.tone] || a.at - b.at);
 }
 // How many things were ticked off today (on this computer), for the progress ring.
 const tdDoneKey = () => "mp_today_done_" + localDayStr();
@@ -13296,6 +13306,42 @@ async function tdCalLoad(force){
   } catch(e){ tdCal = { at: Date.now(), loading: false, ok: false, reason: "error", events: [] }; }
   finally { tdCal.loading = false; }
   if (state.page === "today") renderToday();
+}
+// Ads whose cost per lead has suddenly jumped, from ad_alerts (the ads-live sync keeps them current;
+// Rocky, 30 Nov 2026: "this kind of shit needs to be flagged asap"). Checked every 3 minutes on any page,
+// so Today and its badge are never more than a few minutes behind the sync.
+let tdAds = { at: 0, loading: false, list: [] };
+const tdAdsDemoDone = new Set();
+async function tdAdsLoad(force){
+  if (tdAds.loading || (!force && Date.now() - tdAds.at < 3 * 60e3) || !canAccessDelivery()) return;
+  tdAds.loading = true;
+  let list = tdAds.list;
+  try {
+    if (!IS_CONFIGURED){
+      if (!axData) axData = axDemo();
+      list = axMetaClients().flatMap(c => axClientSpikes(c.id, axTarget(c.id, 50)).map(sp => ({ ...sp, id: `demo-${c.id}-${sp.ad_id}`, client_id: c.id, created_at: new Date(Date.now() - 40 * 60e3).toISOString() })))
+        .filter(a => !tdAdsDemoDone.has(a.id));
+    } else {
+      const { data, error } = await supabase.from("ad_alerts").select("*").is("done_at", null).order("ratio", { ascending: false }).limit(30);
+      if (!error) list = (data || []).map(a => ({ ...a, recent_spend: Number(a.recent_spend), recent_cpl: a.recent_cpl == null ? null : Number(a.recent_cpl), base_cpl: Number(a.base_cpl), ratio: Number(a.ratio) }));
+    }
+  } catch(e){}
+  const sig = (l) => JSON.stringify(l.map(a => [a.id, a.recent_cpl, a.ratio]));
+  const changed = sig(list) !== sig(tdAds.list);
+  tdAds = { at: Date.now(), loading: false, list };
+  if (changed){ if (state.page === "today") renderToday(); mainNavRender(); }
+}
+setInterval(() => { if (!document.hidden) tdAdsLoad(); }, 3 * 60e3);
+async function tdAdDone(id, done){
+  const a = tdAds.list.find(x => x.id === id) || { id };
+  if (!IS_CONFIGURED){ if (done) tdAdsDemoDone.add(id); else tdAdsDemoDone.delete(id); }
+  else {
+    const patch = done ? { done_at: new Date().toISOString(), done_by: ASSIGNEES[pmMe()]?.label || "Team" } : { done_at: null, done_by: null };
+    const { error } = await supabase.from("ad_alerts").update(patch).eq("id", id);
+    if (error) throw error;
+  }
+  if (done) tdAds.list = tdAds.list.filter(x => x.id !== a.id);
+  tdAds.at = 0; await tdAdsLoad(true);
 }
 // CRM meetings and calendar events as one list (a CRM meeting's own invite isn't shown twice).
 function tdSchedule(){
@@ -13395,6 +13441,7 @@ async function tdUndo(logId){
   if (e.kind === "local") tdTickSet(e.ref, false);
   else if (e.kind === "email") await setClientEmailStatus(e.ref, "new");
   else if (e.kind === "task"){ await DataLayer.update("tasks", e.ref, { status: "open", updated_at: new Date().toISOString() }); if (IS_CONFIGURED) await DataLayer.fetchAll(); }
+  else if (e.kind === "adalert") await tdAdDone(e.ref, false);
   tdLogSave(tdLog().filter(x => x.id !== logId));
   tdDoneDrop();
   rcToast("Put back on today's list");
@@ -13402,9 +13449,9 @@ async function tdUndo(logId){
 }
 function tdRowHtml(x, ticked){
   const st = TD_AREA_STYLE[x.area] || TD_AREA_STYLE.tasks, id = escapeHtml(tdId(x));
-  const real = /data-td-(done|task)="([^"]+)"/.exec(x.actions || "");
+  const real = /data-td-(done|task|adalert)="([^"]+)"/.exec(x.actions || "");
   // The row's own Done / Called them / Sent it button is the tick now, so it's left off the buttons.
-  const acts = String(x.actions || "").replace(/<button[^>]*data-td-(?:done|task)="[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
+  const acts = String(x.actions || "").replace(/<button[^>]*data-td-(?:done|task|adalert)="[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
   const tick = ticked ? `data-td-untick="${id}"` : real ? `data-td-${real[1]}="${escapeHtml(real[2])}"` : `data-td-tick="${id}"`;
   return `<li class="tdl-row ${x.tone}${ticked ? " ticked" : ""}" style="--ac:${st.c}" data-area="${escapeHtml(x.area || "tasks")}">
     <button type="button" class="tdl-tick" ${tick} aria-label="${ticked ? "Untick" : "Tick off"}: ${escapeHtml(x.title)}"><span>${TASK_CHECK_SVG}</span></button>
@@ -13452,6 +13499,7 @@ function renderToday(){
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
   root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
   tdCalLoad();
+  tdAdsLoad();
 }
 
 // Ticking something off: the row flashes green, slides away, the ring fills.
@@ -13484,8 +13532,10 @@ function setupToday(){
     if (tk){ tdLogAdd(tk, "local", tk.dataset.tdTick); return tdComplete(tk, async () => tdTickSet(tk.dataset.tdTick, true)); }
     const ut = e.target.closest("[data-td-untick]");
     if (ut){ tdTickSet(ut.dataset.tdUntick, false); tdLogSave(tdLog().filter(x => x.id !== "local:" + ut.dataset.tdUntick)); tdDoneDrop(); renderToday(); mainNavRender(); return; }
-    const t = e.target.closest("[data-td-go],[data-td-client],[data-td-done],[data-td-ws],[data-td-task]");
+    const t = e.target.closest("[data-td-go],[data-td-client],[data-td-done],[data-td-ws],[data-td-task],[data-td-adopen],[data-td-adalert]");
     if (!t) return;
+    if (t.dataset.tdAdopen){ axSel.meta = t.dataset.tdAdopen; axAdFilter = "all"; return goPage("ads-meta"); }
+    if (t.dataset.tdAdalert){ tdLogAdd(t, "adalert", t.dataset.tdAdalert); return tdComplete(t, () => tdAdDone(t.dataset.tdAdalert, true)); }
     if (t.dataset.tdGo) return goPage(t.dataset.tdGo);
     if (t.dataset.tdClient){ state.selectedClientId = t.dataset.tdClient; state.clientBackTo = null; goPage("clients"); return renderClients(); }
     if (t.dataset.tdWs) return openWorkshopModal(t.dataset.tdWs);
@@ -18177,6 +18227,8 @@ async function axLoad(){
     if (st.error) throw st.error;
     axData = { status: Object.fromEntries((st.data || []).map(s => [s.id, s])), md: axNums(md), mo: axNums(mo), ga: ga.data || [], gd: axNums(gd), go: axNums(go),
       targets: Object.fromEntries((se.data || []).filter(s => Number(s.target_cpl) > 0).map(s => [s.client_id, Number(s.target_cpl)])), gkey: key?.data || null };
+    const { data: ts } = await supabase.from("trade_settings").select("alert_phone, ad_alerts_on").eq("id", 1).maybeSingle();
+    axData.textSet = ts ? { phone: !!ts.alert_phone, on: ts.ad_alerts_on !== false } : null;
   } catch(err){ console.error(err); if (!axData) axErr = "Couldn't load the ad numbers. Check your connection and try again."; }
   finally { axLoading = false; }
 }
@@ -18279,10 +18331,18 @@ function axSortRows(rows, table, get){
 }
 const axCell = (m, o, x) => { if (!m) return "<td>-</td>"; const { txt, st } = axVal(m, o, x); return `<td class="num${st ? " st-" + st : ""}">${st && st !== "good" ? `<i aria-hidden="true">${AX_ICON[st]}</i>` : ""}${txt}</td>`; };
 const axFind = (list, k) => list.find(m => m.k === k);
+// Whether ad cost jumps are texted to Rocky (trade_settings.ad_alerts_on, to the Priceless leads mobile).
+function axTextLine(){
+  const ts = axData?.textSet;
+  if (!ts) return "";
+  if (!ts.phone) return `<p class="ax-textline">Get these as texts: add your mobile in Priceless leads → Settings.</p>`;
+  return `<p class="ax-textline">${ts.on ? "When an ad's cost per lead jumps, you get a text." : "Texts about ad cost jumps are off."} <button type="button" data-ax-adtext>${ts.on ? "Turn off" : "Turn on"}</button></p>`;
+}
 function axAlertsHtml(list, kind){
   const bad = list.filter(a => a.st === "bad").length;
   return `<section class="ax-card ax-alerts">
     <header><div><b>Needs a look</b><small>${list.length ? `${bad ? `${bad} to fix` : ""}${bad && list.length > bad ? " · " : ""}${list.length > bad ? `${list.length - bad} to watch` : ""}` : "Nothing's off right now"}</small></div></header>
+    ${kind.startsWith("meta") ? axTextLine() : ""}
     ${list.length ? `<ul>${list.slice(0, 8).map(a => `<li class="${a.st}"${a.open ? ` data-ax-${kind.startsWith("meta") ? "open" : "gopen"}="${escapeHtml(a.open)}" role="button" tabindex="0"` : ""}>
       <em class="ax-chip ${a.st}"><i aria-hidden="true">${AX_ICON[a.st]}</i>${AX_WORD[a.st]}</em>
       <div>${a.who && !kind.endsWith("-one") ? `<small>${escapeHtml(a.who)}</small>` : ""}<b>${escapeHtml(a.what)}</b><p>${escapeHtml(a.why)}</p><p class="ax-fix"><span>Do this:</span> ${escapeHtml(a.fix)}</p></div></li>`).join("")}</ul>
@@ -18335,6 +18395,36 @@ function axApp(ids, since, until, src){
   });
   return out;
 }
+// Ads whose cost per lead has suddenly jumped (Rocky, 30 Nov 2026: "BB Build's CPL on a certain video has climbed
+// like crazy - this kind of shit needs to be flagged asap"). Same rule as adSpikes in supabase/functions/ads-live/logic.ts,
+// which saves them in ad_alerts for Today and the text - keep the two in step.
+const AX_SPIKE = { mult: 1.8, minBaseLeads: 3, noLeadMult: 2, minSpend: 25, targetShare: 0.8 };
+function axAdSpikes(by, target){
+  const m30 = new Map(by["30d"].map(a => [a.object_id, a])), out = new Map();
+  ["3d", "7d"].forEach(win => (by[win] || []).forEach(r => {
+    const all = m30.get(r.object_id);
+    if (!all || (all.status && all.status !== "ACTIVE") || out.has(r.object_id)) return;
+    const baseSpend = Math.max(0, (all.spend || 0) - (r.spend || 0)), baseLeads = Math.max(0, (all.leads || 0) - (r.leads || 0));
+    if (baseLeads < AX_SPIKE.minBaseLeads || baseSpend <= 0) return;
+    const base = baseSpend / baseLeads, spend = r.spend || 0, leads = r.leads || 0, nm = String(r.name || all.name || "An ad");
+    if (leads > 0){
+      const cpl = spend / leads;
+      if (spend >= Math.max(AX_SPIKE.minSpend, base) && cpl >= base * AX_SPIKE.mult && cpl >= target * AX_SPIKE.targetShare)
+        out.set(r.object_id, { ad_id: r.object_id, ad_name: nm, kind: "cpl_up", win, recent_spend: spend, recent_leads: leads, recent_cpl: cpl, base_cpl: base, ratio: cpl / base });
+    } else if (spend >= Math.max(AX_SPIKE.minSpend, base * AX_SPIKE.noLeadMult)){
+      out.set(r.object_id, { ad_id: r.object_id, ad_name: nm, kind: "no_leads", win, recent_spend: spend, recent_leads: 0, recent_cpl: null, base_cpl: base, ratio: spend / base });
+    }
+  }));
+  return [...out.values()].sort((a, b) => b.ratio - a.ratio);
+}
+function axClientSpikes(clientId, target){
+  if (!axData) return [];
+  const pick = (per) => axData.mo.filter(o => o.client_id === clientId && o.level === "ad" && o.period === per);
+  return axAdSpikes({ "3d": pick("3d"), "7d": pick("7d"), "30d": pick("30d") }, target);
+}
+const axSpikeTone = (s) => s.kind === "no_leads" || s.ratio >= 2.5 ? "bad" : "warn";
+const axSpikeWhat = (s) => s.kind === "no_leads" ? `"${s.ad_name}" has spent ${axFmt("$", s.recent_spend)} with no leads`
+  : `"${s.ad_name}" now costs ${axFmt("$2", s.recent_cpl)} a lead - ${s.ratio.toFixed(1)}x what it was`;
 function axAdVerdict(a, x, t){
   if (/DISAPPROVED|WITH_ISSUES/.test(a.status || "")) return { v: "bad", label: "Rejected / has issues" };
   if (!(a.leads > 0) && a.spend >= Math.max(60, t * 1.5)) return { v: "bad", label: "Wasting money" };
@@ -18351,16 +18441,20 @@ function axMetaRow(c, x){
   const sum = (a, b) => rows.filter(d => axIn(d.day, a, b)).reduce((n, d) => n + d.spend, 0);
   const quiet = sum(nzAddDays(x.today, -2), x.today) === 0 && sum(nzAddDays(x.today, -10), nzAddDays(x.today, -3)) > 0;
   const ads = axData.mo.filter(o => o.client_id === c.id && o.level === "ad" && o.period === x.obj);
-  const wasting = ads.filter(a => axAdVerdict(a, x, t).label === "Wasting money");
+  const spikes = axClientSpikes(c.id, t), spikeIds = new Set(spikes.map(s => s.ad_id));
+  const wasting = ads.filter(a => !spikeIds.has(a.object_id) && axAdVerdict(a, x, t).label === "Wasting money");
   const app = axApp([c.id], x.since, x.until, "meta");
   const sts = AX_META.map(m => axVal(m, s.cur, cx).st);
-  const attn = (seen.error ? 100 : 0) + (quiet ? 50 : 0) + wasting.length * 8 + sts.filter(v => v === "bad").length * 10 + sts.filter(v => v === "warn").length * 3;
-  return { c, ...s, cx, quiet, wasting, app, err: seen.error || null, at: seen.at || null, attn, cpq: axDiv(s.cur.spend, app.quotes) };
+  const attn = (seen.error ? 100 : 0) + (quiet ? 50 : 0) + spikes.length * 40 + wasting.length * 8 + sts.filter(v => v === "bad").length * 10 + sts.filter(v => v === "warn").length * 3;
+  return { c, ...s, cx, quiet, wasting, spikes, app, err: seen.error || null, at: seen.at || null, attn, cpq: axDiv(s.cur.spend, app.quotes) };
 }
 function axMetaAlerts(rows, x){
   const out = [];
   rows.forEach(r => {
     const o = r.cur, cx = r.cx, who = r.c.name, open = r.c.id;
+    (r.spikes || []).forEach(sp => out.push({ st: axSpikeTone(sp), who, open, spike: true, what: axSpikeWhat(sp),
+      why: `${sp.kind === "no_leads" ? `It was getting leads at ${axFmt("$2", sp.base_cpl)} each` : `It was ${axFmt("$2", sp.base_cpl)} a lead before`} - last ${sp.win === "3d" ? "3" : "7"} days.`,
+      fix: "Pause it or swap in a fresh creative (Ad pilot can pause it for you)." }));
     if (r.err) out.push({ st: "bad", who, open, what: "Can't read their ad account", why: r.err, fix: "Check the Meta ad account ID on their client page, and that the account is shared with our Meta system user." });
     if (r.quiet) out.push({ st: "bad", who, open, what: "No spend in the last 3 days", why: "Their ads look like they've stopped - a declined card, a rejected ad or a budget that ran out.", fix: "Open Ads Manager and check the account's delivery." });
     if (o.spend >= cx.target && !(o.leads > 0)) out.push({ st: "bad", who, open, what: `${axFmt("$", o.spend)} spent and no leads`, why: `Nothing in the ${x.label}.`, fix: "Check the form still works and the ads are approved." });
@@ -18370,7 +18464,7 @@ function axMetaAlerts(rows, x){
     if (axOk(o.cvr) && o.link_clicks >= 40 && o.cvr < 0.04) out.push({ st: "warn", who, open, what: `Lots of clicks, few leads (${axFmt("%", o.cvr)})`, why: "People click but don't fill in the form.", fix: "Shorten the form or make the offer clearer." });
     r.wasting.forEach(a => out.push({ st: "bad", who, open, what: `"${a.name}" spent ${axFmt("$", a.spend)} with no leads`, why: `Over the ${x.objLabel}.`, fix: "Pause that ad (or approve the pause in Ad pilot)." }));
   });
-  return out.sort((a, b) => (a.st === "bad" ? 0 : 1) - (b.st === "bad" ? 0 : 1));
+  return out.sort((a, b) => (b.spike ? 1 : 0) - (a.spike ? 1 : 0) || (a.st === "bad" ? 0 : 1) - (b.st === "bad" ? 0 : 1));
 }
 function renderAdsMeta(){
   const root = $("#axm-root");
@@ -18451,11 +18545,13 @@ function axMetaClientHtml(c, x){
   const ads = axData.mo.filter(o => o.client_id === c.id && o.level === "ad" && o.period === x.obj);
   const appAll = axApp([c.id], nzAddDays(x.today, x.obj === "30d" ? -29 : -6), x.today, "meta");
   const thumbs = new Map((state.adCreatives || []).filter(a => a.meta_ad_id && a.image_url).map(a => [String(a.meta_ad_id), a.image_url]));
-  const verdicts = new Map(ads.map(a => [a.object_id, axAdVerdict(a, x, t)]));
+  const spikeBy = new Map(r.spikes.map(sp => [sp.ad_id, sp]));
+  const verdicts = new Map(ads.map(a => { const sp = spikeBy.get(a.object_id);
+    return [a.object_id, sp ? { v: axSpikeTone(sp) === "bad" ? "bad" : "warn", label: sp.kind === "no_leads" ? `No leads lately - ${axFmt("$", sp.recent_spend)} spent` : `Cost per lead up ${sp.ratio.toFixed(1)}x` } : axAdVerdict(a, x, t)]; }));
   const counts = { all: ads.length, live: ads.filter(a => a.status === "ACTIVE").length, winners: ads.filter(a => verdicts.get(a.object_id).label === "Winner").length,
-    wasting: ads.filter(a => verdicts.get(a.object_id).v === "bad").length, tired: ads.filter(a => /^Tired|^Costly/.test(verdicts.get(a.object_id).label)).length };
+    wasting: ads.filter(a => verdicts.get(a.object_id).v === "bad").length, tired: ads.filter(a => /^Tired|^Costly|^Cost per lead up/.test(verdicts.get(a.object_id).label)).length };
   if (!counts[axAdFilter]) axAdFilter = "all";
-  const shown = ads.filter(a => { const v = verdicts.get(a.object_id); return axAdFilter === "all" || (axAdFilter === "live" ? a.status === "ACTIVE" : axAdFilter === "winners" ? v.label === "Winner" : axAdFilter === "wasting" ? v.v === "bad" : /^Tired|^Costly/.test(v.label)); })
+  const shown = ads.filter(a => { const v = verdicts.get(a.object_id); return axAdFilter === "all" || (axAdFilter === "live" ? a.status === "ACTIVE" : axAdFilter === "winners" ? v.label === "Winner" : axAdFilter === "wasting" ? v.v === "bad" : /^Tired|^Costly|^Cost per lead up/.test(v.label)); })
     .sort((a, b) => (verdicts.get(b.object_id).v === "bad") - (verdicts.get(a.object_id).v === "bad") || b.spend - a.spend);
   const adCard = (a) => {
     const v = verdicts.get(a.object_id), [sc, sl] = AX_STATUS(a.status), img = thumbs.get(a.object_id), ap = appAll.byAd[a.object_id];
@@ -18494,7 +18590,7 @@ function axMetaClientHtml(c, x){
     ${axFunnelHtml(s.cur.leads, r.app, s.cur.spend, "Meta")}
     <section class="ax-card">
       <header><div><b>Ads</b><small>${escapeHtml(x.objLabel)}${x.p === "today" ? " (ads are judged over a week)" : ""} · worst first, then by spend</small></div>
-        <div class="ax-fchips">${chip("all", "All")}${chip("live", "Live")}${chip("winners", "Winners")}${chip("wasting", "Wasting / rejected")}${chip("tired", "Tired / costly")}</div></header>
+        <div class="ax-fchips">${chip("all", "All")}${chip("live", "Live")}${chip("winners", "Winners")}${chip("wasting", "Wasting / rejected")}${chip("tired", "Tired / costly / jumped")}</div></header>
       ${shown.length ? `<div class="ax-ads">${shown.map(adCard).join("")}</div>` : `<p class="ax-none">No ads ran in the ${escapeHtml(x.objLabel)}.</p>`}
     </section>
     <section class="ax-card ax-tablecard">
@@ -18804,11 +18900,16 @@ async function axCopy(text, btn, done){
   if (btn){ const was = btn.textContent; btn.textContent = done; setTimeout(() => { if (btn.isConnected) btn.textContent = was; }, 2400); }
 }
 async function axClick(e, kind){
-  const t = e.target.closest("[data-ax-period],[data-ax-metric],[data-ax-open],[data-ax-gopen],[data-ax-back],[data-ax-sync],[data-ax-sort],[data-ax-adf],[data-ax-kwf],[data-ax-termf],[data-ax-gtab],[data-ax-guide],[data-ax-copyscript],[data-ax-copyneg],[data-ax-copyid],[data-ax-hide],[data-ax-showhidden],[data-ax-linkto],[data-ax-retry]");
+  const t = e.target.closest("[data-ax-adtext],[data-ax-period],[data-ax-metric],[data-ax-open],[data-ax-gopen],[data-ax-back],[data-ax-sync],[data-ax-sort],[data-ax-adf],[data-ax-kwf],[data-ax-termf],[data-ax-gtab],[data-ax-guide],[data-ax-copyscript],[data-ax-copyneg],[data-ax-copyid],[data-ax-hide],[data-ax-showhidden],[data-ax-linkto],[data-ax-retry]");
   if (!t) return;
   if (t.matches("tr") && e.target.closest("select,button,a,input")) return;
   const d = t.dataset, k = kind;
   if (d.axRetry != null){ axErr = ""; axRenderNow(); return; }
+  if (d.axAdtext != null && axData?.textSet){
+    axData.textSet.on = !axData.textSet.on;
+    if (IS_CONFIGURED){ const { error } = await supabase.from("trade_settings").update({ ad_alerts_on: axData.textSet.on }).eq("id", 1); if (error) alert("Couldn't save that: " + error.message); }
+    return axRenderNow();
+  }
   if (d.axPeriod){ axPeriod = d.axPeriod; axKeep("mp_ax_period", axPeriod); }
   else if (d.axMetric){ axMetric[k] = d.axMetric; }
   else if (d.axOpen){ axSel.meta = d.axOpen; axAdFilter = "all"; window.scrollTo({ top: 0 }); }
@@ -18873,12 +18974,12 @@ function axDemo(){
       const impressions = Math.round(spend / p.cpm * 1000 * (0.85 + rnd() * 0.3)), link_clicks = Math.round(impressions * p.ctr * (0.8 + rnd() * 0.4));
       md.push({ client_id: c.id, day, spend, impressions, clicks: Math.round(link_clicks * 1.7), link_clicks, leads: Math.round(link_clicks * p.cvr * (0.5 + rnd())) });
     }
-    ["7d", "30d"].forEach(per => {
-      const n = per === "7d" ? 7 : 30, t = axMetaTot(md.filter(d => d.client_id === c.id && d.day >= nzAddDays(today, 1 - n))), fq = p.freq * (per === "30d" ? 1.6 : 1);
+    ["3d", "7d", "30d"].forEach(per => {
+      const n = per === "3d" ? 3 : per === "7d" ? 7 : 30, t = axMetaTot(md.filter(d => d.client_id === c.id && d.day >= nzAddDays(today, 1 - n))), fq = p.freq * (per === "30d" ? 1.6 : 1);
       mo.push({ client_id: c.id, level: "account", object_id: "act", period: per, ...t, reach: Math.round(t.impressions / fq), frequency: fq });
       ADS.forEach(([name, campaign, adset, status, share, lead], ai) => mo.push({ client_id: c.id, level: "ad", object_id: `${c.id}-ad${ai}`, period: per, name, campaign, adset, status,
         spend: Math.round(t.spend * share), impressions: Math.round(t.impressions * share), clicks: Math.round(t.clicks * share), link_clicks: Math.round(t.link_clicks * share * (lead ? 1.1 : 0.7)),
-        leads: Math.round(t.leads * lead), reach: null, frequency: Math.round(fq * (ai === 3 ? 2.1 : 1) * 100) / 100 }));
+        leads: Math.round(t.leads * (ci === 0 && ai === 0 && per !== "30d" ? 0.07 : lead)), reach: null, frequency: Math.round(fq * (ai === 3 ? 2.1 : 1) * 100) / 100 }));
       [["Leads - always on", 0.83, 1], ["Retargeting", 0.17, 0]].forEach(([name, share, lead], k) => mo.push({ client_id: c.id, level: "campaign", object_id: `${c.id}-c${k}`, period: per, name, status: "ACTIVE",
         spend: Math.round(t.spend * share), impressions: Math.round(t.impressions * share), clicks: Math.round(t.clicks * share), link_clicks: Math.round(t.link_clicks * share), leads: Math.round(t.leads * lead), frequency: fq * (k ? 2.2 : 1) }));
     });
