@@ -127,13 +127,3 @@ export function adSpikes(by: { "3d": AdRow[]; "7d": AdRow[]; "30d": AdRow[] }, t
   return [...out.values()].sort((a, b) => b.ratio - a.ratio);
 }
 const round2 = (v: number) => Math.round(v * 100) / 100;
-
-// One text for everything new this run (to Rocky's own phone).
-export function spikeText(list: { client: string; s: Spike }[], link: string): string {
-  const money = (v: number | null) => v == null ? "-" : "$" + Math.round(v).toLocaleString("en-NZ");
-  const one = ({ client, s }: { client: string; s: Spike }) => s.kind === "no_leads"
-    ? `${client} "${s.ad_name.slice(0, 40)}" spent ${money(s.recent_spend)} with no leads (was ${money(s.base_cpl)} a lead)`
-    : `${client} "${s.ad_name.slice(0, 40)}" ${money(s.recent_cpl)} a lead (was ${money(s.base_cpl)})`;
-  const head = list.length === 1 ? "Mr Priceless: an ad's cost per lead jumped - " : `Mr Priceless: ${list.length} ads' cost per lead jumped - `;
-  return `${head}${list.slice(0, 3).map(one).join("; ")}${list.length > 3 ? `; +${list.length - 3} more` : ""}. Check it: ${link}`;
-}

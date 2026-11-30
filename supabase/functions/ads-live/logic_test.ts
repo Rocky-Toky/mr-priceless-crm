@@ -48,7 +48,7 @@ Deno.test("Meta errors in plain words", () => {
   assertEquals(plainMetaError({}, 500), "Meta returned 500");
 });
 
-import { adSpikes, spikeText } from "./logic.ts";
+import { adSpikes } from "./logic.ts";
 Deno.test("spikes: cost per lead jumping on a live ad is flagged, normal ones aren't", () => {
   const a30 = [
     { object_id: "v", name: "Driveway video", campaign: "Leads", status: "ACTIVE", spend: 600, leads: 18 },  // was ~$22 a lead
@@ -67,8 +67,4 @@ Deno.test("spikes: cost per lead jumping on a live ad is flagged, normal ones ar
   assertEquals([v.recent_cpl, v.base_cpl, v.ratio], [85, 26.88, 3.16]);
   // Under the client's target it's not worth a flag even if it doubled.
   assertEquals(adSpikes({ "3d": [{ object_id: "v", spend: 60, leads: 2 }], "7d": [], "30d": [{ object_id: "v", status: "ACTIVE", spend: 300, leads: 22 }] }, 80).length, 0);
-});
-Deno.test("spike text", () => {
-  const t = spikeText([{ client: "BB Build", s: { ad_id: "v", ad_name: "Driveway video", campaign: null, kind: "cpl_up", win: "3d", recent_spend: 170, recent_leads: 2, recent_cpl: 85, base_cpl: 26.88, ratio: 3.16 } }], "https://x/");
-  assertEquals(t, 'Mr Priceless: an ad\'s cost per lead jumped - BB Build "Driveway video" $85 a lead (was $27). Check it: https://x/');
 });
