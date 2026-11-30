@@ -1,0 +1,90 @@
+// Pure helpers for ads-live (no network), tested by logic_test.ts.
+
+const n = (v: unknown) => {
+  const x = Number(v);
+  return Number.isFinite(x) ? x : 0;
+};
+
+// Meta reports a lead under a few action types; "lead" already adds up on- and
+// off-Facebook leads, so it wins, then the instant-form one, then the pixel one.
+const LEAD_TYPES = ["lead", "onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead"];
+export function leadsFrom(actions: unknown): number {
+  if (!Array.isArray(actions)) return 0;
+  for (const t of LEAD_TYPES) {
+    const a = actions.find((x: any) => x?.action_type === t);
+    if (a) return n((a as any).value);
+  }
+  return 0;
+}
+
+// A date as YYYY-MM-DD in a time zone (the ad account's), so "today" matches Meta's day.
+export function dayIn(tz: string, d = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz || "Pacific/Auckland", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+export function addDays(day: string, k: number): string {
+  const d = new Date(day + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + k);
+  return d.toISOString().slice(0, 10);
+}
+// The windows we read: 7 and 30 days up to and including today, plus 60 days of daily rows.
+export function windows(today: string) {
+  return {
+    daily: { since: addDays(today, -59), until: today },
+    "7d": { since: addDays(today, -6), until: today },
+    "30d": { since: addDays(today, -29), until: today },
+  };
+}
+
+export type Totals = {
+  spend: number; impressions: number; reach: number | null; frequency: number | null;
+  clicks: number; link_clicks: number; leads: number;
+};
+export function totalsFrom(row: any): Totals {
+  const reach = row?.reach != null ? Math.round(n(row.reach)) : null;
+  const impressions = Math.round(n(row?.impressions));
+  return {
+    spend: Math.round(n(row?.spend) * 100) / 100,
+    impressions,
+    reach,
+    frequency: row?.frequency != null ? Math.round(n(row.frequency) * 100) / 100 : (reach ? Math.round(impressions / reach * 100) / 100 : null),
+    clicks: Math.round(n(row?.clicks)),
+    link_clicks: Math.round(n(row?.inline_link_clicks)),
+    leads: n(leadsFrom(row?.actions)),
+  };
+}
+
+// One account-level daily insight row -> a meta_daily row.
+export function dailyRow(clientId: string, row: any) {
+  const t = totalsFrom(row);
+  return { client_id: clientId, day: String(row?.date_start || "").slice(0, 10), spend: t.spend, impressions: t.impressions, reach: t.reach, clicks: t.clicks, link_clicks: t.link_clicks, leads: t.leads };
+}
+
+// A campaign / ad / account insight row -> a meta_objects row.
+export function objectRow(clientId: string, level: "account" | "campaign" | "ad", period: "7d" | "30d", row: any, status?: string | null) {
+  const t = totalsFrom(row);
+  const id = level === "ad" ? row?.ad_id : level === "campaign" ? row?.campaign_id : row?.account_id;
+  const name = level === "ad" ? row?.ad_name : level === "campaign" ? row?.campaign_name : row?.account_name;
+  return {
+    client_id: clientId, level, object_id: String(id || ""), period,
+    name: name ? String(name).slice(0, 300) : null,
+    campaign: row?.campaign_name ? String(row.campaign_name).slice(0, 200) : null,
+    adset: row?.adset_name ? String(row.adset_name).slice(0, 200) : null,
+    status: status ?? null,
+    ...t,
+  };
+}
+
+// Plain words for Meta's errors (the page shows them).
+export function plainMetaError(e: any, status: number): string {
+  const msg = String(e?.message || `Meta returned ${status}`);
+  const code = Number(e?.code);
+  if (code === 190) return "The Meta token has expired or been changed - make a new one.";
+  if (code === 17 || code === 4 || code === 613 || code === 80004) return "Meta says we're asking too often - it'll catch up on the next run.";
+  if (code === 100 && /does not exist|cannot be loaded|missing permissions/i.test(msg)) return "Can't open this ad account - check the ad account ID and that it's shared with our Meta system user.";
+  if (code === 200 || code === 10 || /permission/i.test(msg)) return "Our Meta connection can't read this ad account - share it with our Meta system user.";
+  return msg.slice(0, 200);
+}
