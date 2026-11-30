@@ -12680,7 +12680,7 @@ function setupClientInboxUi(){
    are behind, payments due, overdue to-dos, and leads waiting for a call.
    tone: "bad" = overdue, "warn" = due today, "ok" = coming up later today. */
 // Today only ever shows your own list (plus things nobody owns) - Rocky, 13 Nov 2026.
-const todayMine = () => { const me = pmMe(); return todayItems().filter(x => !x.owner || !me || x.owner === me); };
+const todayMine = () => { const me = pmMe(), ticked = tdTicked(); return todayItems().filter(x => (!x.owner || !me || x.owner === me) && !ticked[tdId(x)]); };
 const TODAY_AREAS = { clients: "Clients", sales: "Sales", ads: "Ads", leads: "Lead calls", money: "Payments", tasks: "To-do" };
 /* ───────── Stripe: who's paid, who's overdue (Rocky, 14 Nov 2026) ─────────
    sync-stripe (sql/117) copies Stripe customers, subscriptions, invoices and
@@ -12702,7 +12702,8 @@ function stDemo(){
   });
   pays.push({ id: "in_demo_f1", kind: "invoice", customer_id: "cus_demo1", subscription_id: "sub_demo1", status: "failed", amount: 2000, currency: "nzd", created_at: iso(now - 3 * day), due_at: iso(now - 3 * day), attempt_count: 2, next_attempt_at: iso(now + 2 * day), failure: "Your card has insufficient funds.", url: "https://invoice.stripe.com/demo" });
   pays.push({ id: "pi_demo_o", kind: "one_off", customer_id: null, customer_email: "jo@example.co.nz", customer_name: "Jo Marsh", status: "paid", amount: 500, currency: "nzd", created_at: iso(now - 6 * day), paid_at: iso(now - 6 * day) });
-  pays.forEach(p => { if (p.status === "paid"){ p.fee = Math.round(p.amount * 0.027 * 100 + 30) / 100; p.net = p.amount - p.fee; p.refunded = 0; p.method = "Visa 4242"; } });
+  pays.push({ id: "pi_demo_c", kind: "one_off", customer_id: null, customer_email: null, customer_name: null, card_fp: "fp_demo_6713", method: "Mastercard 6713", status: "paid", amount: 733.83, net: 714.08, currency: "nzd", created_at: iso(now - 2 * 3600e3), paid_at: iso(now - 2 * 3600e3) });
+  pays.forEach(p => { if (p.status === "paid"){ p.fee = Math.round(p.amount * 0.027 * 100 + 30) / 100; p.net = p.amount - p.fee; p.refunded = 0; p.method = p.method || "Visa 4242"; } });
   const payouts = [{ id: "po_demo1", amount: 3200, currency: "nzd", status: "paid", arrival_at: iso(now - 2 * day) }, { id: "po_demo2", amount: 1460, currency: "nzd", status: "in_transit", arrival_at: iso(now + day) }];
   return { customers: cust, subs, pays, payouts, status: { connected: true, last_ok_at: iso(now - 7 * 60e3), last_error: null } };
 }
@@ -12712,16 +12713,17 @@ async function stLoad(){
   stLoading = true;
   try {
     const since = new Date(Date.now() - 400 * 86400e3).toISOString();
-    const [c, s, p, st, po] = await Promise.all([
+    const [c, s, p, st, po, nm] = await Promise.all([
       supabase.from("stripe_customers").select("id,email,name,client_id").limit(5000),
       supabase.from("stripe_subscriptions").select("*").limit(5000),
-      supabase.from("stripe_payments").select("id,kind,customer_id,customer_email,customer_name,subscription_id,status,amount,currency,description,created_at,due_at,paid_at,attempt_count,next_attempt_at,failure,url,fee,net,refunded,method").gte("created_at", since).order("created_at", { ascending: false }).limit(5000),
+      supabase.from("stripe_payments").select("id,kind,customer_id,customer_email,customer_name,subscription_id,status,amount,currency,description,created_at,due_at,paid_at,attempt_count,next_attempt_at,failure,url,fee,net,refunded,method,card_fp").gte("created_at", since).order("created_at", { ascending: false }).limit(5000),
       supabase.from("stripe_sync_status").select("*").eq("id", 1).maybeSingle(),
       supabase.from("stripe_payouts").select("*").order("created_at", { ascending: false }).limit(200),
+      supabase.from("stripe_payer_names").select("key,name,client_id").limit(5000),
     ]);
     const err = c.error || s.error || p.error;
     if (err){ stErr = /relation|does not exist/i.test(err.message || "") ? "Stripe is still being set up. Refresh in a few minutes." : "Couldn't load Stripe payments. Refresh to try again."; stData = stData || null; }
-    else { stErr = ""; stData = { customers: c.data || [], subs: s.data || [], pays: p.data || [], payouts: po.data || [], status: st.data || { connected: false } }; }
+    else { stErr = ""; stData = { customers: c.data || [], subs: s.data || [], pays: p.data || [], payouts: po.data || [], names: nm.error ? [] : (nm.data || []), status: st.data || { connected: false } }; }
   } finally { stLoading = false; }
 }
 function stEnsure(){
@@ -12763,23 +12765,34 @@ function stPayers(){
   stPayersMemo = { data: stData, clients: state.clients, at: Date.now(), rows };
   return rows;
 }
-// A payer's name for the screen: their client, else any name / email Stripe has for them.
-const stPayerLabel = (x) => x.client?.name || x.name || x.email || x.pays.find(p => p.customer_name)?.customer_name || x.pays.find(p => p.customer_email)?.customer_email || "Card payment (no name on it)";
+// A payer's name for the screen: the name Rocky gave them, their client, else any name / email Stripe has.
+const stPayerLabel = (x) => x.alias?.name || x.client?.name || x.name || x.email || x.pays.find(p => p.customer_name)?.customer_name || x.pays.find(p => p.customer_email)?.customer_email || "Card payment (no name on it)";
+// Everything that identifies who made a payment (sql/137): their Stripe customer, email and card.
+const stPayKeys = (p) => [p.customer_id, p.customer_email && "email:" + String(p.customer_email).toLowerCase(), p.card_fp && "card:" + p.card_fp].filter(Boolean);
 function stPayersBuild(){
   const byId = new Map(stData.customers.map(c => [c.id, c]));
+  const names = new Map((stData.names || []).map(n => [n.key, n]));
   const payers = new Map();
-  // A payment with no Stripe customer is grouped by its email, else the name on the card.
-  const keyOf = (cid, email, name) => cid ? cid : email ? "email:" + String(email).toLowerCase() : name ? "name:" + String(name).toLowerCase().trim() : null;
-  const get = (key, cid, email, name) => {
+  // A payment with no Stripe customer is grouped by its email, else the name on the card;
+  // anything Rocky has named is grouped under that name (same customer, email or card).
+  const keyOf = (p) => p.customer_id ? p.customer_id : p.customer_email ? "email:" + String(p.customer_email).toLowerCase() : p.card_fp ? "card:" + p.card_fp : p.customer_name ? "name:" + String(p.customer_name).toLowerCase().trim() : null;
+  const get = (key, cid, email, name, alias) => {
     if (!payers.has(key)){
       const cust = cid ? byId.get(cid) : null;
-      const em = cust?.email || email || "", nm = cust?.name || name || "";
-      payers.set(key, { key, customerId: cid || null, email: em, name: nm, client: stClientFor(em, nm, cust?.client_id), subs: [], pays: [] });
+      const em = cust?.email || email || "", nm = alias?.name || cust?.name || name || "";
+      payers.set(key, { key, customerId: cid || null, email: em, name: nm, alias: alias || null, client: stClientFor(em, nm, alias?.client_id || cust?.client_id), subs: [], pays: [], keys: new Set() });
     }
     return payers.get(key);
   };
-  stData.subs.forEach(s => { if (s.customer_id) get(s.customer_id, s.customer_id).subs.push(s); });
-  stData.pays.forEach(p => { const k = keyOf(p.customer_id, p.customer_email, p.customer_name); if (k) get(k, p.customer_id, p.customer_email, p.customer_name).pays.push(p); });
+  const aliasKey = (a) => "named:" + String(a.name).toLowerCase().trim();
+  stData.subs.forEach(s => { if (!s.customer_id) return; const a = names.get(s.customer_id); const x = get(a ? aliasKey(a) : s.customer_id, s.customer_id, null, null, a); x.subs.push(s); x.keys.add(s.customer_id); });
+  stData.pays.forEach(p => {
+    const ks = stPayKeys(p), a = ks.map(k => names.get(k)).find(Boolean);
+    const k = a ? aliasKey(a) : keyOf(p);
+    if (!k) return;
+    const x = get(k, p.customer_id, p.customer_email, p.customer_name, a);
+    x.pays.push(p); ks.forEach(y => x.keys.add(y));
+  });
   const now = Date.now();
   payers.forEach(x => {
     x.pays.sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
@@ -12879,7 +12892,9 @@ function stPanelHtml(){
   const clientOpts = state.clients.filter(c => c.stage !== "churned").sort((a, b) => (a.name || "").localeCompare(b.name || "")).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   const recent = stData.pays.filter(p => ["paid", "refunded"].includes(p.status)).slice(0, 12);
   // Who paid: their client, else the name / email on the payment, else what it was for.
-  const payerName = (p) => { const x = payers.find(y => y.pays.includes(p)); return (x?.client?.name) || x?.name || p.customer_name || x?.email || p.customer_email || (p.description ? `Card payment - ${p.description}` : "Card payment (no name on it)"); };
+  const payerOf = (p) => payers.find(y => y.pays.includes(p));
+  const payerName = (p) => { const x = payerOf(p); return x ? stPayerLabel(x) : (p.customer_name || p.customer_email || (p.description ? `Card payment - ${p.description}` : "Card payment (no name on it)")); };
+  const nameBtn = (x) => x ? `<button type="button" class="st-name-btn${x.alias || x.client ? "" : " ask"}" data-st-name="${escapeHtml(x.key)}" title="Who's this? Name them once and every payment from them shows it">${x.alias || x.client ? "✎" : "Name them"}</button>` : "";
   return `<div class="st-hero">
       <div class="st-hero-main">
         <div class="st-eyebrow">Stripe · synced ${escapeHtml(stAgo(s.last_ok_at))}${s.last_error ? ` · <em class="st-err">${escapeHtml(s.last_error)}</em>` : ""}</div>
@@ -12902,7 +12917,7 @@ function stPanelHtml(){
           <div class="st-who"><b>${escapeHtml(stPayerLabel(x))}</b><span>${x.client ? escapeHtml(x.name && stNorm(x.name) !== stNorm(x.client.name) ? x.name : x.email || "") : `<em>Not linked to a client</em>${x.email ? " · " + escapeHtml(x.email) : ""}`}</span></div>
           <div class="st-amt">${x.sub ? `${stMoney(x.sub.amount, x.sub.currency)}<small>/${escapeHtml(x.sub.interval || "month")}</small>` : x.lastPaid ? `${stMoney(x.lastPaid.amount, x.lastPaid.currency)}<small> one-off</small>` : "-"}</div>
           <div class="st-when">${x.problem ? escapeHtml(stProblemWords(x)) : `Last paid ${day(x.lastPaid?.paid_at || x.lastPaid?.created_at)}${x.sub && ["active", "trialing"].includes(x.sub.status) && !x.sub.cancel_at_period_end && x.sub.current_period_end ? ` · next ${day(x.sub.current_period_end)}` : ""}`}</div>
-          ${chip(x)}
+          <span class="st-row-end">${chip(x)}${nameBtn(x)}</span>
         </div>`).join("")}</div>` : `<p class="st-note">No payments in Stripe yet.</p>`}
         ${unmatched.length ? `<details class="st-link"><summary>${unmatched.length} Stripe customer${unmatched.length === 1 ? "" : "s"} not linked to a client</summary>
           ${unmatched.map(x => `<label class="st-link-row"><span>${escapeHtml(x.name || x.email || x.customerId)}${x.email && x.name ? ` · ${escapeHtml(x.email)}` : ""}</span><select data-st-link="${escapeHtml(x.customerId)}"><option value="">Link to a client…</option>${clientOpts}</select></label>`).join("")}
@@ -12910,12 +12925,60 @@ function stPanelHtml(){
       </div>
       <div class="st-card">
         <div class="st-head"><b>Latest payments</b></div>
-        ${recent.length ? `<div class="st-feed">${recent.map(p => `<a class="st-pay ${p.status}" href="${escapeHtml(stDash(p))}" target="_blank" rel="noopener">
+        ${recent.length ? `<div class="st-feed">${recent.map(p => `<div class="st-pay-wrap">${nameBtn(payerOf(p))}<a class="st-pay ${p.status}" href="${escapeHtml(stDash(p))}" target="_blank" rel="noopener">
           <div><b>${escapeHtml(payerName(p))}</b><span>${day(p.paid_at || p.created_at)}${p.method ? ` · ${escapeHtml(p.method)}` : ""}${p.kind === "one_off" ? " · one-off" : ""}</span></div>
           <div class="st-pay-amt"><b>${stMoney(p.amount, p.currency)}</b><span>${p.status === "refunded" ? "Refunded" : p.refunded ? `${stMoney(p.refunded)} refunded` : p.net != null ? `${stMoney(p.net)} after fees` : ""}</span></div>
-        </a>`).join("")}</div>` : `<p class="st-note">No payments yet.</p>`}
+        </a></div>`).join("")}</div>` : `<p class="st-note">No payments yet.</p>`}
       </div>
     </div>`;
+}
+// "Who's this payment from?" - the name (and client) is saved against their Stripe customer,
+// email and card, so every payment from them after this shows it too.
+function stNamePop(payerKey){
+  const x = stPayers().find(y => y.key === payerKey);
+  if (!x) return;
+  let el = $("#st-name-pop");
+  if (!el){
+    el = document.createElement("div"); el.id = "st-name-pop"; el.className = "stn";
+    document.body.appendChild(el);
+    el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-stn-cancel]")) el.hidden = true; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.hidden) el.hidden = true; });
+  }
+  const clientOpts = state.clients.filter(c => c.stage !== "churned" && !c.is_test).sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+    .map(c => `<option value="${c.id}"${(x.alias?.client_id || x.client?.id) === c.id ? " selected" : ""}>${escapeHtml(c.name)}</option>`).join("");
+  const last = x.pays[0];
+  const how = [x.customerId ? "their Stripe account" : "", x.email ? x.email : "", [...x.keys].some(k => k.startsWith("card:")) ? (last?.method ? `card ${last.method.replace(/^\D+/, "…")}` : "their card") : ""].filter(Boolean);
+  el.innerHTML = `<form class="stn-box" role="dialog" aria-modal="true" aria-label="Name this payer">
+    <h3>Who's this payment from?</h3>
+    <p>${last ? `${escapeHtml(stMoney(last.amount, last.currency))} on ${escapeHtml(new Date(last.paid_at || last.created_at).toLocaleDateString("en-NZ", { day: "numeric", month: "short" }))}${last.method ? ` · ${escapeHtml(last.method)}` : ""}. ` : ""}Name them once and every payment from ${how.length ? escapeHtml(how.join(" or ")) : "them"} will show it.</p>
+    <label>Their name<input id="stn-name" value="${escapeHtml(x.alias?.name || (x.client ? x.client.name : x.name) || "")}" placeholder="e.g. Dion - GD Roofing" maxlength="120" required></label>
+    <label><div>Which client is it? <span>(optional)</span></div><select id="stn-client"><option value="">Not one of our clients</option>${clientOpts}</select></label>
+    <div class="stn-acts"><button type="button" class="btn ghost sm" data-stn-cancel>Cancel</button><button type="submit" class="btn gold sm">Save and remember</button></div>
+  </form>`;
+  el.hidden = false;
+  const name = el.querySelector("#stn-name");
+  el.querySelector("#stn-client").addEventListener("change", (e) => { if (!name.value.trim() && e.target.value) name.value = e.target.selectedOptions[0].textContent; });
+  setTimeout(() => { name.focus(); name.select(); }, 30);
+  el.querySelector("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nm = name.value.trim().slice(0, 120), clientId = el.querySelector("#stn-client").value || null;
+    if (!nm) return name.focus();
+    const keys = [...x.keys].filter(k => !k.startsWith("name:"));
+    if (!keys.length){ rcToast("Stripe didn't give us anything to recognise this payer by - link them in Stripe instead."); return; }
+    const rows = keys.map(k => ({ key: k, name: nm, client_id: clientId, updated_at: new Date().toISOString(), updated_by: state.user?.email || null }));
+    const btn = e.submitter || el.querySelector("[type=submit]"); btn.disabled = true; btn.textContent = "Saving…";
+    if (IS_CONFIGURED){
+      const { error } = await supabase.from("stripe_payer_names").upsert(rows, { onConflict: "key" });
+      if (error){ btn.disabled = false; btn.textContent = "Save and remember"; rcToast("Couldn't save that. Try again."); return; }
+    }
+    const names = (stData.names || []).filter(n => !keys.includes(n.key));
+    stData.names = [...names, ...rows];
+    stPayersMemo = null;
+    el.hidden = true;
+    rcToast(`Saved - payments from them will show as ${nm}`);
+    stRenderPanel();
+    if (state.page === "today") renderToday();
+  });
 }
 function stRenderPanel(){
   const el = $("#rc-stripe");
@@ -12928,6 +12991,8 @@ function stRenderPanel(){
   el.dataset.stWired = "1";
   el.addEventListener("click", async (e) => {
     if (e.target.closest("[data-st-manual]")){ document.getElementById("page-receipts")?.classList.toggle("st-manual"); return stRenderPanel(); }
+    const nb = e.target.closest("[data-st-name]");
+    if (nb){ e.preventDefault(); return stNamePop(nb.dataset.stName); }
     const b = e.target.closest("[data-st-sync]");
     if (!b) return;
     b.disabled = true; b.textContent = "Checking…";
@@ -13245,42 +13310,66 @@ function tdSoonHtml(){
     ${ms.length > 6 ? `<button type="button" class="tdx-more" data-td-go="meetings">See all ${ms.length}</button>` : ""}
   </section>`;
 }
+// Today as a daily checklist (Rocky, 30 Nov 2026: "a little bit overwhelming and I'm not sure about
+// the blocks - it's very important this list is checked off daily"). One list, most important first;
+// every row has a tick. Where a job has a real "done" (client email, check-in call, report, to-do) the
+// tick does that; anything else is ticked off for today on this device (localStorage
+// mp_today_ticked_<date>) and comes back tomorrow if it's still due. Ticked rows sit under "Done today".
+const tdId = (x) => x.id || `${x.area}:${x.title}`;
+const tdTickKey = () => "mp_today_ticked_" + localDayStr();
+function tdTicked(){ try { return JSON.parse(localStorage.getItem(tdTickKey()) || "{}") || {}; } catch(e){ return {}; } }
+function tdTickSet(id, on){
+  const t = tdTicked();
+  if (on) t[id] = Date.now(); else delete t[id];
+  try { localStorage.setItem(tdTickKey(), JSON.stringify(t)); } catch(e){}
+}
+function tdDoneDrop(){ try { localStorage.setItem(tdDoneKey(), String(Math.max(0, tdDoneCount() - 1))); } catch(e){} }
+function tdRowHtml(x, ticked){
+  const st = TD_AREA_STYLE[x.area] || TD_AREA_STYLE.tasks, id = escapeHtml(tdId(x));
+  const real = /data-td-(done|task)="([^"]+)"/.exec(x.actions || "");
+  // The row's own Done / Called them / Sent it button is the tick now, so it's left off the buttons.
+  const acts = String(x.actions || "").replace(/<button[^>]*data-td-(?:done|task)="[^"]*"[^>]*>[\s\S]*?<\/button>/g, "");
+  const tick = ticked ? `data-td-untick="${id}"` : real ? `data-td-${real[1]}="${escapeHtml(real[2])}"` : `data-td-tick="${id}"`;
+  return `<li class="tdl-row ${x.tone}${ticked ? " ticked" : ""}" style="--ac:${st.c}">
+    <button type="button" class="tdl-tick" ${tick} aria-label="${ticked ? "Untick" : "Tick off"}: ${escapeHtml(x.title)}"><span>${TASK_CHECK_SVG}</span></button>
+    <div class="tdl-main"><b>${escapeHtml(x.title)}</b>${x.sub ? `<small>${escapeHtml(x.sub)}</small>` : ""}</div>
+    <span class="tdl-tag"><i></i>${escapeHtml(TODAY_AREAS[x.area] || "To-do")}</span>
+    <div class="tdl-acts">${ticked ? `<button type="button" class="td-btn" data-td-untick="${id}">Undo</button>` : acts}</div>
+  </li>`;
+}
 function renderToday(){
   const root = $("#today-root");
   if (!root) return;
-  const me = pmMe();
-  const list = todayItems().filter(x => x.kind !== "meeting" && (!x.owner || !me || x.owner === me));
-  const urgent = list.filter(x => x.tone !== "ok").length;
+  const me = pmMe(), ticks = tdTicked();
+  const all = todayItems().filter(x => x.kind !== "meeting" && (!x.owner || !me || x.owner === me));
+  const open = all.filter(x => !ticks[tdId(x)]), ticked = all.filter(x => ticks[tdId(x)]);
+  const urgent = open.filter(x => x.tone !== "ok").length;
   const first = (ASSIGNEES[me]?.label || "").split(" ")[0];
   const hour = nzParts(new Date()).h, hello = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
   const dateLine = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
-  const done = tdDoneCount(), total = done + urgent, pct = total ? done / total : 1;
+  const done = Math.max(tdDoneCount(), ticked.length), total = done + urgent, pct = total ? done / total : 1;
   // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
-  if (!root.querySelector(".td-hero") || root.querySelector(".td-quick")){
+  if (!root.querySelector(".td-hero") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
-      <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p><nav class="tdx-chips" aria-label="Show"></nav></div>
+      <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
         <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div></div>
     </section><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
   }
   root.querySelector(".td-date").textContent = dateLine;
   root.querySelector(".td-hero h2").textContent = `${hello}${first ? `, ${first}` : ""}`;
-  root.querySelector(".td-sum").innerHTML = urgent ? `<b>${urgent}</b> thing${urgent === 1 ? "" : "s"} to do${done ? ` · <b>${done}</b> done` : ""}` : (done ? `All done - <b>${done}</b> ticked off today` : "You're all caught up.");
+  root.querySelector(".td-sum").innerHTML = urgent ? `<b>${urgent}</b> thing${urgent === 1 ? "" : "s"} left to tick off${done ? ` · <b>${done}</b> done` : ""}` : (done ? `All done - <b>${done}</b> ticked off today` : "You're all caught up.");
   const C = 2 * Math.PI * 52, ring = root.querySelector(".td-ring");
   ring.querySelector(".td-ring-fg").style.strokeDasharray = `${C * pct} ${C}`;
   ring.classList.toggle("full", !urgent);
   ring.querySelector(".td-ring-num b").textContent = urgent ? `${done}/${total}` : "✓";
   ring.querySelector(".td-ring-num span").textContent = urgent ? "done today" : "all clear";
-  // Filter chips: everything, then each area that has something in it.
-  const areas = Object.keys(TODAY_AREAS).filter(a => list.some(x => x.area === a));
-  if (tdArea !== "all" && !areas.includes(tdArea)) tdArea = "all";
-  root.querySelector(".tdx-chips").innerHTML = list.length > 1 && areas.length > 1 ? [`<button type="button" class="${tdArea === "all" ? "on" : ""}" data-td-area="all">Everything <b>${list.length}</b></button>`,
-    ...areas.map(a => `<button type="button" class="${tdArea === a ? "on" : ""}" data-td-area="${a}" style="--ac:${TD_AREA_STYLE[a]?.c || "#888"}"><i></i>${escapeHtml(TODAY_AREAS[a])} <b>${list.filter(x => x.area === a).length}</b></button>`)].join("") : "";
-  // Most important first; the top one gets the big card.
-  const shown = tdArea === "all" ? list : list.filter(x => x.area === tdArea);
-  const [top, ...rest] = shown;
-  root.querySelector(".tdx-main").innerHTML = top
-    ? `${tdCardHtml(top, true)}${rest.length ? `<h3 class="tdx-h">Then <span>${rest.length}</span></h3><div class="tdx-cards">${rest.map(x => tdCardHtml(x)).join("")}</div>` : ""}`
+  root.querySelector(".tdx-main").innerHTML = open.length || ticked.length ? `<section class="tdl">
+      <header class="tdl-head"><div><h3>Today's list</h3><p>${open.length ? "Tick each one off as you go - it all needs doing today." : "Everything's ticked off for today. Nice work."}</p></div>
+        <div class="tdl-prog"><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span></div></header>
+      ${open.length ? `<ol class="tdl-list">${open.map(x => tdRowHtml(x, false)).join("")}</ol>` : ""}
+      ${ticked.length ? `<details class="tdl-done"${open.length ? "" : " open"}><summary>Done today <span>${ticked.length}</span></summary><ol class="tdl-list">${ticked.map(x => tdRowHtml(x, true)).join("")}</ol></details>` : ""}
+    </section>`
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
   root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
@@ -13289,7 +13378,7 @@ function renderToday(){
 
 // Ticking something off: the row flashes green, slides away, the ring fills.
 async function tdComplete(btn, work){
-  const rowEl = btn.closest(".td-row, .tdx-card");
+  const rowEl = btn.closest(".td-row, .tdx-card, .tdl-row");
   btn.disabled = true;
   if (rowEl){ rowEl.classList.add("done"); tdSpark(btn); }
   try { await work(); } catch(e){ console.warn(e); if (rowEl) rowEl.classList.remove("done"); btn.disabled = false; return; }
@@ -13309,8 +13398,10 @@ function setupToday(){
   if (!root || root.dataset.wired) return;
   root.dataset.wired = "1";
   root.addEventListener("click", async (e) => {
-    const ch = e.target.closest("[data-td-area]");
-    if (ch){ tdArea = ch.dataset.tdArea; return renderToday(); }
+    const tk = e.target.closest("[data-td-tick]");
+    if (tk) return tdComplete(tk, async () => tdTickSet(tk.dataset.tdTick, true));
+    const ut = e.target.closest("[data-td-untick]");
+    if (ut){ tdTickSet(ut.dataset.tdUntick, false); tdDoneDrop(); renderToday(); mainNavRender(); return; }
     const t = e.target.closest("[data-td-go],[data-td-client],[data-td-done],[data-td-ws],[data-td-task]");
     if (!t) return;
     if (t.dataset.tdGo) return goPage(t.dataset.tdGo);
