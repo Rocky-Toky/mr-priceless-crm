@@ -92,12 +92,21 @@ export function subscriptionRow(s: any) {
     created_at: iso(s.created), synced_at: new Date().toISOString(),
   };
 }
+// Who paid, from the charge itself: payment-link payments often have no Stripe customer,
+// so without this they showed as "Stripe customer" (Rocky, 30 Nov 2026).
+export function payer(charge: any) {
+  if (!charge || typeof charge !== "object") return { name: null, email: null };
+  const b = charge.billing_details || {};
+  const name = String(b.name || charge.shipping?.name || "").trim().slice(0, 200) || null;
+  const email = String(b.email || charge.receipt_email || "").trim().slice(0, 200) || null;
+  return { name, email };
+}
 export function invoiceRow(inv: any) {
   const failedAttempt = inv.status === "open" && Number(inv.attempt_count) > 0 && !inv.paid;
   return {
     id: String(inv.id), kind: "invoice",
     customer_id: typeof inv.customer === "string" ? inv.customer : inv.customer?.id || null,
-    customer_email: inv.customer_email || null, customer_name: inv.customer_name || null,
+    customer_email: inv.customer_email || payer(inv.charge).email, customer_name: inv.customer_name || payer(inv.charge).name,
     subscription_id: typeof inv.subscription === "string" ? inv.subscription : inv.subscription?.id || inv.parent?.subscription_details?.subscription || null,
     status: inv.status === "paid" ? "paid" : failedAttempt ? "failed" : inv.status || null,
     amount: money(inv.status === "paid" ? inv.amount_paid : inv.amount_due, inv.currency), currency: inv.currency || null,
@@ -120,8 +129,8 @@ export function paymentIntentRow(pi: any) {
   return {
     id: String(pi.id), kind: "one_off",
     customer_id: typeof pi.customer === "string" ? pi.customer : pi.customer?.id || null,
-    customer_email: pi.receipt_email || pi.last_payment_error?.payment_method?.billing_details?.email || null,
-    customer_name: pi.last_payment_error?.payment_method?.billing_details?.name || null,
+    customer_email: pi.receipt_email || payer(pi.latest_charge).email || pi.last_payment_error?.payment_method?.billing_details?.email || null,
+    customer_name: payer(pi.latest_charge).name || pi.last_payment_error?.payment_method?.billing_details?.name || null,
     subscription_id: null, status: st, amount: money(pi.amount, pi.currency), currency: pi.currency || null,
     description: pi.description || null, created_at: iso(pi.created), due_at: null,
     paid_at: pi.status === "succeeded" ? iso(pi.created) : null, attempt_count: null, next_attempt_at: null,
