@@ -7266,7 +7266,7 @@ const ONB_VIDEOS = {
 const ONB_PHASES = [
   { key: "pre", label: "Pre-onboarding checklist", blurb: "Their accounts, their details and the pre-onboarding video", sections: ["Pre Setup", "Get Started"] },
   { key: "kickoff", label: "Kickoff call", blurb: "A good lead for them, honest expectations, the catch-up rhythm, and their app set up and shown", sections: ["Define What A Good Lead Looks Like For Them", "Set Honest Expectations", "Lock In The Ongoing Cadence", "Set Up Their App", "Show Them How It Works"] },
-  { key: "tech", label: "Technical setup", blurb: "Into their Meta and Google Ads, test lead through, ads ready to go", sections: ["Meta Access", "Google Ads Access", "Launch Prep"] },
+  { key: "tech", label: "Ads launch", blurb: "Into their Meta and Google Ads, test lead through, ads ready to go", sections: ["Meta Access", "Google Ads Access", "Launch Prep"] },
 ];
 const ONB_PHASE_COLORS = ["#b8862a", "#3d6b96", "#7b4fb8", "#2f7d4f"];
 function onbPhases(c){
@@ -18896,12 +18896,19 @@ var CRM_PUBLIC_KEY = ${JSON.stringify(SUPABASE_ANON_KEY)};
 var SYNC_KEY = ${JSON.stringify(key || "")};
 var TODO_URL = ${JSON.stringify(SUPABASE_URL + "/rest/v1/rpc/google_ads_todo")};
 var DONE_URL = ${JSON.stringify(SUPABASE_URL + "/rest/v1/rpc/google_ads_done")};
-var MAX_ACCOUNTS = 50;
+var MAX_ACCOUNTS = 100;
+var SKIP = /\\bothers?\\b/i; // accounts named "Other" are left out
 
 function main() {
   if (typeof AdsManagerApp !== "undefined") {
     var it = AdsManagerApp.accounts().withLimit(MAX_ACCOUNTS).get();
-    while (it.hasNext()) { AdsManagerApp.select(it.next()); sendAccount(); }
+    while (it.hasNext()) {
+      var acc = it.next();
+      if (SKIP.test(acc.getName())) { Logger.log(acc.getName() + " (" + acc.getCustomerId() + "): left out (named Other)"); continue; }
+      AdsManagerApp.select(acc); sendAccount();
+    }
+  } else if (SKIP.test(AdsApp.currentAccount().getName())) {
+    Logger.log("This account is named Other, so it's left out.");
   } else {
     sendAccount();
   }
@@ -18951,6 +18958,13 @@ function makeChanges(cid) {
 
 function sendAccount() {
   var a = AdsApp.currentAccount(), tz = a.getTimeZone();
+  var manager = false;
+  try { var m = q("SELECT customer.manager FROM customer LIMIT 1"); manager = !!(m[0] && m[0].customer && m[0].customer.manager); } catch (e) {}
+  if (manager) { // a manager account has no ads of its own - the CRM hides it
+    var mr = rpc(CRM_URL, { key: SYNC_KEY, accounts: [{ customer_id: a.getCustomerId(), name: a.getName(), currency: a.getCurrencyCode(), manager: true }] });
+    Logger.log(a.getName() + " (" + a.getCustomerId() + "): manager account, hidden in the CRM " + JSON.stringify(mr));
+    return;
+  }
   try { makeChanges(a.getCustomerId()); } catch (e) { Logger.log("Changes from the CRM failed: " + e); }
   var day = function (back) { return Utilities.formatDate(new Date(Date.now() - back * 864e5), tz, "yyyy-MM-dd"); };
   var today = day(0);
@@ -19007,13 +19021,13 @@ function axGGuideHtml(first){
       <li><b>Authorise it</b><p>Press Authorise and allow it with the Google login that runs the ads.</p></li>
       <li><b>Press Run, then check Logs</b><p>Each account should say <code>200</code> and <code>"ok":true</code>.</p></li>
       <li><b>Set it to Hourly</b><p>Back in the script list, set Frequency to Hourly. That's the live sync.</p></li>
-      <li><b>Link each account to its client</b><p>The accounts show up on this page within a minute. Pick the client next to each one; hide manager accounts.</p></li>
+      <li><b>Check each account has its client</b><p>The accounts show up on this page within a minute. The CRM links each one to its client by name, and hides manager accounts and any named Other. Pick the client for any it couldn't match.</p></li>
     </ol>
     <details class="ax-help"><summary>Something not working?</summary>
       <p><b>"unknown key"</b> - copy the script again from here (the key changed) and paste over the old one.</p>
       <p><b>Only one account shows</b> - the script is in a client's account, not the manager. Move it to the manager account (or add one per client).</p>
       <p><b>A client is missing</b> - they need to be under our manager account in Google Ads (Accounts → Sub-account settings).</p>
-      <p><b>More than 50 accounts</b> - change MAX_ACCOUNTS at the top of the script.</p>
+      <p><b>More than 100 accounts</b> - change MAX_ACCOUNTS at the top of the script.</p>
     </details>
   </section>`;
 }
@@ -19075,7 +19089,7 @@ async function axClick(e, kind){
     const x = axRange(), negs = axData.go.filter(o => o.customer_id === axSel.google && o.kind === "term" && o.period === x.obj && axTermVerdict(o).key === "neg");
     return axCopy(negs.map(o => o.name).join("\n"), t, `Copied ${negs.length} ✓ - paste into Negative keywords`);
   }
-  else if (d.axHide){ const a = axData.ga.find(z => z.customer_id === d.axHide); if (a){ a.hidden = !a.hidden; if (IS_CONFIGURED) await supabase.from("google_accounts").update({ hidden: a.hidden }).eq("customer_id", a.customer_id); } }
+  else if (d.axHide){ const a = axData.ga.find(z => z.customer_id === d.axHide); if (a){ a.hidden = !a.hidden; if (IS_CONFIGURED) await supabase.from("google_accounts").update({ hidden: a.hidden, set_by_hand: true }).eq("customer_id", a.customer_id); } }
   else if (d.axLinkto){ await axLink(d.axLinkto, d.client); }
   else if (d.axSync != null){ return axMetaSync(); }
   axRenderNow();
@@ -19089,7 +19103,7 @@ async function axLink(cid, clientId){
   const a = axData.ga.find(z => z.customer_id === cid);
   if (!a) return;
   a.client_id = clientId || null;
-  if (IS_CONFIGURED){ const { error } = await supabase.from("google_accounts").update({ client_id: a.client_id }).eq("customer_id", cid); if (error) alert("Couldn't save that: " + error.message); }
+  if (IS_CONFIGURED){ const { error } = await supabase.from("google_accounts").update({ client_id: a.client_id, set_by_hand: true }).eq("customer_id", cid); if (error) alert("Couldn't save that: " + error.message); }
 }
 async function axMetaSync(){
   axBusy = "sync"; axMsg = ""; axRenderNow();
