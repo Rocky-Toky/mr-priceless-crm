@@ -7087,3 +7087,5 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
 .pla-help summary{font-weight:750;cursor:pointer;}
 .pla-help ul{margin:10px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:6px;line-height:1.45;}
 @media (max-width:760px){.plx-adsbtn span{display:none}.plx-adsbtn{padding:0 12px}}
+.deal-book-btn{display:block;width:100%;margin-top:10px;padding:8px 10px;border-radius:10px;border:1px dashed var(--gold-border);background:#fff7e3;color:#7a5a12;font:inherit;font-size:12.5px;font-weight:750;cursor:pointer;}
+.deal-book-btn:hover{background:var(--gold-bright);color:#17130a;border-style:solid;}

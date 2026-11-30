@@ -2311,11 +2311,22 @@ async function bookMeeting(name, phone, person, extra={}){
   });
   return deal;
 }
-// A Facebook lead booked from its deal: the same deal moves to Meeting Booked.
-async function bookLeadDeal(d, person){
-  const before = d.stage;
-  const patch = { stage: "qualified", assignee: person || d.assignee || null, source: "inbound", deal_date: localDayStr(), updated_at: new Date().toISOString() };
-  if (!Number(d.value)) patch.value = 1500;
+// A deal only gets to Meeting Booked through the booking form, so the Google
+// invite, the GHL texts and the meeting tasks always happen (Rocky, 30 Nov
+// 2026). A deal "has" its meeting while one isn't cancelled and hasn't long passed.
+const dealHasMeeting = (d) => !!d && (state.meetings || []).some(m => m.deal_id === d.id && m.status !== "cancelled" && (Date.parse(m.starts_at) || 0) > Date.now() - 3 * 3600e3);
+function openBookForDeal(d){
+  if (!d) return;
+  const c = d.contact_id ? state.contacts.find(x => x.id === d.contact_id) : null;
+  openBookMeeting({ name: c?.name || String(d.contact_name || "").split(" - ")[0].trim(), company: c?.company || (d.title !== d.contact_name ? d.title : ""),
+    phone: c?.phone || d.lead_info?.phone || "", email: c?.email || d.lead_info?.email || "", dealId: d.id, source: dealSource(d) });
+}
+// Booking from an existing deal: that same deal moves to Meeting Booked.
+async function bookLeadDeal(d, person, source){
+  const before = d.stage, lead = LEAD_STAGES.has(before);
+  const patch = { stage: "qualified", assignee: person || d.assignee || null, source: source || d.source || "outbound", updated_at: new Date().toISOString() };
+  if (lead) patch.deal_date = localDayStr();
+  if (lead && !Number(d.value)) patch.value = 1500;
   const deal = await DataLayer.update("deals", d.id, patch);
   if (deal) await onDealStageChanged(deal, before);
   return deal;
@@ -2499,7 +2510,7 @@ async function submitBookMeeting(e){
     const y = form.dataset.y ? Number(form.dataset.y) : btnRect.top + btnRect.height / 2;
     delete form.dataset.x; delete form.dataset.y;
     const leadDeal = form.dataset.dealId ? state.deals.find(d => d.id === form.dataset.dealId) : null;
-    const deal = leadDeal ? await bookLeadDeal(leadDeal, person) : await bookMeeting(name, phone, person, { company, email, stage: "qualified", source });
+    const deal = leadDeal ? await bookLeadDeal(leadDeal, person, source) : await bookMeeting(name, phone, person, { company, email, stage: "qualified", source });
     if (!deal) return;
     form.dataset.dealId = "";
     const meeting = await createPrecallMeeting({
@@ -3345,6 +3356,7 @@ function renderDealStageCol(stage){
             ${callButtonHtml(primaryContact?.phone || d.lead_info?.phone, primaryContact?.name || d.contact_name)}
             <button class="icon-btn deal-month-btn" data-action="deal-month-pick" data-id="${d.id}" title="Move to a month">${ICONS.calendar}</button>
           </div>
+          ${d.stage === "qualified" && !dealHasMeeting(d) ? `<button type="button" class="deal-book-btn" data-action="deal-book" data-id="${d.id}">Meeting not booked - book it</button>` : ""}
           ${netValue != null ? `<div class="deal-net-value">Net ${fmtMoney(netValue)}/mo after ${fmtMoney(d.commission_initial_amount)} commission</div>` : ""}
         </div>
       `;}).join("")}
@@ -3465,13 +3477,16 @@ function renderDealDetail(deal){
   const leadEl = $("#deal-detail-lead");
   if (leadEl){
     const li = deal.lead_info || null;
-    leadEl.hidden = !li && !isMetaDeal(deal);
-    if (!leadEl.hidden){
+    const unbooked = deal.stage === "qualified" && !dealHasMeeting(deal);
+    leadEl.hidden = !li && !isMetaDeal(deal) && !unbooked;
+    if (!leadEl.hidden && !li && !isMetaDeal(deal)){
+      leadEl.innerHTML = `<h3>Meeting not booked yet</h3><p class="dd-lead-sub">Book it here so the invite goes out and the reminder texts start.</p><button type="button" class="btn gold dd-lead-book" data-dd-book="${deal.id}">Book the meeting</button>`;
+    } else if (!leadEl.hidden){
       const txt = (v) => Array.isArray(v) ? v.join(", ") : String(v ?? "");
       const ans = (Array.isArray(li?.answers) ? li.answers : []).filter(a => a && a.q && txt(a.a).trim());
       leadEl.innerHTML = `<h3 class="dd-lead-h">${isMetaDeal(deal) ? META_SVG : ""}<span>${isMetaDeal(deal) ? "Facebook lead" : "Lead form"}</span></h3>
         <p class="dd-lead-sub">${[li?.form, li?.came_in ? `came in ${timeAgo(li.came_in)}` : ""].filter(Boolean).map(escapeHtml).join(" · ")}</p>
-        ${LEAD_STAGES.has(deal.stage) ? `<button type="button" class="btn gold dd-lead-book" data-dd-book="${deal.id}">Book a meeting</button>` : ""}
+        ${LEAD_STAGES.has(deal.stage) || unbooked ? `<button type="button" class="btn gold dd-lead-book" data-dd-book="${deal.id}">${unbooked ? "Book the meeting" : "Book a meeting"}</button>` : ""}
         ${ans.length ? `<dl class="dd-lead-ans">${ans.map(a => `<div><dt>${escapeHtml(a.q)}</dt><dd>${escapeHtml(txt(a.a))}</dd></div>`).join("")}</dl>` : ""}
         ${li?.ad || li?.campaign ? `<p class="dd-lead-ad"><b>Ad</b> ${escapeHtml(li.ad || li.campaign)}</p>` : ""}`;
     }
@@ -3575,6 +3590,7 @@ async function changeDealStage(dealId, stage){
   // A one-off (ad-hoc) deal that's won goes to Closed Won Adhoc, not MRR.
   if (stage === "closed_won" && current?.contract_type === "adhoc") stage = ADHOC_STAGE;
   if (!stage || before === stage) return;
+  if (stage === "qualified" && current && !dealHasMeeting(current)){ renderDeals(); openBookForDeal(current); return; }
   const patch = { stage, updated_at: new Date().toISOString() };
   if (stage === "closed_lost"){
     const reason = await askLostReason(current);
@@ -20064,9 +20080,7 @@ function setupModals(){
   $("#deal-detail-lead")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-dd-book]"); if (!b) return;
     const d = state.deals.find(x => x.id === b.dataset.ddBook); if (!d) return;
-    const c = d.contact_id ? state.contacts.find(x => x.id === d.contact_id) : null;
-    openBookMeeting({ name: c?.name || d.contact_name || "", company: c?.company || (d.title !== d.contact_name ? d.title : ""),
-      phone: c?.phone || d.lead_info?.phone || "", email: c?.email || d.lead_info?.email || "", dealId: d.id, source: "inbound" });
+    openBookForDeal(d);
   });
   $("#deal-detail-source")?.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-source]"); const d = state.deals.find(x => x.id === state.selectedDealId);
@@ -20102,6 +20116,10 @@ function setupModals(){
     if (!row.title) return;
     const stageBefore = id ? state.deals.find(d => d.id === id)?.stage : null;
     if (row.contract_type === "adhoc" && row.stage === "closed_won") row.stage = ADHOC_STAGE;
+    // Meeting Booked only through the booking form: save it where it was, then book.
+    const curDeal = id ? state.deals.find(d => d.id === id) : null;
+    const needBook = row.stage === "qualified" && stageBefore !== "qualified" && !dealHasMeeting(curDeal);
+    if (needBook) row.stage = stageBefore || "new_lead";
     // Saving a deal as Closed Lost needs the reason too.
     if (row.stage === "closed_lost" && stageBefore !== "closed_lost"){
       const reason = await askLostReason({ title: row.title });
@@ -20124,6 +20142,7 @@ function setupModals(){
       }
     }
     closeModal("deal-modal");
+    if (needBook && deal) openBookForDeal(state.deals.find(d => d.id === deal.id) || deal);
     if (!IS_CONFIGURED) return; renderAll();
   });
 
@@ -20777,6 +20796,7 @@ function setupModals(){
       return;
     }
     if (action === "deal-month-pick"){ e.stopPropagation(); openDealMonthPicker(btn); return; }
+    if (action === "deal-book"){ e.stopPropagation(); openBookForDeal(state.deals.find(d => d.id === btn.dataset.id)); return; }
     if (action === "deals-month"){
       const base = new Date(dealsYm() + "-01T00:00:00"); base.setMonth(base.getMonth() + Number(btn.dataset.step));
       const ym = ymOf(localDayStr(base)); state.dealsMonth = ym <= ymOf(localDayStr()) ? null : ym;
