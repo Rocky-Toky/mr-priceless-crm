@@ -3334,7 +3334,7 @@ function renderDealMonthPicker(){
       return `<button type="button" data-dmp-month="${mm}" class="${ym === cur ? "is-cur" : ""}${ym === now ? " is-now" : ""}">${new Date(2000, i, 1).toLocaleDateString("en-NZ", { month: "short" })}</button>`; }).join("")}</div>`;
 }
 function closeDealMonthPicker(){ const pop = $("#deal-month-pop"); if (pop) pop.hidden = true; dmpDealId = null; }
-function renderDealStageCol(stage){
+function renderDealStageCol(stage, preview = KANBAN_PREVIEW_COUNT){
   const deals = pipelineDeals().filter(d => d.stage === stage.key);
   const expanded = !!state.expandedStages[stage.key];
   // Net of rep commission where it's known, same as the pipeline total above
@@ -3348,7 +3348,7 @@ function renderDealStageCol(stage){
         <span class="kanban-count">${deals.length}</span>
       </div>
       <div class="kanban-col-value">${fmtMoney(stageValue)}</div>
-      ${(expanded ? deals : deals.slice(0, KANBAN_PREVIEW_COUNT)).map(d => {
+      ${(expanded ? deals : deals.slice(0, preview)).map(d => {
         const extraContacts = dealContactsFor(d.id);
         const primaryContact = d.contact_id ? state.contacts.find(c => c.id === d.contact_id) : null;
         const netValue = dealNetValue(d);
@@ -3368,7 +3368,7 @@ function renderDealStageCol(stage){
           ${netValue != null ? `<div class="deal-net-value">Net ${fmtMoney(netValue)}/mo after ${fmtMoney(d.commission_initial_amount)} commission</div>` : ""}
         </div>
       `;}).join("")}
-      ${deals.length > KANBAN_PREVIEW_COUNT ? `<button type="button" class="kanban-more" data-action="toggle-stage-expand" data-stage="${stage.key}">${expanded ? "Show less" : `Show ${deals.length - KANBAN_PREVIEW_COUNT} more`}</button>` : ""}
+      ${deals.length > preview ? `<button type="button" class="kanban-more" data-action="toggle-stage-expand" data-stage="${stage.key}">${expanded ? "Show less" : `Show ${deals.length - preview} more`}</button>` : ""}
     </div>
   `;
 }
@@ -3384,7 +3384,10 @@ function renderDealsList(){
     <button type="button" class="am-nav-btn" data-action="deals-month" data-step="1" aria-label="Next month">›</button>
     ${later ? `<span class="dl-later">${later} later</span>` : ""}`;
   if (totalEl) totalEl.textContent = fmtMoney(pipelineDeals().filter(d => !CLOSED_STAGES.has(d.stage)).reduce((s,d) => { const net = dealNetValue(d); return s + (net != null ? net : Number(d.value||0)); }, 0));
-  board.innerHTML = STAGES.filter(s => !CLOSED_STAGES.has(s.key)).map(renderDealStageCol).join("");
+  // A stage left on its own on the last row stretches across it with its deals side by side
+  // (CSS), so it shows a full row of 3 (Rocky, 30 Nov 2026: "looks weird because it's only got 1 stage here").
+  const openStages = STAGES.filter(s => !CLOSED_STAGES.has(s.key));
+  board.innerHTML = openStages.map((s, i) => renderDealStageCol(s, i === openStages.length - 1 && openStages.length % 3 === 1 ? 3 : KANBAN_PREVIEW_COUNT)).join("");
   // Closed stages are a slim row of drop targets with their count and value;
   // tap one to see its deals underneath.
   if (closedBoard){
