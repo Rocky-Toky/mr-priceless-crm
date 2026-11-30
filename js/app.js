@@ -16724,21 +16724,50 @@ const plBizReady = (b) => !!(b.legal_name && b.gst_number && b.phone && b.email)
 // Google Ads account sends each day's spend to the CRM every hour - no Google
 // developer token needed. Spend comes off "Profit this month" on the board.
 function plAdsSyncHtml(b){
-  const rows = plSpend.filter(r => r.business === b.key);
-  const last = rows.reduce((m, r) => Math.max(m, Date.parse(r.updated_at) || 0), 0);
-  const month = plSpendMonth(plMonthKey(new Date()), b.key);
+  const m = plSpendMonth(plMonthKey(new Date()), b.key);
   return `<section class="pld-sec pld-ads"><h4>Google Ads spend</h4>
-    ${rows.length ? `<p class="pld-ok">Connected - ${escapeHtml(plMoney(month.cost))} spent this month, last update ${escapeHtml(plAgo(new Date(last).toISOString()))}.</p>`
-      : `<p class="pld-note">Not connected yet. Takes 2 minutes, once:</p>`}
-    <ol class="pld-steps">
-      <li>Press <b>Copy the Google Ads script</b> below.</li>
-      <li>In Google Ads for ${escapeHtml(b.name || "this business")}: <b>Tools → Bulk actions → Scripts → ＋ New script</b>.</li>
-      <li>Delete what's there, paste, and name it "Mr Priceless CRM".</li>
-      <li>Press <b>Authorise</b>, then <b>Run</b> once.</li>
-      <li>Back on the scripts list, set its <b>Frequency</b> to <b>Hourly</b>.</li>
-    </ol>
-    <button type="button" class="pld-save" data-pl-ads-copy="${escapeHtml(b.key)}">Copy the Google Ads script</button>
+    ${m.synced ? `<p class="pld-ok">Syncing - ${escapeHtml(plMoney(m.cost))} this month, updated ${escapeHtml(m.ago)}.</p>` : `<p class="pld-note">Not syncing yet.</p>`}
+    <button type="button" class="pld-ghost" data-pld="ads:${escapeHtml(b.key)}">${m.synced ? "Google Ads sync settings" : "Set up the Google Ads sync"}</button>
   </section>`;
+}
+const PL_G_SVG = `<svg class="plx-g" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6a5.1 5.1 0 0 1-2.2 3.3v2.8h3.6c2-1.9 3.2-4.7 3.2-8.2z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.4-2.7l-3.6-2.8c-1 .7-2.3 1.1-3.8 1.1-2.9 0-5.4-2-6.3-4.6H2v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.7 14a6.6 6.6 0 0 1 0-4.2V7H2a11 11 0 0 0 0 9.9L5.7 14z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.3 1.7l3.2-3.2A11 11 0 0 0 2 7l3.7 2.9C6.6 7.3 9.1 5.4 12 5.4z"/></svg>`;
+// The whole Google Ads sync in one place (Rocky, 30 Nov 2026): pick the
+// business, see if it's syncing, copy the script and follow the steps. Do it
+// again for any new business / Google Ads account.
+function plAdsGuideHtml(key){
+  const list = (plBiz || []).filter(b => b.active !== false);
+  const b = list.find(x => x.key === key) || list.find(x => x.key === plBizPick) || list[0];
+  if (!b) return `<header class="pld-head"><h3>Sync Google ads</h3><button type="button" class="pld-x" data-pld-close aria-label="Close">×</button></header><div class="pld-body"><p class="pld-note">Add a business first.</p><button type="button" class="pld-add" data-pld="biz:new">＋ Add a business</button></div>`;
+  const m = plSpendMonth(plMonthKey(new Date()), b.key);
+  const days = plSpend.filter(r => r.business === b.key).length;
+  return `<header class="pld-head"><h3>Sync Google ads</h3><button type="button" class="pld-x" data-pld-close aria-label="Close">×</button></header>
+    <div class="pld-body pla">
+      <p class="pld-note">Each business's Google Ads spend comes into the CRM every hour and comes off "Profit this month". Set it up once per Google Ads account - about 2 minutes.</p>
+      ${list.length > 1 ? `<div class="pla-biz" role="group" aria-label="Which business">${list.map(x => `<button type="button" class="${x.key === b.key ? "on" : ""}" data-pld="ads:${escapeHtml(x.key)}"><i style="background:${plBizColor(x)}"></i>${escapeHtml(x.name)}${plSpendMonth(plMonthKey(new Date()), x.key).synced ? ` <span class="pla-dot" title="Syncing"></span>` : ""}</button>`).join("")}</div>` : ""}
+      <section class="pla-status ${m.synced ? "ok" : ""}">
+        ${PL_G_SVG}
+        <div>${m.synced ? `<b>${escapeHtml(b.name)} is syncing</b><span>${escapeHtml(plMoney(m.cost))} spent this month · last update ${escapeHtml(m.ago)} · ${days} day${days === 1 ? "" : "s"} in</span>`
+          : `<b>${escapeHtml(b.name)} isn't syncing yet</b><span>Follow the steps below, then press Check again.</span>`}</div>
+        <button type="button" class="pld-ghost" data-pl-ads-check>Check again</button>
+      </section>
+      <ol class="pla-steps">
+        <li><b>Copy the script</b><button type="button" class="pld-save" data-pl-ads-copy="${escapeHtml(b.key)}">Copy the Google Ads script for ${escapeHtml(b.name)}</button><small>It has ${escapeHtml(b.name)}'s own key in it, so only use it in that business's Google Ads.</small></li>
+        <li><b>Open Google Ads</b><a class="pld-ghost pla-link" href="https://ads.google.com/aw/bulk/scripts" target="_blank" rel="noopener">Open Google Ads scripts ↗</a><small>Check the account name at the top right is ${escapeHtml(b.name)}'s ad account. If not, click it and switch. (Or go Tools → Bulk actions → Scripts.)</small></li>
+        <li><b>Make a new script</b><small>Press the blue <b>＋</b> then <b>New script</b>. Delete everything in the box, paste (Ctrl+V), and name it <b>Mr Priceless CRM</b>.</small></li>
+        <li><b>Authorise it</b><small>Press <b>Authorise</b> and sign in with the Google login that runs these ads, then <b>Allow</b>.</small></li>
+        <li><b>Run it once</b><small>Press <b>Run</b> (choose <b>Run anyway</b> if asked). When it's done, open <b>Logs</b> - it should say <code>200</code> and <code>"ok":true</code>.</small></li>
+        <li><b>Set it to hourly</b><small>Go back to the scripts list. In the <b>Frequency</b> column for Mr Priceless CRM, pick <b>Hourly</b> and save.</small></li>
+        <li><b>Check it worked</b><small>Come back here and press <b>Check again</b> - you'll see this month's spend.</small></li>
+      </ol>
+      <details class="pla-help"><summary>Something not working?</summary>
+        <ul>
+          <li><b>Logs say "unknown key"</b> - you used another business's script. Copy the one for ${escapeHtml(b.name)} above and paste it in again.</li>
+          <li><b>No Scripts in the menu</b> - you're in a manager (MCC) account. Open the business's own ad account first.</li>
+          <li><b>Logs show an error</b> - copy what it says and send it to Claude.</li>
+          <li><b>New business or new Google Ads account?</b> Add the business under Settings → Your businesses, then come back here, pick it and do these steps in its Google Ads.</li>
+        </ul>
+      </details>
+    </div>`;
 }
 function plAdsScript(b){
   return `// Mr Priceless CRM - sends this Google Ads account's daily spend to the CRM.
@@ -16778,6 +16807,7 @@ function plDrawerHtml(){
     if (l) return plLeadHtml(l);
     plDrawer = null;
   }
+  if (plDrawer === "ads" || String(plDrawer).startsWith("ads:")) return plAdsGuideHtml(String(plDrawer).slice(4));
   if (String(plDrawer).startsWith("biz:")){
     const key = plDrawer.slice(4), b = key === "new" ? { key: "", name: "", active: true } : (plBiz || []).find(x => x.key === key) || {};
     const col = key === "new" ? PL_COLORS[(plBiz || []).length % PL_COLORS.length] : plBizColor(b);
@@ -16837,6 +16867,8 @@ async function plDrawerClick(e){
   const sw = e.target.closest("[data-sw]");
   if (sw){ sw.parentNode.querySelectorAll(".pld-sw").forEach(x => x.classList.toggle("on", x === sw)); sw.closest(".pld-body").querySelector('[data-bf="color"]').value = sw.dataset.sw; return; }
   if (e.target.closest("[data-pl-save-set]")) return plSaveSettings();
+  const ck = e.target.closest("[data-pl-ads-check]");
+  if (ck){ ck.disabled = true; ck.textContent = "Checking…"; await plLoadSpend(); plDrawerRender(); renderPlasteringLeads(); return; }
   const tb = e.target.closest("[data-pl-test]");
   if (tb){
     if (!IS_CONFIGURED) return alert("Test texts only work on the live CRM.");
@@ -16852,7 +16884,7 @@ async function plDrawerClick(e){
     if (!b?.ads_key) return alert("This business's sync key is still being set up - try again in a few minutes.");
     let ok = false; try { await navigator.clipboard.writeText(plAdsScript(b)); ok = true; } catch(err){}
     if (!ok) return prompt("Copy this script:", plAdsScript(b));
-    cs.textContent = "Copied ✓ - now paste it into Google Ads"; setTimeout(() => { cs.textContent = "Copy the Google Ads script"; }, 3000);
+    const was = cs.textContent; cs.textContent = "Copied ✓ - now paste it into Google Ads"; setTimeout(() => { cs.textContent = was; }, 3000);
     return;
   }
   if (e.target.closest("[data-pl-hide-biz]")){
@@ -16925,7 +16957,7 @@ function renderPlasteringLeads(){
     ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
     ["", "Open pipeline", plMoney(sum(open)), `${open.length} lead${open.length === 1 ? "" : "s"} quoted or accepted`],
     ["green", "Paid this month", plMoney(sum(paidMonth)), `${paidMonth.length} job${paidMonth.length === 1 ? "" : "s"} paid`],
-    ["", "Google ads this month", spend.synced ? plMoney(spend.cost) : "-", spend.synced ? `synced ${spend.ago}` : "not connected yet - see Settings"],
+    ["ads", "Google ads this month", spend.synced ? plMoney(spend.cost) : "-", spend.synced ? `synced ${spend.ago}` : "not syncing yet - tap to set up"],
     [profit < 0 ? "red" : "green", "Profit this month", (profit < 0 ? "-" : "") + plMoney(Math.abs(profit)), noMargin ? `${noMargin} paid job${noMargin === 1 ? "" : "s"} need a margin` : `margin ${plMoney(grossProfit)} less ads`],
   ];
   const gear = plSettings?.alert_phone ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>` : "Set up lead texts";
@@ -16953,10 +16985,11 @@ function renderPlasteringLeads(){
         <div class="plx-tools">
           <label class="plx-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="plx-q" type="search" placeholder="Find a lead" value="${escapeHtml(plQ)}" autocomplete="off"></label>
           ${plSwitchHtml(active)}
+          <button type="button" class="plx-adsbtn${spend.synced ? " ok" : ""}" data-pl-ads title="Sync Google Ads spend">${PL_G_SVG}<span>${spend.synced ? "Google ads synced" : "Sync Google ads"}</span></button>
           <button type="button" class="plx-gear${plSettings?.alert_phone ? "" : " warn"}" data-pl-settings title="Settings" aria-label="Settings">${gear}</button>
         </div>
       </div>
-      <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
+      <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => cls === "ads" ? `<button type="button" class="plx-kpi plx-kpi-ads" data-pl-ads title="Google Ads sync"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></button>` : `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
       <div class="plx-flow" aria-label="Your pipeline">${PL_STATUSES.map(([k, t]) => { const n = of(k).length; return `<button type="button" data-plx-jump="${k}" style="--sc:${PL_STAGE_COLORS[k]};flex-grow:${Math.max(n, 0.7)}" title="${t}: ${n}"><b>${n}</b><span>${t}</span></button>`; }).join("")}</div>
     </header>
     ${board}`;
@@ -17066,6 +17099,7 @@ function plBind(root){
     const eo = e.target.closest("[data-est-open]");
     if (eo){ const x = plEst.find(y => y.id === eo.dataset.estOpen); return estStart(x?.lead_id, x?.id); }
     if (e.target.closest("[data-pl-settings]")){ plDrawer = "home"; return plDrawerRender(); }
+    if (e.target.closest("[data-pl-ads]")){ plDrawer = "ads:" + (plBizPick !== "all" ? plBizPick : ""); return plDrawerRender(); }
     const sw = e.target.closest("[data-pl-switch]");
     if (sw){ const m = sw.nextElementSibling; m.hidden = !m.hidden; return; }
     const pk = e.target.closest("[data-pl-pick]");
