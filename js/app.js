@@ -1788,7 +1788,7 @@ const MAIN_NAV = [
   // onboarding sits on the client board, and lead calling (leads now go to the clients' app)
   // folds under Clients > More. Off-menu pages still open from the search bar.
   { key: "sales", label: "Sales", icon: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>',
-    pages: [["dialer", "Dialler"], ["meetings", "Meetings"], ["deals", "Pipeline"], ["inbound-leads", "Inbound leads"], ["cold-calls", "Booked today", 1], ["sales-followups", "Follow-ups", 1]] },
+    pages: [["dialer", "Dialler"], ["meetings", "Meetings"], ["deals", "Pipeline"], ["inbound-leads", "Inbound leads"]] }, // Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
   // Onboarding is its own section again (Rocky, 26 Nov 2026: "such an integral part of what we do").
   { key: "onboarding", label: "Onboarding", delivery: true, icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
     pages: [["onboarding", "Onboarding"]] },
@@ -4308,7 +4308,7 @@ async function logDialOutcome(prospectId, outcome, note, region, followupDate, o
   // itself is already flagged above (snoozed ~a year out) so it drops out
   // of the call queue and nobody rings them again.
   if (outcome === "booked_meeting"){
-    $('.nav-item[data-page="cold-calls"]')?.click();
+    // Stay on the Dialler (the Meetings booked page is off the menu - Rocky, 30 Nov 2026).
     openBookMeetingModalFromProspect(p);
   }
   if (!IS_CONFIGURED) return;
@@ -4597,7 +4597,7 @@ function acOpenRecord(kind, id){
   if (kind === "client"){ if (getWorkspace() !== "delivery" && canAccessDelivery()) setWorkspace("delivery"); state.selectedClientId = id; goPage("clients"); return renderClients(); }
   if (kind === "meeting"){ if (getWorkspace() !== "sales") setWorkspace("sales"); return goPage("meetings"); }
   if (kind === "contact"){ if (getWorkspace() !== "sales") setWorkspace("sales"); return goPage("contacts"); }
-  if (kind === "prospect"){ if (getWorkspace() !== "sales") setWorkspace("sales"); return goPage("cold-calls"); }
+  if (kind === "prospect"){ if (getWorkspace() !== "sales") setWorkspace("sales"); return goPage("dialer"); }
 }
 function acCardRender(){
   const el = $("#ac-card");
