@@ -1823,7 +1823,7 @@ const MAIN_NAV = [
     pages: [["clients", "Clients"], ["ads-month", "This month"], ["portal-usage", "App usage"], ["reporting", "Reports", 1], ["lead-sort", "Leads to sort", 1], ["lead-calls", "Recorded calls", 1], ["lead-queue", "Call queue", 1], ["portal-texts", "Texts sent", 1]] },
   // Ads is its own section (Rocky, 30 Nov 2026: "it should have its own thing"): Ad pilot + Ad production.
   { key: "ads", label: "Ads", delivery: true, icon: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/>',
-    pages: [["ads-meta", "Meta"], ["ads-google", "Google"], ["ad-pilot", "Ad pilot"]] }, // Meta + Google live numbers replaced Ad production on the menu (Rocky, 30 Nov 2026); it still opens from the search bar
+    pages: [["ads-meta", "Meta"], ["ads-google", "Google"]] }, // Ad pilot lives inside Meta now (Rocky, 30 Nov 2026: "there should be zero ad pilot") // Meta + Google live numbers replaced Ad production on the menu (Rocky, 30 Nov 2026); it still opens from the search bar
   { key: "plastering", label: "Priceless leads", icon: '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>',
     pages: [["plastering-leads", "Priceless Plastering Leads"]] }, // its own menu item again (Rocky, 14 Nov 2026)
   { key: "money", label: "Money", delivery: true, icon: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
@@ -13180,7 +13180,7 @@ function todayItems(){
     if (!n) return;
     items.push({ prio: 3, area: "ads", owner: null, tone: "warn", at: now,
       title: `${n} ad change${n === 1 ? "" : "s"} waiting for you`, sub: "Claude checked your clients' Meta ads - approve or skip each one",
-      actions: go("Open Ad pilot", "ad-pilot", "gold") });
+      actions: go("Open Meta ads", "ads-meta", "gold") });
   });
 
   // Leads Mr Priceless had, waiting for Rocky to give back or disqualify (one row).
@@ -17798,7 +17798,7 @@ async function piLoad(){
     const latest = {};
     (rv.data || []).forEach(r => { if (!latest[r.client_id]) latest[r.client_id] = r; });
     piData = { status: st.data || {}, settings: Object.fromEntries((se.data || []).map(s => [s.client_id, s])), actions: ac.data || [], reviews: latest, playbook: pb.data || [] };
-  } catch(err){ piErr = "Couldn't load the Ad pilot. Check your connection and try again."; }
+  } catch(err){ piErr = "Couldn't load Claude's changes. Check your connection and try again."; }
   finally { piLoading = false; }
 }
 function piDemo(){
@@ -17874,6 +17874,7 @@ function piClientHtml(c){
   </article>`;
 }
 function renderAdPilot(){
+  if (state.page === "ads-meta") return renderAdsMeta();
   const root = $("#pi-root");
   if (!root) return;
   if (!root.dataset.bound){
@@ -18227,6 +18228,8 @@ async function axLoad(){
     if (st.error) throw st.error;
     axData = { status: Object.fromEntries((st.data || []).map(s => [s.id, s])), md: axNums(md), mo: axNums(mo), ga: ga.data || [], gd: axNums(gd), go: axNums(go),
       targets: Object.fromEntries((se.data || []).filter(s => Number(s.target_cpl) > 0).map(s => [s.client_id, Number(s.target_cpl)])), gkey: key?.data || null };
+    const { data: gact } = await supabase.from("google_actions").select("*").or(`status.in.(waiting,sent),created_at.gte.${new Date(Date.now() - 14 * 864e5).toISOString()}`).order("created_at", { ascending: false }).limit(500);
+    axData.gact = gact || [];
   } catch(err){ console.error(err); if (!axData) axErr = "Couldn't load the ad numbers. Check your connection and try again."; }
   finally { axLoading = false; }
 }
@@ -18445,17 +18448,49 @@ function axMetaAlerts(rows, x){
     const o = r.cur, cx = r.cx, who = r.c.name, open = r.c.id;
     (r.spikes || []).forEach(sp => out.push({ st: axSpikeTone(sp), who, open, spike: true, what: axSpikeWhat(sp),
       why: `${sp.kind === "no_leads" ? `It was getting leads at ${axFmt("$2", sp.base_cpl)} each` : `It was ${axFmt("$2", sp.base_cpl)} a lead before`} - last ${sp.win === "3d" ? "3" : "7"} days.`,
-      fix: "Pause it or swap in a fresh creative (Ad pilot can pause it for you)." }));
+      fix: "Pause it or swap in a fresh creative (Claude's changes below can pause it for you)." }));
     if (r.err) out.push({ st: "bad", who, open, what: "Can't read their ad account", why: r.err, fix: "Check the Meta ad account ID on their client page, and that the account is shared with our Meta system user." });
     if (r.quiet) out.push({ st: "bad", who, open, what: "No spend in the last 3 days", why: "Their ads look like they've stopped - a declined card, a rejected ad or a budget that ran out.", fix: "Open Ads Manager and check the account's delivery." });
     if (o.spend >= cx.target && !(o.leads > 0)) out.push({ st: "bad", who, open, what: `${axFmt("$", o.spend)} spent and no leads`, why: `Nothing in the ${x.label}.`, fix: "Check the form still works and the ads are approved." });
-    else if (axOk(o.cpl) && o.cpl > cx.target * 1.4) out.push({ st: o.cpl > cx.target * 2 ? "bad" : "warn", who, open, what: `Leads are costing ${axFmt("$2", o.cpl)}`, why: `The target is ${axFmt("$", cx.target)}${cx.targetSet ? "" : " (default - set theirs in Ad pilot rules)"}.`, fix: "Pause the dearest ads and move the budget to the winners." });
+    else if (axOk(o.cpl) && o.cpl > cx.target * 1.4) out.push({ st: o.cpl > cx.target * 2 ? "bad" : "warn", who, open, what: `Leads are costing ${axFmt("$2", o.cpl)}`, why: `The target is ${axFmt("$", cx.target)}${cx.targetSet ? "" : " (default - set theirs under Rules in Claude's changes)"}.`, fix: "Pause the dearest ads and move the budget to the winners." });
     if (axOk(o.freq) && o.freq > (x.p === "30d" ? 6 : 4)) out.push({ st: "warn", who, open, what: `People have seen the ads ${o.freq.toFixed(1)} times`, why: "The same people keep seeing the same ads, so they stop clicking.", fix: "Swap in fresh ads, or widen the area or audience." });
     if (axOk(o.ctr) && o.impressions >= 2000 && o.ctr < 0.006) out.push({ st: "warn", who, open, what: `Only ${axFmt("%", o.ctr)} of people click`, why: "The ads aren't grabbing attention.", fix: "Try a new hook - a stronger first picture or first 3 seconds of video." });
     if (axOk(o.cvr) && o.link_clicks >= 40 && o.cvr < 0.04) out.push({ st: "warn", who, open, what: `Lots of clicks, few leads (${axFmt("%", o.cvr)})`, why: "People click but don't fill in the form.", fix: "Shorten the form or make the offer clearer." });
-    r.wasting.forEach(a => out.push({ st: "bad", who, open, what: `"${a.name}" spent ${axFmt("$", a.spend)} with no leads`, why: `Over the ${x.objLabel}.`, fix: "Pause that ad (or approve the pause in Ad pilot)." }));
+    r.wasting.forEach(a => out.push({ st: "bad", who, open, what: `"${a.name}" spent ${axFmt("$", a.spend)} with no leads`, why: `Over the ${x.objLabel}.`, fix: "Pause that ad (or approve Claude's pause below)." }));
   });
   return out.sort((a, b) => (b.spike ? 1 : 0) - (a.spike ? 1 : 0) || (a.st === "bad" ? 0 : 1) - (b.st === "bad" ? 0 : 1));
+}
+// Claude on the Meta page (Rocky, 30 Nov 2026: "the Meta Ads section should be where you edit everything through
+// Claude ... there should be zero ad pilot"): what used to be the Ad pilot page - Claude's suggested changes to approve
+// or skip, its review and rules per client, the setup steps, done lately and what it has learned - lives here.
+function axClaudeHtml(clientId){
+  if (!piData){ if (!piLoading && !piErr) piLoad().then(() => { if (state.page === "ads-meta") renderAdsMeta(); }); return `<section class="ax-card"><header><div><b>Claude's changes</b><small>Loading…</small></div></header></section>`; }
+  const clients = piClients(), st = piData.status || {};
+  const mine = (a) => clientId ? a.client_id === clientId : clients.some(c => c.id === a.client_id);
+  const waiting = piData.actions.filter(a => ["suggested", "failed"].includes(a.status) && mine(a))
+    .sort((a, b) => (a.kind === "flag") - (b.kind === "flag") || (a.risk === "low") - (b.risk === "low") || Date.parse(b.created_at) - Date.parse(a.created_at));
+  const done = piData.actions.filter(a => ["applied", "dismissed"].includes(a.status) && mine(a) && Date.parse(a.applied_at || a.decided_at || a.created_at) > Date.now() - 14 * 864e5);
+  const c = clientId ? state.clients.find(x => x.id === clientId) : null;
+  const setup = st.meta_can_manage ? "" : `<div class="pi-setup"><div><b>Claude can read your Meta ads but can't change them yet.</b><span>It still checks every account each morning and suggests changes. To let approved changes go straight to Meta, the Meta connection needs the ads_management permission.</span>
+      <details><summary>How to switch it on (5 minutes)</summary><ol>
+        <li>Open <b>business.facebook.com</b> → <b>Settings</b> → <b>Users → System users</b>, and click the system user the CRM uses.</li>
+        <li>Under <b>Assigned assets</b>, check every client's <b>ad account</b> is there with <b>Full control</b>.</li>
+        <li><b>Generate new token</b>: tick <b>ads_management</b> and <b>pages_manage_ads</b> as well as the ones already ticked, and generate it.</li>
+        <li>In GitHub → the CRM repo → <b>Settings → Secrets and variables → Actions</b>, update <b>META_SYSTEM_USER_TOKEN</b> with it (never paste it in chat).</li>
+        <li>Come back here and press <b>Check again</b>.</li></ol></details></div>
+      <button type="button" class="btn gold sm" data-pi="access"${piBusy.access ? " disabled" : ""}>${piBusy.access ? "Checking…" : "Check again"}</button></div>`;
+  return `<section class="ax-card ax-claude">
+    <header><div><b>Claude's changes${waiting.length ? ` <em class="ax-count">${waiting.length}</em>` : ""}</b><small>${clientId ? `Claude checks ${escapeHtml(inboxShortName(c?.name || "this client"))}'s ads every morning. Approve a change and it goes straight to Meta.` : "Claude checks every account each morning. Approve a change and it goes straight to Meta; Not now tells Claude why."}</small></div></header>
+    ${setup}
+    ${clientId && c ? piClientHtml(c) : ""}
+    ${waiting.length ? `<div class="pi-cards">${waiting.map(piCardHtml).join("")}</div>` : `<p class="pi-empty">Nothing waiting for you right now.</p>`}
+    ${done.length ? `<details class="pi-fold"><summary>Done lately <em>${done.length}</em></summary><ul class="pi-done">${done.map(a => { const cl = state.clients.find(x => x.id === a.client_id); return `<li><span class="pi-dd ${a.status}">${a.status === "dismissed" ? "Not now" : a.auto ? "Auto" : a.kind === "flag" ? "Seen" : "Done"}</span><b>${escapeHtml(piActionText(a))}</b><small>${escapeHtml(clientId ? "" : (cl?.name || ""))}${a.target_name ? ` · ${escapeHtml(a.target_name)}` : ""}${a.note ? ` · "${escapeHtml(a.note)}"` : ""}</small></li>`; }).join("")}</ul></details>` : ""}
+    ${clientId ? "" : `<details class="pi-fold"><summary>What Claude has learned <em>${piData.playbook.length}</em></summary>
+      <p class="pi-sub">Claude reads these before every review. Add your own rules, or remove any that are wrong.</p>
+      <ul class="pi-lessons">${piData.playbook.map(l => { const lc = l.client_id ? state.clients.find(x => x.id === l.client_id) : null; return `<li><span>${escapeHtml(l.lesson)}</span><small>${l.source === "team" ? "Team" : "Claude"}${lc ? ` · ${escapeHtml(lc.name)}` : ""}</small><button type="button" class="pi-x" data-pi="forget" data-id="${l.id}" aria-label="Remove">×</button></li>`; }).join("")}</ul>
+      <form class="pi-addl" data-pi-lesson><input type="text" name="lesson" maxlength="300" placeholder="Add a rule, e.g. Never run ads on Sundays for EJM"><button type="submit" class="btn ghost sm">Add</button></form>
+    </details>`}
+  </section>`;
 }
 function renderAdsMeta(){
   const root = $("#axm-root");
@@ -18495,6 +18530,7 @@ function axMetaAllHtml(clients, x){
   };
   return `<div class="ax-tiles">${AX_META.map(m => axTileHtml(m, s, cx, m.k === mk.k)).join("")}</div>
     <div class="ax-row">${axChartHtml(mk, s, cx)}${axAlertsHtml(axMetaAlerts(rows, x), "meta")}</div>
+    ${axClaudeHtml(null)}
     ${axFunnelHtml(s.cur.leads, app, s.cur.spend, "Meta")}
     <section class="ax-card ax-tablecard">
       <header><div><b>Every client</b><small>${escapeHtml(x.label)} · tap a client for their campaigns and ads · cost per lead judged on each client's own target</small></div>
@@ -18578,6 +18614,7 @@ function axMetaClientHtml(c, x){
     ${r.quiet ? `<p class="ax-banner bad"><b>No spend in the last 3 days.</b> Their ads look like they've stopped - check the account in Ads Manager (card, rejected ads, budget).</p>` : ""}
     <div class="ax-tiles">${AX_META.map(m => axTileHtml(m, s, cx, m.k === mk.k)).join("")}</div>
     <div class="ax-row">${axChartHtml(mk, s, cx)}${axAlertsHtml(axMetaAlerts([r], x), "meta-one")}</div>
+    ${axClaudeHtml(c.id)}
     ${axFunnelHtml(s.cur.leads, r.app, s.cur.spend, "Meta")}
     <section class="ax-card">
       <header><div><b>Ads</b><small>${escapeHtml(x.objLabel)}${x.p === "today" ? " (ads are judged over a week)" : ""} · worst first, then by spend</small></div>
@@ -18651,7 +18688,7 @@ function axGAlerts(rows, x){
     if (r.quiet) out.push({ st: "bad", who, open, what: "No spend in the last 3 days", why: "The campaigns look like they've stopped - billing, a paused campaign or ads not approved.", fix: "Open the account in Google Ads and check the campaigns." });
     if (o.cost >= cx.target && !(o.conversions > 0)) out.push({ st: "bad", who, open, what: `${axFmt("$", o.cost)} spent and no conversions`, why: `Nothing in the ${x.label}.`, fix: "Check conversion tracking works (call + form) and look at the search terms." });
     else if (axOk(o.cpa) && o.cpa > cx.target * 1.4) out.push({ st: o.cpa > cx.target * 2 ? "bad" : "warn", who, open, what: `Conversions are costing ${axFmt("$2", o.cpa)}`, why: `The target is ${axFmt("$", cx.target)}${cx.targetSet ? "" : " (default)"}.`, fix: "Pause the keywords wasting money and block the bad search terms." });
-    if (r.wasted >= 50 && r.wastedTerms.length) out.push({ st: r.wasted >= 150 ? "bad" : "warn", who, open, what: `${axFmt("$", r.wasted)} on searches that never became a lead`, why: `${r.wastedTerms.length} search term${r.wastedTerms.length === 1 ? "" : "s"} worth blocking over the ${x.objLabel}.`, fix: "Open Search terms, copy the ones to block, and add them as negative keywords." });
+    if (r.wasted >= 50 && r.wastedTerms.length) out.push({ st: r.wasted >= 150 ? "bad" : "warn", who, open, what: `${axFmt("$", r.wasted)} on searches that never became a lead`, why: `${r.wastedTerms.length} search term${r.wastedTerms.length === 1 ? "" : "s"} worth blocking over the ${x.objLabel}.`, fix: "Press Block them under Changes - Google Ads blocks them on the next hourly run." });
     if (axOk(o.is) && o.is < 0.35 && o.impressions > 200) out.push({ st: "warn", who, open, what: `Showing on only ${axFmt("%", o.is)} of searches`, why: "Most people searching never see the ads.", fix: "Raise the daily budget or bids on the campaigns that convert." });
     if (r.lowqs.length) out.push({ st: "warn", who, open, what: `${r.lowqs.length} keyword${r.lowqs.length === 1 ? "" : "s"} with a low quality score`, why: "Google charges more for keywords it thinks don't match the ad or landing page.", fix: "Put those words in the ad headlines and on the landing page, or pause them." });
     if (!r.a.client_id && !r.a.hidden) out.push({ st: "warn", who, open: null, what: "Not linked to a client", why: "Pick the client next to it in the accounts list.", fix: "Link it so its leads and target cost line up." });
@@ -18707,6 +18744,39 @@ function axGAllHtml(accts, x){
         <tbody>${axSortRows(rows, "google", get).map(tr).join("")}</tbody></table></div>
     </section>`;
 }
+// Changes to Google Ads made from here (Rocky, 30 Nov 2026: "the google ads section where you edit everything there"):
+// queued in google_actions (sql/140); the hourly Google Ads script makes them and reports back.
+const AX_GKIND = { negative: "Block search", pause_keyword: "Pause keyword", enable_keyword: "Turn keyword on", budget: "Change budget" };
+function axGAct(cid, kind, target){
+  return (axData?.gact || []).find(a => a.customer_id === cid && a.target === target && (kind ? a.kind === kind : true) && a.status !== "cancelled");
+}
+function axGActChip(a){
+  if (!a) return "";
+  if (a.status === "done") return `<em class="ax-chip good"><i aria-hidden="true">✓</i>${escapeHtml(a.kind === "negative" ? "Blocked" : a.kind === "budget" ? `Budget now ${axFmt("$", Number(a.value))}` : a.kind === "pause_keyword" ? "Paused" : "Turned on")}</em>`;
+  if (a.status === "failed") return `<em class="ax-chip bad" title="${escapeHtml(a.error || "")}"><i aria-hidden="true">✕</i>Didn't work</em>`;
+  return `<em class="ax-chip warn"><i aria-hidden="true">…</i>Waiting for Google</em>`;
+}
+async function axGQueue(rows){
+  rows = rows.filter(r => { const q = axGAct(r.customer_id, r.kind, r.target); return !q || q.status === "failed" || (q.status === "done" && r.kind === "budget"); });
+  if (!rows.length) return;
+  const who = ASSIGNEES[pmMe()]?.label || "Team";
+  const full = rows.map(r => ({ ...r, created_by: who, status: "waiting" }));
+  if (IS_CONFIGURED){
+    const { data, error } = await supabase.from("google_actions").insert(full).select("*");
+    if (error){ alert("Couldn't save that: " + error.message); return; }
+    axData.gact = [...(data || []), ...axData.gact];
+  } else {
+    axData.gact = [...full.map(r => ({ ...r, id: uid(), created_at: new Date().toISOString() })), ...axData.gact];
+  }
+  axMsg = `${rows.length} change${rows.length === 1 ? "" : "s"} queued - Google Ads makes ${rows.length === 1 ? "it" : "them"} on the script's next hourly run.`;
+  setTimeout(() => { if (axMsg.includes("queued")){ axMsg = ""; axRenderNow(); } }, 8000);
+}
+async function axGCancel(id){
+  const a = (axData.gact || []).find(x => x.id === id);
+  if (!a || a.status !== "waiting") return;
+  a.status = "cancelled";
+  if (IS_CONFIGURED) await supabase.from("google_actions").update({ status: "cancelled" }).eq("id", id).eq("status", "waiting");
+}
 const AX_MATCH = { EXACT: ["exact", "Exact"], PHRASE: ["phrase", "Phrase"], BROAD: ["broad", "Broad"] };
 const axKwText = (k) => k.match_type === "EXACT" ? `[${k.name}]` : k.match_type === "PHRASE" ? `"${k.name}"` : k.name;
 function axQsHtml(q){
@@ -18739,27 +18809,32 @@ function axGAccountHtml(a, x){
       <td class="num">${axFmt("n", k.clicks)}</td>${axCell(axFind(AX_GOOGLE, "ctr"), k, cx)}${axCell(axFind(AX_GOOGLE, "cpc"), k, cx)}
       <td class="num">${axFmt("$", k.cost)}</td><td class="num">${axFmt("n1", k.conversions)}</td>
       <td class="num${k.cpa != null ? " st-" + (k.cpa <= t ? "good" : k.cpa <= t * 1.4 ? "warn" : "bad") : ""}">${k.cpa != null ? axFmt("$2", k.cpa) : "-"}</td>
-      <td>${k.vd.label ? `<em class="ax-chip ${k.vd.v || "flat"}">${k.vd.v ? `<i aria-hidden="true">${AX_ICON[k.vd.v]}</i>` : ""}${escapeHtml(k.vd.label)}</em>` : ""}</td></tr>`; };
-  const termRow = (s) => `<tr class="${s.vd.v ? "v-" + s.vd.v : ""}"><th scope="row"><b>${escapeHtml(s.name)}</b>${s.campaign ? `<small>${escapeHtml(s.campaign)}</small>` : ""}</th>
+      <td>${k.vd.label ? `<em class="ax-chip ${k.vd.v || "flat"}">${k.vd.v ? `<i aria-hidden="true">${AX_ICON[k.vd.v]}</i>` : ""}${escapeHtml(k.vd.label)}</em>` : ""}</td>
+      <td class="ax-do">${(() => { const paused = k.status === "PAUSED", kind = paused ? "enable_keyword" : "pause_keyword", q = axGAct(a.customer_id, kind, k.object_id);
+        return q && q.status !== "failed" ? axGActChip(q) : `<button type="button" class="ax-dobtn${!paused && k.vd.key === "wasting" ? " hot" : ""}" data-ax-gdo="${kind}" data-target="${escapeHtml(k.object_id)}" data-label="${escapeHtml(k.name)}">${paused ? "Turn on" : "Pause"}</button>${q ? axGActChip(q) : ""}`; })()}</td></tr>`; };
+  const termRow = (s) => { const q = axGAct(a.customer_id, "negative", s.name), blocked = s.vd.key === "blocked";
+    return `<tr class="${s.vd.v ? "v-" + s.vd.v : ""}"><th scope="row"><b>${escapeHtml(s.name)}</b>${s.campaign ? `<small>${escapeHtml(s.campaign)}</small>` : ""}</th>
       <td class="num">${axFmt("n", s.clicks)}</td><td class="num">${axFmt("$", s.cost)}</td><td class="num">${axFmt("n1", s.conversions)}</td>
-      <td>${s.vd.label ? `<em class="ax-chip ${s.vd.v || "flat"}">${s.vd.v ? `<i aria-hidden="true">${AX_ICON[s.vd.v]}</i>` : ""}${escapeHtml(s.vd.label)}</em>` : ""}</td></tr>`;
+      <td>${s.vd.label ? `<em class="ax-chip ${s.vd.v || "flat"}">${s.vd.v ? `<i aria-hidden="true">${AX_ICON[s.vd.v]}</i>` : ""}${escapeHtml(s.vd.label)}</em>` : ""}</td>
+      <td class="ax-do">${blocked ? "" : q && q.status !== "failed" ? axGActChip(q) : `<button type="button" class="ax-dobtn${s.vd.key === "neg" ? " hot" : ""}" data-ax-gdo="negative" data-target="${escapeHtml(s.name)}" data-label="${escapeHtml(s.name)}" data-campaign="${escapeHtml(s.campaign || "")}">Block</button>${q ? axGActChip(q) : ""}`}</td></tr>`; };
   const campRow = (c) => { const [sc, sl] = AX_STATUS(c.status === "ENABLED" ? "ACTIVE" : c.status); const d = { ...c, cpa: axDiv(c.cost, c.conversions), ctr: axDiv(c.clicks, c.impressions), cpc: axDiv(c.cost, c.clicks), is: c.impression_share };
-    return `<tr><th scope="row"><span class="ax-st s-${sc}">${escapeHtml(sl)}</span><b>${escapeHtml(c.name || "Campaign")}</b></th><td class="num">${c.budget != null ? axFmt("$", c.budget) + "/day" : "-"}</td>
+    const qb = (axData.gact || []).find(z => z.customer_id === a.customer_id && z.kind === "budget" && z.target === c.object_id && ["waiting", "sent"].includes(z.status));
+    return `<tr><th scope="row"><span class="ax-st s-${sc}">${escapeHtml(sl)}</span><b>${escapeHtml(c.name || "Campaign")}</b></th><td class="num">${c.budget != null ? axFmt("$", c.budget) + "/day" : "-"}${qb ? `<small class="ax-pend">→ ${axFmt("$", Number(qb.value))} waiting</small>` : `<button type="button" class="ax-dobtn sm" data-ax-gbudget="${escapeHtml(c.object_id)}" data-label="${escapeHtml(c.name || "")}" data-now="${c.budget ?? ""}">Change</button>`}</td>
       ${axCell(axFind(AX_GOOGLE, "is"), d, cx)}<td class="num">${axFmt("$", c.cost)}</td><td class="num">${axFmt("n", c.clicks)}</td>${axCell(axFind(AX_GOOGLE, "ctr"), d, cx)}<td class="num">${axFmt("n1", c.conversions)}</td>${axCell(axFind(AX_GOOGLE, "cpa"), d, cx)}</tr>`; };
   const tab = (k, l, n) => `<button type="button" role="tab" class="ax-tab${axGTab === k ? " on" : ""}" data-ax-gtab="${k}" aria-selected="${axGTab === k}">${escapeHtml(l)}${n != null ? ` <b>${n}</b>` : ""}</button>`;
   let body = "";
   if (axGTab === "keywords"){
     body = `<div class="ax-tabbar"><div class="ax-fchips">${chip("ax-kwf", axKwFilter, "all", "All", kc.all)}${chip("ax-kwf", axKwFilter, "winners", "Winners", kc.winners)}${chip("ax-kwf", axKwFilter, "wasting", "Wasting money", kc.wasting)}${chip("ax-kwf", axKwFilter, "lowqs", "Low quality score", kc.lowqs)}${chip("ax-kwf", axKwFilter, "noconv", "No conversions", kc.noconv)}</div>
       <input type="search" id="ax-kw-q" class="ax-search" placeholder="Find a keyword" value="${escapeHtml(axKwQ)}" aria-label="Find a keyword"></div>
-      ${kwShown.length ? `<div class="ax-tablewrap"><table class="ax-table ax-kw"><thead><tr>${axSortTh("kw", "name", "Keyword", "l")}${axSortTh("kw", "match", "Match", "l")}${axSortTh("kw", "qs", "Quality", "l")}${axSortTh("kw", "clicks", "Clicks")}${axSortTh("kw", "ctr", "CTR")}${axSortTh("kw", "cpc", "Avg CPC")}${axSortTh("kw", "cost", "Spent")}${axSortTh("kw", "conversions", "Conv.")}${axSortTh("kw", "cpa", "Cost/conv.")}<th class="l">Verdict</th></tr></thead><tbody>${kwShown.map(kwRow).join("")}</tbody></table></div>`
+      ${kwShown.length ? `<div class="ax-tablewrap"><table class="ax-table ax-kw"><thead><tr>${axSortTh("kw", "name", "Keyword", "l")}${axSortTh("kw", "match", "Match", "l")}${axSortTh("kw", "qs", "Quality", "l")}${axSortTh("kw", "clicks", "Clicks")}${axSortTh("kw", "ctr", "CTR")}${axSortTh("kw", "cpc", "Avg CPC")}${axSortTh("kw", "cost", "Spent")}${axSortTh("kw", "conversions", "Conv.")}${axSortTh("kw", "cpa", "Cost/conv.")}<th class="l">Verdict</th><th></th></tr></thead><tbody>${kwShown.map(kwRow).join("")}</tbody></table></div>`
         : `<p class="ax-none">${kws.length ? "No keywords match that." : `No keyword clicks in the ${escapeHtml(x.objLabel)}.`}</p>`}
       <p class="ax-legend"><b>Match:</b> [exact] only that search · "phrase" searches containing it · broad anything Google thinks is related. <b>Quality score</b> (1-10, from Google): 7+ good, 5-6 okay, 4 or less costs you more per click.</p>`;
   } else if (axGTab === "terms"){
-    const negs = terms.filter(s => s.vd.key === "neg");
+    const negs = terms.filter(s => s.vd.key === "neg" && !axGAct(a.customer_id, "negative", s.name));
     body = `<div class="ax-tabbar"><div class="ax-fchips">${chip("ax-termf", axTermFilter, "neg", "To block", tc.neg)}${chip("ax-termf", axTermFilter, "add", "Make keywords", tc.add)}${chip("ax-termf", axTermFilter, "all", "All", tc.all)}</div>
-      ${negs.length ? `<button type="button" class="btn gold sm" data-ax-copyneg>Copy ${negs.length} to block</button>` : ""}</div>
-      <p class="ax-legend">What people actually typed into Google before clicking. <b>Block it</b> = it cost money (or 5+ clicks) and never turned into a lead: copy them, then in Google Ads open Keywords → Negative keywords → + and paste.</p>
-      ${termShown.length ? `<div class="ax-tablewrap"><table class="ax-table"><thead><tr>${axSortTh("term", "name", "What they searched", "l")}${axSortTh("term", "clicks", "Clicks")}${axSortTh("term", "cost", "Spent")}${axSortTh("term", "conversions", "Conv.")}<th class="l">What to do</th></tr></thead><tbody>${termShown.map(termRow).join("")}</tbody></table></div>`
+      ${negs.length ? `<button type="button" class="btn gold sm" data-ax-gblockall>Block all ${negs.length}</button>` : ""}</div>
+      <p class="ax-legend">What people actually typed into Google before clicking. <b>Block it</b> = it cost money (or 5+ clicks) and never turned into a lead. <b>Block</b> adds it as an exact negative keyword on its campaign - Google Ads makes the change on the script's next hourly run.</p>
+      ${termShown.length ? `<div class="ax-tablewrap"><table class="ax-table"><thead><tr>${axSortTh("term", "name", "What they searched", "l")}${axSortTh("term", "clicks", "Clicks")}${axSortTh("term", "cost", "Spent")}${axSortTh("term", "conversions", "Conv.")}<th class="l">What to do</th><th></th></tr></thead><tbody>${termShown.map(termRow).join("")}</tbody></table></div>`
         : `<p class="ax-none">${terms.length ? "Nothing here." : `No search terms in the ${escapeHtml(x.objLabel)} yet.`}</p>`}`;
   } else {
     body = camps.length ? `<div class="ax-tablewrap"><table class="ax-table"><thead><tr>${axSortTh("gcamp", "name", "Campaign", "l")}${axSortTh("gcamp", "budget", "Budget")}${axSortTh("gcamp", "impression_share", "Impr. share")}${axSortTh("gcamp", "cost", "Spent")}${axSortTh("gcamp", "clicks", "Clicks")}${axSortTh("gcamp", "ctr", "CTR")}${axSortTh("gcamp", "conversions", "Conv.")}${axSortTh("gcamp", "cpa", "Cost/conv.")}</tr></thead>
@@ -18773,6 +18848,7 @@ function axGAccountHtml(a, x){
     ${r.quiet ? `<p class="ax-banner bad"><b>No spend in the last 3 days.</b> The campaigns look like they've stopped - check billing and the campaigns in Google Ads.</p>` : ""}
     <div class="ax-tiles">${AX_GOOGLE.map(m => axTileHtml(m, r, cx, m.k === mk.k)).join("")}</div>
     <div class="ax-row">${axChartHtml(mk, r, cx)}${axAlertsHtml(axGAlerts([r], x), "google-one")}</div>
+    ${axGChangesHtml(a, kws, terms)}
     ${r.app ? axFunnelHtml(r.cur.conversions, r.app, r.cur.cost, "Google") : ""}
     <section class="ax-card">
       <header><div><b>Where the money goes</b><small>${escapeHtml(x.objLabel)}${x.p === "today" ? " (keywords are judged over a week)" : ""}</small></div></header>
@@ -18786,13 +18862,36 @@ function axGAccountHtml(a, x){
       ${body}
     </section>`;
 }
+// Suggested changes for one Google account (block wasted searches, pause keywords wasting money), one tap each,
+// plus every change waiting for Google or made lately.
+function axGChangesHtml(a, kws, terms){
+  const cid = a.customer_id;
+  const negs = terms.filter(s => s.vd.key === "neg" && !axGAct(cid, "negative", s.name));
+  const waste = kws.filter(k => k.vd.key === "wasting" && k.status !== "PAUSED" && !axGAct(cid, "pause_keyword", k.object_id));
+  const mine = (axData.gact || []).filter(z => z.customer_id === cid && z.status !== "cancelled");
+  const sugg = [
+    negs.length ? `<li><div><b>Block ${negs.length} search${negs.length === 1 ? "" : "es"} that never became a lead</b><small>${escapeHtml(negs.slice(0, 4).map(s => `"${s.name}"`).join(", "))}${negs.length > 4 ? ` +${negs.length - 4} more` : ""} · ${axFmt("$", negs.reduce((t, s) => t + s.cost, 0))} spent</small></div><button type="button" class="btn gold sm" data-ax-gblockall>Block them</button></li>` : "",
+    ...waste.map(k => `<li><div><b>Pause ${escapeHtml(axKwText(k))}</b><small>${axFmt("$", k.cost)} spent, no conversions · ${escapeHtml(k.ad_group || k.campaign || "")}</small></div><button type="button" class="btn gold sm" data-ax-gdo="pause_keyword" data-target="${escapeHtml(k.object_id)}" data-label="${escapeHtml(k.name)}">Pause it</button></li>`),
+  ].filter(Boolean);
+  const row = (z) => `<li><div><b>${escapeHtml(AX_GKIND[z.kind] || z.kind)}: ${escapeHtml(z.label || z.target)}${z.kind === "budget" ? ` → ${axFmt("$", Number(z.value))}/day` : ""}</b><small>${escapeHtml(z.created_by || "")} · ${escapeHtml(timeAgo(z.created_at))}${z.status === "failed" && z.error ? ` · ${escapeHtml(z.error)}` : ""}</small></div>${axGActChip(z)}${z.status === "waiting" ? `<button type="button" class="ax-dobtn sm" data-ax-gcancel="${z.id}">Cancel</button>` : ""}</li>`;
+  const waiting = mine.filter(z => ["waiting", "sent"].includes(z.status)), recent = mine.filter(z => !["waiting", "sent"].includes(z.status)).slice(0, 12);
+  return `<section class="ax-card ax-gchanges">
+    <header><div><b>Changes${sugg.length ? ` <em class="ax-count">${sugg.length}</em>` : ""}</b><small>Make changes here and Google Ads does them on the script's next hourly run. ${a.last_sync_at ? `Last run ${escapeHtml(timeAgo(a.last_sync_at))}.` : ""}</small></div></header>
+    ${sugg.length ? `<h4>Suggested</h4><ul class="ax-glist">${sugg.join("")}</ul>` : `<p class="pi-empty">Nothing to change right now - no wasted searches or keywords to pause.</p>`}
+    ${waiting.length ? `<h4>Waiting for Google <em class="ax-count">${waiting.length}</em></h4><ul class="ax-glist">${waiting.map(row).join("")}</ul>` : ""}
+    ${recent.length ? `<details class="pi-fold"><summary>Done lately <em>${recent.length}</em></summary><ul class="ax-glist">${recent.map(row).join("")}</ul></details>` : ""}
+  </section>`;
+}
 function axGScript(key){
   return `// Mr Priceless CRM - live Google Ads numbers for Ads → Google in the CRM.
 // Put this in the Mr Priceless MANAGER account to send every client account, or in one
-// client's own account to send just that one. Set it to run Hourly.
+// client's own account to send just that one. Set it to run Hourly. It also makes the changes
+// you queue in the CRM (block searches, pause keywords, budgets) - so it needs edit access.
 var CRM_URL = ${JSON.stringify(SUPABASE_URL + "/rest/v1/rpc/submit_google_ads")};
 var CRM_PUBLIC_KEY = ${JSON.stringify(SUPABASE_ANON_KEY)};
 var SYNC_KEY = ${JSON.stringify(key || "")};
+var TODO_URL = ${JSON.stringify(SUPABASE_URL + "/rest/v1/rpc/google_ads_todo")};
+var DONE_URL = ${JSON.stringify(SUPABASE_URL + "/rest/v1/rpc/google_ads_done")};
 var MAX_ACCOUNTS = 50;
 
 function main() {
@@ -18808,8 +18907,47 @@ function q(query) { var out = [], rows = AdsApp.search(query); while (rows.hasNe
 function money(m) { return Math.round(Number(m || 0) / 1e4) / 100; }
 function n(v) { return Number(v || 0); }
 
+function rpc(url, p) {
+  var res = UrlFetchApp.fetch(url, { method: "post", contentType: "application/json", muteHttpExceptions: true,
+    headers: { apikey: CRM_PUBLIC_KEY, Authorization: "Bearer " + CRM_PUBLIC_KEY }, payload: JSON.stringify({ p: p }) });
+  try { return JSON.parse(res.getContentText()); } catch (e) { return {}; }
+}
+
+// Changes made in the CRM (Ads -> Google): block a search, pause / turn on a keyword, change a budget.
+function makeChanges(cid) {
+  var todo = rpc(TODO_URL, { key: SYNC_KEY, customer_id: cid });
+  if (!todo || !todo.actions || !todo.actions.length) return;
+  var results = todo.actions.map(function (x) {
+    try {
+      if (x.kind === "negative") {
+        var cs = AdsApp.campaigns().withCondition("campaign.name = '" + String(x.campaign || "").replace(/'/g, "\\\\'") + "'").get();
+        if (!cs.hasNext()) throw new Error("Couldn't find the campaign " + x.campaign);
+        cs.next().createNegativeKeyword("[" + x.target + "]");
+      } else if (x.kind === "pause_keyword" || x.kind === "enable_keyword") {
+        var ids = String(x.target).split("~");
+        var ks = AdsApp.keywords().withIds([[Number(ids[0]), Number(ids[1])]]).get();
+        if (!ks.hasNext()) throw new Error("Couldn't find the keyword");
+        var k = ks.next();
+        if (x.kind === "pause_keyword") k.pause(); else k.enable();
+      } else if (x.kind === "budget") {
+        var cb = AdsApp.campaigns().withIds([Number(x.target)]).get();
+        if (!cb.hasNext()) throw new Error("Couldn't find the campaign");
+        cb.next().getBudget().setAmount(Number(x.value));
+      } else {
+        throw new Error("Unknown change");
+      }
+      return { id: x.id, ok: true };
+    } catch (e) {
+      return { id: x.id, ok: false, error: String((e && e.message) || e).slice(0, 300) };
+    }
+  });
+  rpc(DONE_URL, { key: SYNC_KEY, results: results });
+  Logger.log(cid + ": made " + results.filter(function (r) { return r.ok; }).length + " of " + results.length + " changes from the CRM");
+}
+
 function sendAccount() {
   var a = AdsApp.currentAccount(), tz = a.getTimeZone();
+  try { makeChanges(a.getCustomerId()); } catch (e) { Logger.log("Changes from the CRM failed: " + e); }
   var day = function (back) { return Utilities.formatDate(new Date(Date.now() - back * 864e5), tz, "yyyy-MM-dd"); };
   var today = day(0);
   var out = { customer_id: a.getCustomerId(), name: a.getName(), currency: a.getCurrencyCode(), daily: [], objects: [] };
@@ -18880,6 +19018,7 @@ function axGGuideHtml(first){
 function axBind(root, kind){
   if (root.dataset.bound) return;
   root.dataset.bound = "1";
+  if (kind === "meta"){ root.addEventListener("click", piClick); root.addEventListener("submit", piSubmit); }
   root.addEventListener("click", (e) => axClick(e, kind));
   root.addEventListener("change", (e) => axChange(e, kind));
   root.addEventListener("input", (e) => { if (e.target.id === "ax-kw-q"){ axKwQ = e.target.value; renderAdsGoogle(); } });
@@ -18891,11 +19030,29 @@ async function axCopy(text, btn, done){
   if (btn){ const was = btn.textContent; btn.textContent = done; setTimeout(() => { if (btn.isConnected) btn.textContent = was; }, 2400); }
 }
 async function axClick(e, kind){
-  const t = e.target.closest("[data-ax-period],[data-ax-metric],[data-ax-open],[data-ax-gopen],[data-ax-back],[data-ax-sync],[data-ax-sort],[data-ax-adf],[data-ax-kwf],[data-ax-termf],[data-ax-gtab],[data-ax-guide],[data-ax-copyscript],[data-ax-copyneg],[data-ax-copyid],[data-ax-hide],[data-ax-showhidden],[data-ax-linkto],[data-ax-retry]");
+  const t = e.target.closest("[data-ax-gdo],[data-ax-gblockall],[data-ax-gbudget],[data-ax-gcancel],[data-ax-period],[data-ax-metric],[data-ax-open],[data-ax-gopen],[data-ax-back],[data-ax-sync],[data-ax-sort],[data-ax-adf],[data-ax-kwf],[data-ax-termf],[data-ax-gtab],[data-ax-guide],[data-ax-copyscript],[data-ax-copyneg],[data-ax-copyid],[data-ax-hide],[data-ax-showhidden],[data-ax-linkto],[data-ax-retry]");
   if (!t) return;
   if (t.matches("tr") && e.target.closest("select,button,a,input")) return;
   const d = t.dataset, k = kind;
   if (d.axRetry != null){ axErr = ""; axRenderNow(); return; }
+  if (d.axGdo){ t.disabled = true; await axGQueue([{ customer_id: axSel.google, kind: d.axGdo, target: d.target, label: d.label || d.target, campaign: d.campaign || null }]); return axRenderNow(); }
+  if (d.axGblockall != null){
+    const x = axRange(), negs = axData.go.filter(o => o.customer_id === axSel.google && o.kind === "term" && o.period === x.obj && axTermVerdict(o).key === "neg");
+    if (!negs.length || !confirm(`Block ${negs.length} search${negs.length === 1 ? "" : "es"} as exact negative keywords?`)) return;
+    t.disabled = true;
+    await axGQueue(negs.map(o => ({ customer_id: axSel.google, kind: "negative", target: o.name, label: o.name, campaign: o.campaign || null })));
+    return axRenderNow();
+  }
+  if (d.axGbudget){
+    const v = prompt(`New daily budget for "${d.label}"${d.now ? ` (now $${d.now})` : ""}:`, d.now || "");
+    if (v == null) return;
+    const num = Number(String(v).replace(/[^0-9.]/g, ""));
+    if (!(num > 0)) return alert("That's not a dollar amount.");
+    if (d.now && (num > Number(d.now) * 3) && !confirm(`That's more than 3x the current budget. Sure?`)) return;
+    await axGQueue([{ customer_id: axSel.google, kind: "budget", target: d.axGbudget, label: d.label, value: num }]);
+    return axRenderNow();
+  }
+  if (d.axGcancel){ await axGCancel(d.axGcancel); return axRenderNow(); }
   if (d.axPeriod){ axPeriod = d.axPeriod; axKeep("mp_ax_period", axPeriod); }
   else if (d.axMetric){ axMetric[k] = d.axMetric; }
   else if (d.axOpen){ axSel.meta = d.axOpen; axAdFilter = "all"; window.scrollTo({ top: 0 }); }
@@ -18996,7 +19153,7 @@ function axDemo(){
     });
   });
   return { status: { meta: { id: "meta", last_ok_at: new Date(Date.now() - 6 * 60e3).toISOString(), last_error: null, detail: { clients: seen } }, google: { id: "google" } },
-    md, mo, ga, gd, go, targets: cs[0] ? { [cs[0].id]: 45 } : {}, gkey: "demo-key-not-real" };
+    md, mo, ga, gd, go, gact: [], targets: cs[0] ? { [cs[0].id]: 45 } : {}, gkey: "demo-key-not-real" };
 }
 
 const RENDERERS = [
