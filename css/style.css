@@ -7024,3 +7024,20 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
 @media (max-width:1100px) and (min-width:761px){ .plx-kpis{grid-template-columns:repeat(3,minmax(0,1fr));} }
 @media (max-width:760px){ .plx-kpis{grid-template-columns:repeat(2,minmax(0,1fr));} .plx-kpi:last-child{grid-column:1 / -1;} }
 
+/* Inbound leads as a pipeline board (30 Nov 2026), on the Priceless leads styles */
+#inb-root{max-width:none;}
+.inb-board{grid-template-columns:repeat(5,minmax(210px,1fr));}
+.inb-live{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;font-size:13.5px;color:rgba(255,240,210,.75);}
+.inb-live i{width:8px;height:8px;border-radius:50%;background:#5fd08a;box-shadow:0 0 0 3px rgba(95,208,138,.2);}
+.inb-live button{height:28px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff6e0;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;}
+.inb-live button:hover{background:rgba(255,255,255,.16);}
+#inb-root .plx-c-msg b{font-weight:650;color:#3f3b33;}
+#inb-root .inb-setup{margin-bottom:16px;}
+.inb-bookbtn{background:linear-gradient(160deg,#f0d27c,var(--gold-bright) 40%,var(--gold));border-color:transparent;color:#17130a;}
+@media (min-width:821px) and (min-height:560px){
+  #inb-root.fit-fill{display:flex;flex-direction:column;overflow:hidden;}
+  #inb-root .plx-top{flex:none;}
+  #inb-root .plx-board{flex:1 1 auto;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;}
+  #inb-root .plx-col{min-height:0;}
+  #inb-root .plx-col-body{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;}
+}

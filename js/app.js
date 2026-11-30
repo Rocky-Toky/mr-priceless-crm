@@ -1958,6 +1958,7 @@ const FIT_PAGES = {
   workshops: ["#ws-board-wrap"],
   "ads-month": ["#am-root"],
   "plastering-leads": ["#pl-root"],
+  "inbound-leads": ["#inb-root"],
   "content-library": ["#vs-root"],
   reporting: ["#rp-client-list"],
   employees: ["#emp-root"],
@@ -16312,32 +16313,121 @@ async function inbCall(body){
   const { data, error } = await supabase.functions.invoke("sync-meta-leads", { body });
   return error ? { error: error.message || "Couldn't reach the CRM server." } : (data || {});
 }
+// Inbound leads as a pipeline board (Rocky, 30 Nov 2026: "like the plastering"):
+// same look as Priceless leads (plx-* styles) - a dark header with numbers +
+// search, a flow bar, a column per stage (drag to move), slim cards, and the
+// whole lead in a side panel. Phones get stage tabs.
+const INB_COLORS = { new: "#c99a1e", contacted: "#3d6b96", booked: "#2f7d4f", not_a_fit: "#8a6a9c", lost: "#a39c8c" };
+const INB_HINTS = { new: "Call these first", contacted: "Spoken to - get them booked", booked: "On the calendar", not_a_fit: "Not for us", lost: "Didn't go ahead" };
+const INB_TRADE_Q = /trade|industry|what do you do/i;
+let inbQ = "", inbStageM = (() => { try { return localStorage.getItem("mp_inb_stage") || "new"; } catch(e){ return "new"; } })(), inbDrawer = null, inbDrag = null, inbDraggedAt = 0;
+const inbStatusOf = (l) => INB_STATUSES.some(([s]) => s === l.status) ? l.status : "new";
+const inbTrade = (l) => (l.answers || []).find(x => INB_TRADE_Q.test(x.q) && x.a)?.a || "";
 function inbCardHtml(l){
-  const tel = String(l.phone || "").replace(/[^\d+]/g, "");
-  const facts = [l.business, ...(l.answers || []).filter(x => /trade|industry|what do you do/i.test(x.q)).map(x => x.a)].filter(Boolean);
-  const rest = (l.answers || []).filter(x => !/trade|industry|what do you do/i.test(x.q) && x.a).slice(0, 6);
-  return `<article class="pl-card inb-card${l.status === "new" ? " is-new" : ""}" data-inb-id="${escapeHtml(l.id)}">
-    <div class="pl-main">
-      <div class="pl-top"><h3>${escapeHtml(l.name || "No name given")}</h3><span class="pl-when">${escapeHtml(lqTime(l.created_at))}</span></div>
-      ${facts.length ? `<p class="pl-facts">${facts.map(escapeHtml).join(" · ")}</p>` : ""}
-      ${rest.length ? `<dl class="inb-answers">${rest.map(x => `<div><dt>${escapeHtml(x.q)}</dt><dd>${escapeHtml(x.a)}</dd></div>`).join("")}</dl>` : ""}
-      <p class="pl-contact">
-        ${tel ? `<a class="pl-call" href="tel:${escapeHtml(tel)}">Call ${escapeHtml(l.phone)}</a>` : ""}
-        <button type="button" class="btn gold inb-book" data-inb-book>Book a meeting</button>
-        ${l.email ? `<a class="pl-email" href="mailto:${escapeHtml(l.email)}">${escapeHtml(l.email)}</a>` : ""}
-      </p>
-      ${l.ad_name || l.form_name ? `<p class="pl-source">From ${l.ad_name ? `the ad "${escapeHtml(l.ad_name)}"` : "a lead form"}${l.form_name ? ` · form "${escapeHtml(l.form_name)}"` : ""}</p>` : ""}
+  const tel = String(l.phone || "").replace(/[^\d+]/g, ""), st = inbStatusOf(l);
+  const name = String(l.name || "No name given").replace(/\s*\+?\d[\d\s]{6,}$/, "").trim() || "No name given";
+  const initials = name.split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "?";
+  const sub = [l.business, inbTrade(l)].filter(Boolean).join(" · ");
+  const rest = (l.answers || []).filter(x => !INB_TRADE_Q.test(x.q) && x.a).slice(0, 2);
+  const stale = st === "contacted" ? Math.floor((Date.now() - (Date.parse(l.updated_at || l.created_at) || Date.now())) / 864e5) : 0;
+  return `<article class="plx-card st-${st}" data-inb-id="${escapeHtml(l.id)}" tabindex="0" style="--sc:${INB_COLORS[st]}">
+    <div class="plx-c-top">
+      <span class="plx-av" style="--c:${plAvColor(name)}">${escapeHtml(initials)}</span>
+      <div class="plx-c-who"><h3 title="${escapeHtml(name)}">${escapeHtml(name)}</h3>${sub ? `<span title="${escapeHtml(sub)}">${escapeHtml(sub)}</span>` : ""}</div>
+      <time title="${escapeHtml(lqTime(l.created_at))}">${escapeHtml(plAgoShort(l.created_at))}</time>
     </div>
-    <div class="pl-side">
-      <label>Where it's at
-        <select data-inb-status>${INB_STATUSES.map(([k, t]) => `<option value="${k}"${k === l.status ? " selected" : ""}>${t}</option>`).join("")}</select>
-      </label>
-      <label>Notes
-        <textarea data-inb-notes rows="3" placeholder="Call back time, what they said, anything else">${escapeHtml(l.notes || "")}</textarea>
-      </label>
-      <button type="button" class="pl-delete" data-inb-delete>Delete this lead</button>
+    ${rest.length ? `<p class="plx-c-msg">${rest.map(x => `<b>${escapeHtml(x.q.replace(/\?$/, ""))}:</b> ${escapeHtml(x.a)}`).join(" · ")}</p>` : ""}
+    <div class="plx-c-foot"><div class="plx-chips">
+      ${l.form_name ? `<span class="plx-chip" title="Lead form">${escapeHtml(l.form_name)}</span>` : ""}
+      ${stale >= 3 ? `<span class="plx-stale" title="Nothing updated for ${stale} days">Chase · ${stale}d</span>` : ""}
+      ${l.notes ? `<span class="plx-note" title="${escapeHtml(l.notes)}">${PL_NOTE_SVG}</span>` : ""}
+      </div>${tel && st !== "lost" && st !== "not_a_fit" ? `<a class="plx-call${st === "new" ? " hot" : ""}" href="tel:${escapeHtml(tel)}" title="Call ${escapeHtml(name)}" aria-label="Call ${escapeHtml(name)}">${PL_CALL_SVG}</a>` : ""}
     </div>
   </article>`;
+}
+function inbLeadHtml(l){
+  const tel = String(l.phone || "").replace(/[^\d+]/g, "");
+  const facts = [["Business", l.business], ["Trade", inbTrade(l)], ["Came in", lqTime(l.created_at)], ["Ad", l.ad_name], ["Form", l.form_name], ["Email", l.email]].filter(([, v]) => v);
+  const answers = (l.answers || []).filter(x => x.a && !INB_TRADE_Q.test(x.q));
+  return `<header class="pld-head"><h3>${escapeHtml(l.name || "Lead")}</h3><button type="button" class="pld-x" data-inb-close aria-label="Close">×</button></header>
+    <div class="pld-body pll" data-inbd-id="${escapeHtml(l.id)}">
+      <div class="pll-acts">
+        ${tel ? `<a class="pll-call" href="tel:${escapeHtml(tel)}">${PL_CALL_SVG}${escapeHtml(l.phone)}</a>` : ""}
+        <div class="pll-row"><button type="button" class="pll-ghost inb-bookbtn" data-inbd-book>Book a meeting</button>${tel ? `<a class="pll-ghost" href="sms:${escapeHtml(tel)}">Text</a>` : ""}${l.email ? `<a class="pll-ghost" href="mailto:${escapeHtml(l.email)}">Email</a>` : ""}</div>
+      </div>
+      ${answers.length ? `<section class="pll-sec"><h4>What they told us</h4><dl class="pll-facts">${answers.map(x => `<div><dt>${escapeHtml(x.q)}</dt><dd>${escapeHtml(x.a)}</dd></div>`).join("")}</dl></section>` : ""}
+      ${facts.length ? `<dl class="pll-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>` : ""}
+      <section class="pll-sec"><h4>Stage</h4><div class="pll-stages">${INB_STATUSES.map(([k, t]) => `<button type="button" class="${k === inbStatusOf(l) ? "on " : ""}st-${k}" data-inbd-stage="${k}">${t}</button>`).join("")}</div></section>
+      <section class="pll-sec"><h4>Notes</h4><textarea data-inbd-notes rows="4" placeholder="Call back time, what they said, anything else">${escapeHtml(l.notes || "")}</textarea></section>
+      <button type="button" class="pld-hide" data-inbd-delete>Delete this lead</button>
+    </div>`;
+}
+function inbDrawerRender(){
+  let d = $("#inb-drawer");
+  const l = inbDrawer && (inbLeads || []).find(x => x.id === inbDrawer);
+  if (!l){ inbDrawer = null; if (d){ d.classList.remove("open"); setTimeout(() => { if (!inbDrawer) d.hidden = true; }, 220); } return; }
+  if (!d){
+    d = document.createElement("div"); d.id = "inb-drawer"; d.className = "pl-drawer";
+    d.innerHTML = `<div class="pld-scrim" data-inb-close></div><aside class="pld-panel" role="dialog" aria-modal="true" aria-label="Lead"></aside>`;
+    document.body.appendChild(d);
+    d.addEventListener("click", async (e) => {
+      if (e.target.closest("[data-inb-close]")){ inbDrawer = null; return inbDrawerRender(); }
+      const id = e.target.closest("[data-inbd-id]")?.dataset.inbdId, lead = (inbLeads || []).find(x => x.id === id);
+      if (!lead) return;
+      const st = e.target.closest("[data-inbd-stage]");
+      if (st){ await inbSave(id, { status: st.dataset.inbdStage }); inbDrawerRender(); return renderInboundLeads(); }
+      if (e.target.closest("[data-inbd-book]")){ inbDrawer = null; inbDrawerRender(); return openBookMeetingModalFromProspect({ name: lead.name || "", phone: lead.phone || "", company: lead.business || "", email: lead.email || "", source: "Inbound lead" }); }
+      if (e.target.closest("[data-inbd-delete]")){ const n = (inbLeads || []).length; await inbDelete(id); if ((inbLeads || []).length < n){ inbDrawer = null; inbDrawerRender(); } }
+    });
+    d.addEventListener("change", (e) => {
+      const id = e.target.closest("[data-inbd-id]")?.dataset.inbdId;
+      if (id && e.target.matches("[data-inbd-notes]")) inbSave(id, { notes: e.target.value.trim() || null }).then(renderInboundLeads);
+    });
+  }
+  d.hidden = false; d.querySelector(".pld-panel").innerHTML = inbLeadHtml(l);
+  requestAnimationFrame(() => d.classList.add("open"));
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && inbDrawer){ inbDrawer = null; inbDrawerRender(); } });
+// Drag a card to another column (mouse after 6px, touch after a press-and-hold), like Priceless leads.
+function inbBindDrag(root){
+  let pend = null;
+  const start = (card, x, y) => {
+    const r = card.getBoundingClientRect(), ghost = card.cloneNode(true);
+    ghost.classList.add("pl-ghost"); Object.assign(ghost.style, { width: r.width + "px", left: r.left + "px", top: r.top + "px" });
+    document.body.appendChild(ghost); card.classList.add("pl-dragging"); document.body.classList.add("pl-is-dragging");
+    inbDrag = { id: card.dataset.inbId, ghost, dx: x - r.left, dy: y - r.top, over: null };
+  };
+  const move = (x, y) => {
+    const d = inbDrag; d.ghost.style.left = (x - d.dx) + "px"; d.ghost.style.top = (y - d.dy) + "px";
+    d.ghost.style.display = "none"; const col = document.elementFromPoint(x, y)?.closest?.("#inb-root [data-inb-col]"); d.ghost.style.display = "";
+    if (col !== d.over){ d.over?.classList.remove("pl-over"); col?.classList.add("pl-over"); d.over = col; }
+    const board = root.querySelector(".plx-board");
+    if (board){ const br = board.getBoundingClientRect(); if (x > br.right - 60) board.scrollLeft += 14; else if (x < br.left + 60) board.scrollLeft -= 14; }
+  };
+  const end = () => {
+    if (pend){ clearTimeout(pend.t); pend = null; }
+    if (!inbDrag) return;
+    const d = inbDrag; inbDrag = null; inbDraggedAt = Date.now();
+    document.body.classList.remove("pl-is-dragging"); d.ghost.remove(); d.over?.classList.remove("pl-over");
+    const to = d.over?.dataset.inbCol, l = (inbLeads || []).find(x => x.id === d.id);
+    if (to && l && inbStatusOf(l) !== to){ inbSave(d.id, { status: to }).then(renderInboundLeads); }
+    renderInboundLeads();
+  };
+  root.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest(".plx-card");
+    if (!card || plNarrow() || e.button > 0 || e.target.closest("a,button,select,textarea,input,label")) return;
+    pend = { card, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", t: null };
+    if (pend.touch) pend.t = setTimeout(() => { if (pend){ start(pend.card, pend.x, pend.y); navigator.vibrate?.(15); } }, 320);
+  });
+  addEventListener("pointermove", (e) => {
+    if (inbDrag){ e.preventDefault(); move(e.clientX, e.clientY); return; }
+    if (!pend) return;
+    const moved = Math.hypot(e.clientX - pend.x, e.clientY - pend.y);
+    if (pend.touch){ if (moved > 10){ clearTimeout(pend.t); pend = null; } return; }
+    if (moved > 6){ start(pend.card, pend.x, pend.y); pend = null; move(e.clientX, e.clientY); }
+  }, { passive: false });
+  addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  addEventListener("touchmove", (e) => { if (inbDrag) e.preventDefault(); }, { passive: false });
 }
 // Connecting Meta: pick the Facebook page the leads come from.
 function inbSetupHtml(){
@@ -16361,18 +16451,62 @@ function renderInboundLeads(){
   const root = $("#inb-root");
   if (!root) return;
   inbBind(root);
+  if (inbDrag) return;
   if (root.contains(document.activeElement) && document.activeElement.matches("textarea")) return;
-  const head = `<div class="page-header"><div><h2>Inbound leads</h2><p>Enquiries from the Mr Priceless Facebook and Instagram lead forms. Call new ones fast.</p></div></div>`;
   if (inbLeads === null){
-    root.innerHTML = head + (inbLoadErr ? `<p class="pl-empty">${escapeHtml(inbLoadErr)}</p>` : mpSkel(3));
+    root.innerHTML = `<header class="plx-top"><div class="plx-top-row"><div class="plx-title"><h2>Inbound leads</h2></div></div></header>` + (inbLoadErr ? `<p class="plx-none">${escapeHtml(inbLoadErr)}</p>` : mpSkel(3));
     if (!inbLoading && !inbLoadErr) inbLoad().then(renderInboundLeads);
     return;
   }
-  const count = (f) => inbLeads.filter(l => f === "all" || (f === "open" ? INB_OPEN.has(l.status) : l.status === f)).length;
-  const list = inbLeads.filter(l => inbFilter === "all" || (inbFilter === "open" ? INB_OPEN.has(l.status) : l.status === inbFilter));
-  root.innerHTML = head + inbSetupHtml() + `
-    <div class="pl-pills" role="tablist">${INB_FILTERS.map(([k, t]) => `<button type="button" class="pl-pill${k === inbFilter ? " active" : ""}" data-inb-filter="${k}">${t} <span>${count(k)}</span></button>`).join("")}</div>
-    <div class="pl-list">${list.length ? list.map(inbCardHtml).join("") : `<p class="pl-empty">${inbLeads.length ? "Nothing here." : "No inbound leads yet. Once the Facebook page is connected they'll show here."}</p>`}</div>`;
+  const scroll = root.querySelector(".plx-board")?.scrollLeft || 0;
+  const colScroll = Object.fromEntries([...root.querySelectorAll(".plx-col")].map(c => [c.dataset.inbCol, c.querySelector(".plx-col-body")?.scrollTop || 0]));
+  const focused = document.activeElement?.id === "inb-q", caret = focused ? document.activeElement.selectionStart : null;
+  const q = inbQ.trim().toLowerCase();
+  const leads = q ? inbLeads.filter(l => [l.name, l.phone, l.email, l.business, l.notes, l.form_name, ...(l.answers || []).map(x => x.a)].join(" ").toLowerCase().includes(q)) : inbLeads;
+  const of = (k, list = inbLeads) => list.filter(l => inbStatusOf(l) === k);
+  const month = plMonthKey(new Date());
+  const thisMonth = inbLeads.filter(l => plMonthKey(l.created_at) === month);
+  const booked = of("booked"), decided = booked.length + of("not_a_fit").length + of("lost").length, toCall = of("new").length;
+  const kpis = [
+    ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
+    ["", "Leads this month", String(thisMonth.length), `${inbLeads.length} all time`],
+    ["", "Spoken to", String(of("contacted").length), "get them booked"],
+    ["green", "Meetings booked", String(booked.length), `${of("booked", thisMonth).length} from this month's leads`],
+    ["", "Booking rate", decided ? Math.round(booked.length / decided * 100) + "%" : "-", decided ? `${booked.length} booked of ${decided} decided` : "once leads are booked or ruled out"],
+  ];
+  const st = inbSettings || {}, picked = st.page_ids || [], connected = picked.length && !st.last_error;
+  const status = connected ? `<p class="inb-live"><i></i>Connected to ${escapeHtml((st.pages || []).filter(p => picked.includes(p.id)).map(p => p.name).join(", ") || "your Facebook page")}${st.last_ok_at ? ` · checked ${escapeHtml(plAgo(st.last_ok_at))}` : ""} <button type="button" data-inb-sync>${inbBusy === "sync" ? "Checking…" : "Check now"}</button><button type="button" data-inb-setup>Change page</button></p>` : "";
+  const empty = (k) => `<p class="plx-empty">${q ? "No matches" : k === "new" ? "No new enquiries - nice." : "Drag a lead here"}</p>`;
+  let board;
+  if (!inbLeads.length) board = `<div class="plx-none"><b>No inbound leads yet.</b><span>Once the Facebook page is connected they'll show here.</span></div>`;
+  else if (plNarrow()){
+    if (!INB_STATUSES.some(([s]) => s === inbStageM)) inbStageM = "new";
+    board = `<nav class="plx-stages" aria-label="Stage">${INB_STATUSES.map(([k, t]) => `<button type="button" class="${k === inbStageM ? "on" : ""}" data-inb-stage="${k}" style="--sc:${INB_COLORS[k]}"><i></i>${t}<b>${of(k, leads).length}</b></button>`).join("")}</nav>
+      <div class="plx-mlist">${of(inbStageM, leads).map(inbCardHtml).join("") || empty(inbStageM)}</div>`;
+  } else {
+    board = `<div class="plx-board inb-board">${INB_STATUSES.map(([k, t]) => {
+      const col = of(k, leads);
+      return `<section class="plx-col" data-inb-col="${k}" style="--sc:${INB_COLORS[k]}">
+        <header class="plx-col-head"><div><b>${t}</b><em>${INB_HINTS[k]}</em></div><span class="plx-n">${col.length}</span></header>
+        <div class="plx-col-body">${col.map(inbCardHtml).join("") || empty(k)}</div>
+      </section>`;
+    }).join("")}</div>`;
+  }
+  root.innerHTML = `
+    <header class="plx-top">
+      <div class="plx-top-row">
+        <div class="plx-title"><h2>Inbound leads</h2>${status}</div>
+        <div class="plx-tools"><label class="plx-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="inb-q" type="search" placeholder="Find a lead" value="${escapeHtml(inbQ)}" autocomplete="off"></label></div>
+      </div>
+      <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
+      <div class="plx-flow" aria-label="Your pipeline">${INB_STATUSES.map(([k, t]) => { const n = of(k).length; return `<button type="button" data-inb-jump="${k}" style="--sc:${INB_COLORS[k]};flex-grow:${Math.max(n, 0.7)}" title="${t}: ${n}"><b>${n}</b><span>${t}</span></button>`; }).join("")}</div>
+    </header>
+    ${connected && !inbSetupOpen ? "" : inbSetupHtml()}
+    ${board}`;
+  const bd = root.querySelector(".plx-board"); if (bd) bd.scrollLeft = scroll;
+  root.querySelectorAll(".plx-col").forEach(c => { const b = c.querySelector(".plx-col-body"); if (b) b.scrollTop = colScroll[c.dataset.inbCol] || 0; });
+  if (focused){ const s = $("#inb-q"); if (s){ s.focus(); try { s.setSelectionRange(caret, caret); } catch(e){} } }
+  if (inbDrawer) inbDrawerRender();
 }
 async function inbSave(id, patch){
   const l = (inbLeads || []).find(x => x.id === id);
@@ -16397,6 +16531,24 @@ async function inbDelete(id){
 function inbBind(root){
   if (inbBound) return;
   inbBound = true;
+  inbBindDrag(root);
+  root.addEventListener("input", (e) => { if (e.target.id === "inb-q"){ inbQ = e.target.value; renderInboundLeads(); } });
+  let wasNarrow = plNarrow();
+  addEventListener("resize", () => { if (plNarrow() !== wasNarrow){ wasNarrow = plNarrow(); if (state.page === "inbound-leads") renderInboundLeads(); } });
+  root.addEventListener("keydown", (e) => { const c = e.target.closest?.(".plx-card"); if (c && e.key === "Enter" && e.target === c){ inbDrawer = c.dataset.inbId; inbDrawerRender(); } });
+  root.addEventListener("click", (e) => {
+    const sm = e.target.closest("[data-inb-stage]");
+    if (sm){ inbStageM = sm.dataset.inbStage; try { localStorage.setItem("mp_inb_stage", inbStageM); } catch(err){} return renderInboundLeads(); }
+    const jp = e.target.closest("[data-inb-jump]");
+    if (jp){
+      if (plNarrow()){ inbStageM = jp.dataset.inbJump; return renderInboundLeads(); }
+      const col = root.querySelector(`.plx-col[data-inb-col="${jp.dataset.inbJump}"]`);
+      if (col){ col.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" }); col.classList.remove("flash"); void col.offsetWidth; col.classList.add("flash"); }
+      return;
+    }
+    const c = e.target.closest(".plx-card");
+    if (c && Date.now() - inbDraggedAt > 400 && !e.target.closest("a,button,select,textarea,input,label")){ inbDrawer = c.dataset.inbId; inbDrawerRender(); }
+  });
   root.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-inb-filter],[data-inb-delete],[data-inb-book],[data-inb-pages],[data-inb-pick],[data-inb-sync],[data-inb-setup],[data-inb-setup-close]");
     if (!t || inbBusy) return;
