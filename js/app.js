@@ -12843,7 +12843,7 @@ function todayItems(){
   }));
   // Meetings still to happen today.
   safe(() => state.meetings.filter(m => m.status === "scheduled" && nzDayStr(new Date(m.starts_at)) === nzDayStr(new Date()) && Date.parse(m.starts_at) > now).forEach(m => {
-    items.push({ prio: 11, area: "sales", owner: m.closer, tone: "ok", at: Date.parse(m.starts_at),
+    items.push({ prio: 11, kind: "meeting", area: "sales", owner: m.closer, tone: "ok", at: Date.parse(m.starts_at),
       title: `Meeting with ${[m.first_name, m.last_name].filter(Boolean).join(" ") || "a prospect"} at ${pmTime(m.starts_at)}`, sub: m.company || "",
       actions: (m.meet_link ? `<a class="td-btn" href="${escapeHtml(m.meet_link)}" target="_blank" rel="noopener">Join</a>` : "") + go("Open", "meetings") });
   }));
@@ -12951,32 +12951,6 @@ function todayItems(){
 const tdDoneKey = () => "mp_today_done_" + localDayStr();
 const tdDoneCount = () => { try { return Number(localStorage.getItem(tdDoneKey())) || 0; } catch(e){ return 0; } };
 function tdDoneBump(){ try { localStorage.setItem(tdDoneKey(), String(tdDoneCount() + 1)); } catch(e){} }
-let tdWaves = null;
-// The big one-click jobs at the top of Today, each with a live number.
-const TD_QUICK = [
-  ["dialer", "Start dialling", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`],
-  ["leads", "New leads", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>`],
-  ["clients", "Clients", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>`],
-  ["pipeline", "Pipeline", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg>`],
-];
-function tdQuickSync(root){
-  const set = (k, num, sub) => {
-    const n = root.querySelector(`[data-tdq-num="${k}"]`), s = root.querySelector(`[data-tdq-sub="${k}"]`);
-    if (n) n.textContent = num; if (s) s.textContent = sub;
-  };
-  const safe = (f, d) => { try { return f(); } catch(e){ return d; } };
-  const fresh = safe(() => state.prospects.filter(p => !p.last_called_at && !p.last_outcome).length, 0);
-  set("dialer", "", fresh ? `${fresh} never called yet` : "Pick up where you left off");
-  const inb = safe(() => state.deals.filter(d => d.stage === "new_lead").length, 0);
-  set("leads", inb ? String(inb) : "", inb ? `new to call` : "All called");
-  const live = safe(() => state.clients.filter(c => !c.is_test && !inOnboardingSection(c) && c.stage !== "churned"), []);
-  const avg = safe(() => clientAvgCPL(), null);
-  const needYou = safe(() => live.filter(c => pfHealth(c, avg).band === "bad").length, 0);
-  set("clients", String(live.length), needYou ? `${needYou} need${needYou === 1 ? "s" : ""} you` : "All healthy");
-  const open = safe(() => state.deals.filter(d => !CLOSED_STAGES.has(d.stage)), []);
-  const val = open.reduce((t, d) => t + (Number(d.value) || 0), 0);
-  set("pipeline", String(open.length), val ? `open deals · ${fmtMoney(val)}` : "open deals");
-}
 // The business at a glance (Rocky, 26 Nov 2026): sales closed, retainers, money in,
 // and how our clients' ads are doing - one row under the quick jobs.
 function tdDashSync(root){
@@ -13008,24 +12982,88 @@ function tdDashSync(root){
     tile("Meetings booked", String(booked7), "in the last 7 days", "", "meetings"),
   ].join("");
 }
+let tdWaves = null;
+// Today, rebuilt (Rocky, 30 Nov 2026: "looks extremely dated and basically just a big boring list";
+// the four shortcut tiles are gone). Hero with the greeting, ring and area filter chips; then the
+// most important thing as a big "Start here" card, everything else as colour-coded cards, and a
+// side column with today's meetings on a timeline and what's coming up this week.
+const TD_AREA_STYLE = {
+  money: { c: "#2f7d4f", icon: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>' },
+  sales: { c: "#b8862a", icon: '<path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 1.9.7 2.8a2 2 0 01-.5 2.1L8 9.9a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.8.7a2 2 0 011.7 2z"/>' },
+  clients: { c: "#3d6b96", icon: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/>' },
+  ads: { c: "#7b4fb8", icon: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/>' },
+  leads: { c: "#c2410c", icon: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.8 4H7.2a2 2 0 00-1.7 1.1z"/>' },
+  tasks: { c: "#57606f", icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>' },
+};
+const tdAreaIcon = (area) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(TD_AREA_STYLE[area] || TD_AREA_STYLE.tasks).icon}</svg>`;
+let tdArea = "all";
+function tdCardHtml(x, focus){
+  const st = TD_AREA_STYLE[x.area] || TD_AREA_STYLE.tasks;
+  return `<article class="tdx-card ${x.tone}${focus ? " tdx-focus" : ""}" style="--ac:${st.c}">
+    <div class="tdx-top"><span class="tdx-ico">${tdAreaIcon(x.area)}</span><span class="tdx-area">${escapeHtml(TODAY_AREAS[x.area] || "To-do")}</span>${focus ? `<span class="tdx-first"><i></i>Start here</span>` : x.tone === "bad" ? `<span class="tdx-flag">Urgent</span>` : ""}</div>
+    <b class="tdx-title">${escapeHtml(x.title)}</b>
+    ${x.sub ? `<p class="tdx-sub">${escapeHtml(x.sub)}</p>` : ""}
+    <div class="tdx-acts">${x.actions || ""}</div>
+  </article>`;
+}
+// Meetings for the side column: mine (as closer or setter), or everyone's if we don't know who's signed in.
+function tdMeetings(){
+  const me = pmMe();
+  return (state.meetings || []).filter(m => m.status === "scheduled" && (!me || m.closer === me || m.setter === me))
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+}
+function tdDayHtml(){
+  const now = Date.now(), today = nzDayStr(new Date());
+  const ms = tdMeetings().filter(m => nzDayStr(new Date(m.starts_at)) === today);
+  const who = (m) => [m.first_name, m.last_name].filter(Boolean).join(" ") || m.company || "A prospect";
+  const nextId = ms.find(m => Date.parse(m.starts_at) + 15 * 60e3 > now)?.id;
+  let rows = "", nowPlaced = false;
+  const nowRow = `<li class="tdx-now"><span>Now · ${pmTime(new Date())}</span></li>`;
+  ms.forEach(m => {
+    const t = Date.parse(m.starts_at);
+    if (!nowPlaced && t > now){ rows += nowRow; nowPlaced = true; }
+    const past = t + 15 * 60e3 < now;
+    rows += `<li class="${past ? "past" : m.id === nextId ? "next" : ""}"><time>${pmTime(m.starts_at)}</time>
+      <div class="tdx-tl-what"><b>${escapeHtml(who(m))}</b><small>${escapeHtml([m.company && m.company !== who(m) ? m.company : "", m.closer ? `with ${pmPerson(m.closer).split(" ")[0]}` : ""].filter(Boolean).join(" · "))}</small></div>
+      ${!past && m.meet_link ? `<a class="tdx-join" href="${escapeHtml(m.meet_link)}" target="_blank" rel="noopener">Join</a>` : ""}</li>`;
+  });
+  if (ms.length && !nowPlaced) rows += nowRow;
+  const left = ms.filter(m => Date.parse(m.starts_at) + 15 * 60e3 > now).length;
+  return `<section class="tdx-panel">
+    <header><b>Your day</b><span>${ms.length ? `${left} meeting${left === 1 ? "" : "s"} to go` : ""}</span></header>
+    ${ms.length ? `<ol class="tdx-tl">${rows}</ol>` : `<p class="tdx-empty">No meetings today.</p>`}
+  </section>`;
+}
+function tdSoonHtml(){
+  const today = nzDayStr(new Date()), weekOut = Date.now() + 7 * 864e5;
+  const ms = tdMeetings().filter(m => nzDayStr(new Date(m.starts_at)) > today && Date.parse(m.starts_at) < weekOut);
+  if (!ms.length) return "";
+  const who = (m) => [m.first_name, m.last_name].filter(Boolean).join(" ") || m.company || "A prospect";
+  const day = (iso) => new Date(iso).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", weekday: "short" });
+  const date = (iso) => new Date(iso).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland", day: "numeric" });
+  return `<section class="tdx-panel">
+    <header><b>Coming up</b><span>${ms.length} this week</span></header>
+    <ul class="tdx-soon">${ms.slice(0, 5).map(m => `<li data-td-go="meetings"><span class="tdx-cal"><small>${day(m.starts_at)}</small><b>${date(m.starts_at)}</b></span>
+      <div><b>${escapeHtml(who(m))}</b><small>${pmTime(m.starts_at)}${m.company && m.company !== who(m) ? ` · ${escapeHtml(m.company)}` : ""}</small></div></li>`).join("")}</ul>
+    ${ms.length > 5 ? `<button type="button" class="tdx-more" data-td-go="meetings">See all ${ms.length}</button>` : ""}
+  </section>`;
+}
 function renderToday(){
   const root = $("#today-root");
   if (!root) return;
   const me = pmMe();
-  const all = todayItems();
-  const list = all.filter(x => !x.owner || !me || x.owner === me);
+  const list = todayItems().filter(x => x.kind !== "meeting" && (!x.owner || !me || x.owner === me));
   const urgent = list.filter(x => x.tone !== "ok").length;
   const first = (ASSIGNEES[me]?.label || "").split(" ")[0];
   const hour = nzParts(new Date()).h, hello = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
   const dateLine = new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "long" });
   const done = tdDoneCount(), total = done + urgent, pct = total ? done / total : 1;
-  // The header (waves, greeting, ring) is built once so the waves keep flowing; the list redraws.
-  if (!root.querySelector(".td-hero")){
+  // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
+  if (!root.querySelector(".td-hero") || root.querySelector(".td-quick")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
-      <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
+      <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p><nav class="tdx-chips" aria-label="Show"></nav></div>
         <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div></div>
-    </section>
-    <nav class="td-quick" aria-label="Quick jobs">${TD_QUICK.map(([k, label, icon]) => `<button type="button" data-td-q="${k}"><span class="tdq-ico" aria-hidden="true">${icon}</span><span class="tdq-txt"><b>${label}</b><small data-tdq-sub="${k}"></small></span><em class="tdq-num" data-tdq-num="${k}"></em><span class="tdq-go" aria-hidden="true">→</span></button>`).join("")}</nav><div class="td-body"></div>`;
+    </section><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
   }
   root.querySelector(".td-date").textContent = dateLine;
@@ -13036,21 +13074,24 @@ function renderToday(){
   ring.classList.toggle("full", !urgent);
   ring.querySelector(".td-ring-num b").textContent = urgent ? `${done}/${total}` : "✓";
   ring.querySelector(".td-ring-num span").textContent = urgent ? "done today" : "all clear";
-  const row = (x) => `<article class="td-row ${x.tone}">
-      <span class="td-dot" aria-hidden="true"></span>
-      <div class="td-main"><b>${escapeHtml(x.title)}</b>${x.sub ? `<small>${escapeHtml(x.sub)}</small>` : ""}</div>
-      <span class="td-area">${escapeHtml(TODAY_AREAS[x.area] || "")}</span>
-      <div class="td-acts">${x.actions || ""}</div>
-    </article>`;
-  // One list, most important first - no Overdue / Due today headings (Rocky, 26 Nov 2026).
-  const groups = list.length ? `<section class="td-group td-one">${list.map(row).join("")}</section>` : "";
-  tdQuickSync(root);
+  // Filter chips: everything, then each area that has something in it.
+  const areas = Object.keys(TODAY_AREAS).filter(a => list.some(x => x.area === a));
+  if (tdArea !== "all" && !areas.includes(tdArea)) tdArea = "all";
+  root.querySelector(".tdx-chips").innerHTML = list.length > 1 && areas.length > 1 ? [`<button type="button" class="${tdArea === "all" ? "on" : ""}" data-td-area="all">Everything <b>${list.length}</b></button>`,
+    ...areas.map(a => `<button type="button" class="${tdArea === a ? "on" : ""}" data-td-area="${a}" style="--ac:${TD_AREA_STYLE[a]?.c || "#888"}"><i></i>${escapeHtml(TODAY_AREAS[a])} <b>${list.filter(x => x.area === a).length}</b></button>`)].join("") : "";
+  // Most important first; the top one gets the big card.
+  const shown = tdArea === "all" ? list : list.filter(x => x.area === tdArea);
+  const [top, ...rest] = shown;
+  root.querySelector(".tdx-main").innerHTML = top
+    ? `${tdCardHtml(top, true)}${rest.length ? `<h3 class="tdx-h">Then <span>${rest.length}</span></h3><div class="tdx-cards">${rest.map(x => tdCardHtml(x)).join("")}</div>` : ""}`
+    : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
-  root.querySelector(".td-body").innerHTML = groups || `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
+  root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
 }
+
 // Ticking something off: the row flashes green, slides away, the ring fills.
 async function tdComplete(btn, work){
-  const rowEl = btn.closest(".td-row");
+  const rowEl = btn.closest(".td-row, .tdx-card");
   btn.disabled = true;
   if (rowEl){ rowEl.classList.add("done"); tdSpark(btn); }
   try { await work(); } catch(e){ console.warn(e); if (rowEl) rowEl.classList.remove("done"); btn.disabled = false; return; }
@@ -13070,14 +13111,8 @@ function setupToday(){
   if (!root || root.dataset.wired) return;
   root.dataset.wired = "1";
   root.addEventListener("click", async (e) => {
-    const q = e.target.closest("[data-td-q]");
-    if (q){
-      const k = q.dataset.tdQ;
-      if (k === "dialer") return goPage("dialer");
-      if (k === "leads") return goPage("deals");
-      if (k === "pipeline") return goPage("deals");
-      if (k === "clients") return goPage("clients");
-    }
+    const ch = e.target.closest("[data-td-area]");
+    if (ch){ tdArea = ch.dataset.tdArea; return renderToday(); }
     const t = e.target.closest("[data-td-go],[data-td-client],[data-td-done],[data-td-ws],[data-td-task]");
     if (!t) return;
     if (t.dataset.tdGo) return goPage(t.dataset.tdGo);
