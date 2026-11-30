@@ -17,6 +17,8 @@ const TABLES_WITH_CREATED_BY = new Set(["contacts", "cold_calls", "deals", "dial
 const TABLES_WITH_USER_ID = new Set(["dial_prospects", "tasks"]);
 
 const STAGES = [
+  { key: "new_lead", label: "New lead" },
+  { key: "contacted", label: "Contacted" },
   { key: "qualified", label: "Meeting Booked" },
   { key: "no_show", label: "No Show" },
   { key: "proposal", label: "Proposal Meeting" },
@@ -31,6 +33,26 @@ const STAGES = [
   { key: "churned", label: "Churned" },
 ];
 const CLOSED_STAGES = new Set(["closed_won", "closed_won_adhoc", "closed_lost", "disqualified", "ghosted", "churned"]);
+// Leads before any meeting (Rocky, 30 Nov 2026): Mr Priceless's own Facebook /
+// Instagram lead-form enquiries land here as deals (sql/135, lead_source 'meta').
+const LEAD_STAGES = new Set(["new_lead", "contacted"]);
+const META_SVG = `<svg class="meta-logo" viewBox="0 0 36 24" aria-label="Meta" role="img"><path fill="#0866FF" d="M7.6 2C3.4 2 .9 7.4.9 12.3c0 4.2 1.9 7.9 5.6 7.9 2.9 0 4.8-1.9 7.6-6.6l1.6-2.7.3-.4.3.5 1.9 3.2c2.4 4 4.4 6 7.6 6 3.8 0 5.8-3.6 5.8-8 0-5.4-2.6-10.2-7-10.2-2.8 0-5 2-7.6 5.8C14.4 3.9 12.2 2 7.6 2zm.4 3.6c2.2 0 3.7 1.6 5.5 4.4l-1.4 2.3c-2.4 3.9-3.4 4.6-4.7 4.6-1.6 0-2.5-1.5-2.5-4.3 0-3.5 1.4-7 3.1-7zm16.7.2c1.9 0 3.3 2.4 3.3 6.8 0 2.6-.9 4-2.4 4-1.4 0-2.2-.9-4.3-4.4l-1.7-2.9C21.2 7 22.6 5.8 24.7 5.8z"/></svg>`;
+const isMetaDeal = (d) => !!d && d.lead_source === "meta";
+const isLeadDeal = (d) => !!d && !!(d.inbound_lead_id || d.lead_source);
+// Stats count every deal as a booked meeting - except leads still waiting for
+// one, and leads dropped without ever getting one.
+function dealIsMeeting(d){
+  if (LEAD_STAGES.has(d.stage)) return false;
+  if (!isLeadDeal(d)) return true;
+  const hist = Array.isArray(d.stage_history) ? d.stage_history.map(h => h && h.stage) : [];
+  return [d.stage, ...hist].some(st => st && !LEAD_STAGES.has(st) && !["disqualified", "closed_lost", "ghosted"].includes(st));
+}
+// When the meeting was booked: for a lead, when it left the lead stages.
+function dealBookedAt(d){
+  if (!isLeadDeal(d)) return d.created_at;
+  const h = (Array.isArray(d.stage_history) ? d.stage_history : []).find(x => x && !LEAD_STAGES.has(x.stage));
+  return h?.at || d.stage_changed_at || d.created_at;
+}
 // Closed Won Adhoc = one-off jobs. They count as wins everywhere (win rate,
 // stats) but never as MRR, and stay out of Commission / auto-Client creation.
 const ADHOC_STAGE = "closed_won_adhoc";
@@ -672,6 +694,8 @@ function seedDemo(){
   const deal1 = uid();
   const dealKauriRevShare = uid();
   state.deals = [
+    { id:uid(), contact_id:null, contact_name:"Dean Harris", title:"Harris Built", contract_type:"retainer", value:0, stage:"new_lead", source:"inbound", lead_source:"meta", meta_lead_id:"demo1", notes:"", created_at:new Date(Date.now()-8*60e3).toISOString(), updated_at:new Date().toISOString(), lead_info:{ form:"Free growth call", ad:"Builders - 10 quote guarantee", came_in:new Date(Date.now()-8*60e3).toISOString(), phone:"+64 21 555 0199", answers:[{ q:"What trade are you in?", a:"Builder" }, { q:"How many jobs do you want a month?", a:"4-6" }, { q:"How big is your team?", a:"2-5" }] } },
+    { id:uid(), contact_id:null, contact_name:"Kim Tuhoe", title:"Tuhoe Concrete", contract_type:"retainer", value:0, stage:"contacted", source:"inbound", lead_source:"meta", meta_lead_id:"demo2", notes:"", created_at:new Date(Date.now()-5*3600e3).toISOString(), updated_at:new Date().toISOString(), lead_info:{ form:"Free growth call", came_in:new Date(Date.now()-5*3600e3).toISOString(), answers:[{ q:"How many jobs do you want a month?", a:"10+" }] } },
     { id:deal1, contact_id:c1, contact_name:"Aroha Ngata", title:"Kauri - Full funnel rebuild", contract_type:"profit_share", percentage:15, value:0, stage:"negotiation", assignee:"rocky", notes:"", created_at:new Date(Date.now()-86400e3*14).toISOString(), updated_at:new Date().toISOString() },
     { id:uid(), contact_id:c2, contact_name:"Ben Whitfield", title:"Summit Dental - Meta Ads retainer", contract_type:"retainer", value:2200, stage:"qualified", assignee:"max", notes:"", created_at:new Date(Date.now()-86400e3*20).toISOString(), updated_at:new Date().toISOString() },
     { id:uid(), contact_id:c3, contact_name:"Priya Chand", title:"Chand Legal - SEO + Ads", contract_type:"retainer", value:3600, stage:"proposal", assignee:"rocky", notes:"", created_at:new Date(Date.now()-86400e3*1).toISOString(), updated_at:new Date().toISOString() },
@@ -1788,7 +1812,7 @@ const MAIN_NAV = [
   // onboarding sits on the client board, and lead calling (leads now go to the clients' app)
   // folds under Clients > More. Off-menu pages still open from the search bar.
   { key: "sales", label: "Sales", icon: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>',
-    pages: [["dialer", "Dialler"], ["meetings", "Meetings"], ["deals", "Pipeline"], ["inbound-leads", "Inbound leads"]] }, // Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
+    pages: [["dialer", "Dialler"], ["meetings", "Meetings"], ["deals", "Pipeline"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
   // Onboarding is its own section again (Rocky, 26 Nov 2026: "such an integral part of what we do").
   { key: "onboarding", label: "Onboarding", delivery: true, icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
     pages: [["onboarding", "Onboarding"]] },
@@ -1932,7 +1956,7 @@ function mainNavRender(){
       if (key === "leads") return state.clientLeads.filter(l => lqDue(l) && !lqWithClient(l)).length;
       if (key === "plastering") return plNewCount();
       if (key === "ads") return Number($("#nav-ads-count")?.textContent) || 0;
-      if (key === "sales") return sfDue().length + (inbNewCount() || 0);
+      if (key === "sales") return sfDue().length + state.deals.filter(d => d.stage === "new_lead").length;
     } catch(e){}
     return 0;
   };
@@ -1958,7 +1982,6 @@ const FIT_PAGES = {
   workshops: ["#ws-board-wrap"],
   "ads-month": ["#am-root"],
   "plastering-leads": ["#pl-root"],
-  "inbound-leads": ["#inb-root"],
   "content-library": ["#vs-root"],
   reporting: ["#rp-client-list"],
   employees: ["#emp-root"],
@@ -2289,6 +2312,15 @@ async function bookMeeting(name, phone, person, extra={}){
   });
   return deal;
 }
+// A Facebook lead booked from its deal: the same deal moves to Meeting Booked.
+async function bookLeadDeal(d, person){
+  const before = d.stage;
+  const patch = { stage: "qualified", assignee: person || d.assignee || null, source: "inbound", deal_date: localDayStr(), updated_at: new Date().toISOString() };
+  if (!Number(d.value)) patch.value = 1500;
+  const deal = await DataLayer.update("deals", d.id, patch);
+  if (deal) await onDealStageChanged(deal, before);
+  return deal;
+}
 function renderMeetingsPipeline(){
   const tbody = $("#meetings-pipeline-tbody");
   if (!tbody) return;
@@ -2392,6 +2424,8 @@ function openBookMeeting(pre = {}){
   $("#book-meeting-time").innerHTML = `<option value="">Pick a time</option>` + PM_TIMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
   const form = $("#book-meeting-form");
   if (pre.x != null){ form.dataset.x = pre.x; form.dataset.y = pre.y; }
+  form.dataset.dealId = pre.dealId || "";
+  if (pre.source && $("#book-meeting-source")) $("#book-meeting-source").value = pre.source;
   renderBookAvail();
   renderBookingText();
   openModal("book-meeting-modal");
@@ -2465,8 +2499,10 @@ async function submitBookMeeting(e){
     const x = form.dataset.x ? Number(form.dataset.x) : btnRect.left + btnRect.width / 2;
     const y = form.dataset.y ? Number(form.dataset.y) : btnRect.top + btnRect.height / 2;
     delete form.dataset.x; delete form.dataset.y;
-    const deal = await bookMeeting(name, phone, person, { company, email, stage: "qualified", source });
+    const leadDeal = form.dataset.dealId ? state.deals.find(d => d.id === form.dataset.dealId) : null;
+    const deal = leadDeal ? await bookLeadDeal(leadDeal, person) : await bookMeeting(name, phone, person, { company, email, stage: "qualified", source });
     if (!deal) return;
+    form.dataset.dealId = "";
     const meeting = await createPrecallMeeting({
       deal_id: deal.id, contact_id: deal.contact_id || null, first_name: first, last_name: last, business_name: company,
       email, phone: toE164NZ(phone), closer, closer_email: closerEmail, setter: person, setter_email: personEmail(person),
@@ -3301,13 +3337,13 @@ function renderDealStageCol(stage){
         const netValue = dealNetValue(d);
         return `
         <div class="deal-card" draggable="true" data-id="${d.id}" data-action="view-deal">
-          <h5>${escapeHtml(d.title)}</h5>
-          <div class="deal-contact">${escapeHtml(d.contact_name||"No contact")}${d.deal_date ? ` · ${escapeHtml(new Date(d.deal_date + "T00:00:00").toLocaleDateString("en-NZ", { month: "short", year: "numeric" }))}` : ""}</div>
+          <h5>${isMetaDeal(d) ? `<span class="deal-meta" title="Facebook / Instagram lead form">${META_SVG}</span>` : ""}${escapeHtml(d.title)}</h5>
+          <div class="deal-contact">${escapeHtml(d.contact_name||"No contact")}${LEAD_STAGES.has(d.stage) ? ` · ${escapeHtml(timeAgo(d.created_at))}` : d.deal_date ? ` · ${escapeHtml(new Date(d.deal_date + "T00:00:00").toLocaleDateString("en-NZ", { month: "short", year: "numeric" }))}` : ""}</div>
           ${extraContacts.length ? `<div class="deal-extra-contacts">${extraContacts.map(dc => `${escapeHtml(dc.role||"Contact")}: ${escapeHtml(dc.name)}`).join(", ")}</div>` : ""}
           <div class="deal-card-foot">
             <span class="deal-value">${dealValueLabel(d)}</span>
             ${d.assignee && ASSIGNEES[d.assignee] ? `<span class="badge ${ASSIGNEES[d.assignee].cls}">${ASSIGNEES[d.assignee].label}</span>` : ""}
-            ${callButtonHtml(primaryContact?.phone, primaryContact?.name || d.contact_name)}
+            ${callButtonHtml(primaryContact?.phone || d.lead_info?.phone, primaryContact?.name || d.contact_name)}
             <button class="icon-btn deal-month-btn" data-action="deal-month-pick" data-id="${d.id}" title="Move to a month">${ICONS.calendar}</button>
           </div>
           ${netValue != null ? `<div class="deal-net-value">Net ${fmtMoney(netValue)}/mo after ${fmtMoney(d.commission_initial_amount)} commission</div>` : ""}
@@ -3427,6 +3463,20 @@ function renderDealDetail(deal){
     if (a){ assigneeEl.textContent = a.label; assigneeEl.className = `badge ${a.cls}`; }
   }
   $$("#deal-detail-source button").forEach(b => b.classList.toggle("active", b.dataset.source === dealSource(deal)));
+  const leadEl = $("#deal-detail-lead");
+  if (leadEl){
+    const li = deal.lead_info || null;
+    leadEl.hidden = !li && !isMetaDeal(deal);
+    if (!leadEl.hidden){
+      const txt = (v) => Array.isArray(v) ? v.join(", ") : String(v ?? "");
+      const ans = (Array.isArray(li?.answers) ? li.answers : []).filter(a => a && a.q && txt(a.a).trim());
+      leadEl.innerHTML = `<h3 class="dd-lead-h">${isMetaDeal(deal) ? META_SVG : ""}<span>${isMetaDeal(deal) ? "Facebook lead" : "Lead form"}</span></h3>
+        <p class="dd-lead-sub">${[li?.form, li?.came_in ? `came in ${timeAgo(li.came_in)}` : ""].filter(Boolean).map(escapeHtml).join(" · ")}</p>
+        ${LEAD_STAGES.has(deal.stage) ? `<button type="button" class="btn gold dd-lead-book" data-dd-book="${deal.id}">Book a meeting</button>` : ""}
+        ${ans.length ? `<dl class="dd-lead-ans">${ans.map(a => `<div><dt>${escapeHtml(a.q)}</dt><dd>${escapeHtml(txt(a.a))}</dd></div>`).join("")}</dl>` : ""}
+        ${li?.ad || li?.campaign ? `<p class="dd-lead-ad"><b>Ad</b> ${escapeHtml(li.ad || li.campaign)}</p>` : ""}`;
+    }
+  }
 
   const activity = dealActivityFor(deal.id);
   const lastCall = activity[0];
@@ -7995,7 +8045,7 @@ let winChanceCache = { key: "", map: {} };
 function stageWinChances(){
   const key = state.deals.length + ":" + state.deals.reduce((t, d) => t + (d.stage || "").length + ((d.stage_history || []).length * 7), 0);
   if (winChanceCache.key === key) return winChanceCache.map;
-  const finished = state.deals.filter(d => WIN_STAGES.has(d.stage) || LOSS_STAGES.has(d.stage));
+  const finished = state.deals.filter(d => dealIsMeeting(d) && (WIN_STAGES.has(d.stage) || LOSS_STAGES.has(d.stage)));
   const map = {};
   Object.entries(WIN_PRIORS).forEach(([stage, prior]) => {
     const seen = finished.filter(d => dealStagesVisited(d).has(stage));
@@ -8068,7 +8118,7 @@ async function onDealStageChanged(deal, before){
     if (error) supabase.from("deals").update({ stage_changed_at: now }).eq("id", deal.id).then(() => {});
   });
   deal.stage_changed_at = now; deal.stage_history = hist;
-  if (ATTEND_ASK_STAGES.has(deal.stage) && deal.attended_meeting == null && !dealSatBefore(deal)) askAttended([deal]);
+  if (ATTEND_ASK_STAGES.has(deal.stage) && deal.attended_meeting == null && !dealSatBefore(deal) && dealIsMeeting(deal)) askAttended([deal]);
   if (!NURTURE_STAGES.has(deal.stage) || NURTURE_STAGES.has(before)) return;
   await saveNurture(deal, { started_at: now, pos: 0, sent: [], stopped: false });
   // The six-month re-engage, as a task so it lands in Tasks too.
@@ -8554,7 +8604,6 @@ function cmdSearch(q){
   add("Page", cmdPages().map(p => ({ ...p, s: score(p.label, p.sub + " " + p.label) })), 4);
   if (delivery) add("Client", state.clients.map(c => ({ label: c.name, sub: [CLIENT_STAGE_MAP[c.stage]?.label, c.phone ? formatPhone(c.phone) : ""].filter(Boolean).join(" · "), s: Math.max(score(c.name, c.email, c.website), phoneHit(c.phone)), run: () => cmdAct("view-client", c.id) })));
   add("Lead", state.clientLeads.map(l => { const c = state.clients.find(x => x.id === l.client_id); return { label: l.name || "No name", sub: [c?.name, LQ_STATUS_LABEL[l.follow_status || "new"], l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.email), phoneHit(l.phone)), run: () => { lqSel = l.id; lqPending = null; goPage("lead-queue"); renderLeadQueue(); } }; }));
-  add("Inbound", (inbLeads || []).map(l => ({ label: l.name || "No name", sub: ["Inbound lead", l.business, l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.business, l.email), phoneHit(l.phone)), run: () => { inbFilter = "all"; goPage("inbound-leads"); renderInboundLeads(); cmdFlash(`[data-inb-id="${l.id}"]`); } })));
   add("Plastering", (plLeads || []).map(l => ({ label: l.name, sub: ["Plastering lead", l.suburb, l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.suburb, l.email), phoneHit(l.phone)), run: () => { plQ = ""; plStageM = plStatusOf(l); goPage("plastering-leads"); renderPlasteringLeads(); cmdFlash(`[data-pl-id="${l.id}"]`); plDrawer = "lead:" + l.id; plDrawerRender(); } })));
   add("Prospect", state.prospects.map(p => ({ label: p.name || p.company || "Prospect", sub: [p.company && p.company !== p.name ? p.company : "", p.region, p.phone].filter(Boolean).join(" · "), s: Math.max(score(p.name, p.company), phoneHit(p.phone)), run: () => { goPage("dialer"); setTimeout(() => cmdAct("edit-prospect", p.id), 150); } })));
   add("Meeting", state.meetings.map(m => ({ label: pmName(m), sub: [m.business_name, new Date(m.starts_at).toLocaleDateString("en-NZ", { day: "numeric", month: "short" }) + " " + pmTime(m.starts_at), m.status === "cancelled" ? "cancelled" : ""].filter(Boolean).join(" · "), s: Math.max(score(pmName(m), m.business_name, m.email), phoneHit(m.phone)), run: () => { goPage("meetings"); setTimeout(() => openTimeline(m), 150); } })));
@@ -12865,12 +12914,12 @@ function todayItems(){
 
   // New Mr Priceless enquiries from the Meta lead forms (one row).
   safe(() => {
-    const fresh = (inbLeads || []).filter(l => l.status === "new");
+    const fresh = state.deals.filter(d => d.stage === "new_lead");
     if (!fresh.length) return;
-    const oldest = Math.min(...fresh.map(l => Date.parse(l.created_at) || now));
+    const oldest = Math.min(...fresh.map(d => Date.parse(d.created_at) || now));
     items.push({ prio: 2, area: "sales", owner: null, tone: now - oldest > 3600e3 ? "bad" : "warn", at: oldest,
-      title: `${fresh.length} new inbound lead${fresh.length === 1 ? "" : "s"} to call`, sub: "From the Mr Priceless Facebook / Instagram lead forms",
-      actions: go("Open inbound leads", "inbound-leads", "gold") });
+      title: `${fresh.length} new lead${fresh.length === 1 ? "" : "s"} to call`, sub: "In the Pipeline, from the Mr Priceless Facebook / Instagram lead forms",
+      actions: go("Open the pipeline", "deals", "gold") });
   });
 
   // One list in order of priority (Rocky, 26 Nov 2026): money, new leads, meeting
@@ -12887,7 +12936,7 @@ let tdWaves = null;
 // The big one-click jobs at the top of Today, each with a live number.
 const TD_QUICK = [
   ["dialer", "Start dialling", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`],
-  ["inbound", "Inbound leads", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>`],
+  ["leads", "New leads", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>`],
   ["clients", "Clients", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>`],
   ["pipeline", "Pipeline", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg>`],
 ];
@@ -12899,8 +12948,8 @@ function tdQuickSync(root){
   const safe = (f, d) => { try { return f(); } catch(e){ return d; } };
   const fresh = safe(() => state.prospects.filter(p => !p.last_called_at && !p.last_outcome).length, 0);
   set("dialer", "", fresh ? `${fresh} never called yet` : "Pick up where you left off");
-  const inb = safe(() => inbNewCount(), 0);
-  set("inbound", inb ? String(inb) : "", inb ? `new to call` : "All called");
+  const inb = safe(() => state.deals.filter(d => d.stage === "new_lead").length, 0);
+  set("leads", inb ? String(inb) : "", inb ? `new to call` : "All called");
   const live = safe(() => state.clients.filter(c => !c.is_test && !inOnboardingSection(c) && c.stage !== "churned"), []);
   const avg = safe(() => clientAvgCPL(), null);
   const needYou = safe(() => live.filter(c => pfHealth(c, avg).band === "bad").length, 0);
@@ -13006,7 +13055,7 @@ function setupToday(){
     if (q){
       const k = q.dataset.tdQ;
       if (k === "dialer") return goPage("dialer");
-      if (k === "inbound") return goPage("inbound-leads");
+      if (k === "leads") return goPage("deals");
       if (k === "pipeline") return goPage("deals");
       if (k === "clients") return goPage("clients");
     }
@@ -16264,332 +16313,6 @@ function apSeedDemo(){
   state.apBrands = [{ client_id: reviewJob.client_id, voice: "Friendly and straight-talking, a bit of Kiwi humour", colours: "Navy and orange", logo_url: null, reference_image_urls: [], do_not_say: "Cheapest; 24/7" }];
 }
 
-/* ───────── Inbound leads (Mr Priceless's own Meta lead forms) ───────── */
-// Enquiries from Mr Priceless's Facebook / Instagram lead forms (Meta's Leads
-// Center), copied into inbound_leads every 5 minutes by sync-meta-leads
-// (sql/116) from the page(s) picked here. Loads its own rows and stays live
-// with its own listener, like Plastering leads. Delete removes a lead for good.
-const INB_STATUSES = [["new", "New"], ["contacted", "Contacted"], ["booked", "Meeting booked"], ["not_a_fit", "Not a fit"], ["lost", "Lost"]];
-const INB_OPEN = new Set(["new", "contacted"]);
-const INB_FILTERS = [["open", "To do"], ...INB_STATUSES, ["all", "All"]];
-let inbLeads = null, inbSettings = null, inbLoading = false, inbLoadErr = "", inbLive = false, inbFilter = "open", inbBound = false, inbBusy = "", inbPages = null, inbSetupOpen = false;
-function inbDemo(){
-  const ago = (m) => new Date(Date.now() - m * 60e3).toISOString();
-  inbSettings = { page_ids: ["111"], pages: [{ id: "111", name: "Mr Priceless" }], last_ok_at: ago(3), last_error: null };
-  return [
-    { id: "inb-1", created_at: ago(8), name: "Dean Harris", phone: "+64 21 555 0187", email: "dean@harrisbuilt.co.nz", business: "Harris Built", ad_name: "Builders - more quotes video", form_name: "Free growth call", answers: [{ q: "What trade are you in?", a: "Builder" }, { q: "How many jobs do you want a month?", a: "4-6" }, { q: "Monthly revenue", a: "$50k - $100k" }], status: "new" },
-    { id: "inb-2", created_at: ago(60 * 5), name: "Kim Tuhoe", phone: "+64 27 555 0110", email: "kim@tuhoeconcrete.nz", business: "Tuhoe Concrete", ad_name: "Concreters - 10 quote guarantee", form_name: "Free growth call", answers: [{ q: "What trade are you in?", a: "Concreting" }, { q: "How many jobs do you want a month?", a: "10+" }], status: "contacted", notes: "Call back Monday 10am" },
-    { id: "inb-3", created_at: ago(60 * 30), name: "Sam Lee", phone: "+61 412 555 019", email: "", business: "", ad_name: "AU - Painters", form_name: "Free growth call", answers: [{ q: "What trade are you in?", a: "Painter" }], status: "booked" },
-  ];
-}
-async function inbLoad(){
-  if (!IS_CONFIGURED){ if (!inbLeads) inbLeads = inbDemo(); return; }
-  if (inbLoading) return;
-  inbLoading = true;
-  try {
-    const [l, s] = await Promise.all([
-      supabase.from("inbound_leads").select("*").order("created_at", { ascending: false }).limit(1000),
-      supabase.from("inbound_settings").select("*").eq("id", 1).maybeSingle(),
-    ]);
-    if (l.error) inbLoadErr = /relation|does not exist/i.test(l.error.message || "") ? "Inbound leads are still being set up. Refresh in a few minutes." : "Couldn't load the inbound leads. Refresh to try again.";
-    else { inbLeads = l.data || []; inbLoadErr = ""; }
-    inbSettings = s.data || { page_ids: [], pages: [] };
-  } finally { inbLoading = false; }
-  if (!inbLive && !inbLoadErr){
-    inbLive = true;
-    supabase.channel("inb-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "inbound_leads" }, () => {
-        inbLoad().then(() => { if (state.page === "inbound-leads") renderInboundLeads(); mainNavRender(); });
-      })
-      .subscribe();
-  }
-}
-function inbNewCount(){
-  if (inbLeads === null){ if (!inbLoading && !inbLoadErr) inbLoad().then(() => mainNavRender()); return 0; }
-  return inbLeads.filter(l => l.status === "new").length;
-}
-async function inbCall(body){
-  if (!IS_CONFIGURED) return body.action === "pages" ? { pages: [{ id: "111", name: "Mr Priceless" }, { id: "222", name: "Mr Priceless AU" }] } : { saved: 0 };
-  const { data, error } = await supabase.functions.invoke("sync-meta-leads", { body });
-  return error ? { error: error.message || "Couldn't reach the CRM server." } : (data || {});
-}
-// Inbound leads as a pipeline board (Rocky, 30 Nov 2026: "like the plastering"):
-// same look as Priceless leads (plx-* styles) - a dark header with numbers +
-// search, a flow bar, a column per stage (drag to move), slim cards, and the
-// whole lead in a side panel. Phones get stage tabs.
-const INB_COLORS = { new: "#c99a1e", contacted: "#3d6b96", booked: "#2f7d4f", not_a_fit: "#8a6a9c", lost: "#a39c8c" };
-const INB_HINTS = { new: "Call these first", contacted: "Spoken to - get them booked", booked: "On the calendar", not_a_fit: "Not for us", lost: "Didn't go ahead" };
-const INB_TRADE_Q = /trade|industry|what do you do/i;
-let inbQ = "", inbStageM = (() => { try { return localStorage.getItem("mp_inb_stage") || "new"; } catch(e){ return "new"; } })(), inbDrawer = null, inbDrag = null, inbDraggedAt = 0;
-const inbStatusOf = (l) => INB_STATUSES.some(([s]) => s === l.status) ? l.status : "new";
-const inbTrade = (l) => (l.answers || []).find(x => INB_TRADE_Q.test(x.q) && x.a)?.a || "";
-function inbCardHtml(l){
-  const tel = String(l.phone || "").replace(/[^\d+]/g, ""), st = inbStatusOf(l);
-  const name = String(l.name || "No name given").replace(/\s*\+?\d[\d\s]{6,}$/, "").trim() || "No name given";
-  const initials = name.split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "?";
-  const sub = [l.business, inbTrade(l)].filter(Boolean).join(" · ");
-  const rest = (l.answers || []).filter(x => !INB_TRADE_Q.test(x.q) && x.a).slice(0, 2);
-  const stale = st === "contacted" ? Math.floor((Date.now() - (Date.parse(l.updated_at || l.created_at) || Date.now())) / 864e5) : 0;
-  return `<article class="plx-card st-${st}" data-inb-id="${escapeHtml(l.id)}" tabindex="0" style="--sc:${INB_COLORS[st]}">
-    <div class="plx-c-top">
-      <span class="plx-av" style="--c:${plAvColor(name)}">${escapeHtml(initials)}</span>
-      <div class="plx-c-who"><h3 title="${escapeHtml(name)}">${escapeHtml(name)}</h3>${sub ? `<span title="${escapeHtml(sub)}">${escapeHtml(sub)}</span>` : ""}</div>
-      <time title="${escapeHtml(lqTime(l.created_at))}">${escapeHtml(plAgoShort(l.created_at))}</time>
-    </div>
-    ${rest.length ? `<p class="plx-c-msg">${rest.map(x => `<b>${escapeHtml(x.q.replace(/\?$/, ""))}:</b> ${escapeHtml(x.a)}`).join(" · ")}</p>` : ""}
-    <div class="plx-c-foot"><div class="plx-chips">
-      ${l.form_name ? `<span class="plx-chip" title="Lead form">${escapeHtml(l.form_name)}</span>` : ""}
-      ${stale >= 3 ? `<span class="plx-stale" title="Nothing updated for ${stale} days">Chase · ${stale}d</span>` : ""}
-      ${l.notes ? `<span class="plx-note" title="${escapeHtml(l.notes)}">${PL_NOTE_SVG}</span>` : ""}
-      </div>${tel && st !== "lost" && st !== "not_a_fit" ? `<a class="plx-call${st === "new" ? " hot" : ""}" href="tel:${escapeHtml(tel)}" title="Call ${escapeHtml(name)}" aria-label="Call ${escapeHtml(name)}">${PL_CALL_SVG}</a>` : ""}
-    </div>
-  </article>`;
-}
-function inbLeadHtml(l){
-  const tel = String(l.phone || "").replace(/[^\d+]/g, "");
-  const facts = [["Business", l.business], ["Trade", inbTrade(l)], ["Came in", lqTime(l.created_at)], ["Ad", l.ad_name], ["Form", l.form_name], ["Email", l.email]].filter(([, v]) => v);
-  const answers = (l.answers || []).filter(x => x.a && !INB_TRADE_Q.test(x.q));
-  return `<header class="pld-head"><h3>${escapeHtml(l.name || "Lead")}</h3><button type="button" class="pld-x" data-inb-close aria-label="Close">×</button></header>
-    <div class="pld-body pll" data-inbd-id="${escapeHtml(l.id)}">
-      <div class="pll-acts">
-        ${tel ? `<a class="pll-call" href="tel:${escapeHtml(tel)}">${PL_CALL_SVG}${escapeHtml(l.phone)}</a>` : ""}
-        <div class="pll-row"><button type="button" class="pll-ghost inb-bookbtn" data-inbd-book>Book a meeting</button>${tel ? `<a class="pll-ghost" href="sms:${escapeHtml(tel)}">Text</a>` : ""}${l.email ? `<a class="pll-ghost" href="mailto:${escapeHtml(l.email)}">Email</a>` : ""}</div>
-      </div>
-      ${answers.length ? `<section class="pll-sec"><h4>What they told us</h4><dl class="pll-facts">${answers.map(x => `<div><dt>${escapeHtml(x.q)}</dt><dd>${escapeHtml(x.a)}</dd></div>`).join("")}</dl></section>` : ""}
-      ${facts.length ? `<dl class="pll-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>` : ""}
-      <section class="pll-sec"><h4>Stage</h4><div class="pll-stages">${INB_STATUSES.map(([k, t]) => `<button type="button" class="${k === inbStatusOf(l) ? "on " : ""}st-${k}" data-inbd-stage="${k}">${t}</button>`).join("")}</div></section>
-      <section class="pll-sec"><h4>Notes</h4><textarea data-inbd-notes rows="4" placeholder="Call back time, what they said, anything else">${escapeHtml(l.notes || "")}</textarea></section>
-      <button type="button" class="pld-hide" data-inbd-delete>Delete this lead</button>
-    </div>`;
-}
-function inbDrawerRender(){
-  let d = $("#inb-drawer");
-  const l = inbDrawer && (inbLeads || []).find(x => x.id === inbDrawer);
-  if (!l){ inbDrawer = null; if (d){ d.classList.remove("open"); setTimeout(() => { if (!inbDrawer) d.hidden = true; }, 220); } return; }
-  if (!d){
-    d = document.createElement("div"); d.id = "inb-drawer"; d.className = "pl-drawer";
-    d.innerHTML = `<div class="pld-scrim" data-inb-close></div><aside class="pld-panel" role="dialog" aria-modal="true" aria-label="Lead"></aside>`;
-    document.body.appendChild(d);
-    d.addEventListener("click", async (e) => {
-      if (e.target.closest("[data-inb-close]")){ inbDrawer = null; return inbDrawerRender(); }
-      const id = e.target.closest("[data-inbd-id]")?.dataset.inbdId, lead = (inbLeads || []).find(x => x.id === id);
-      if (!lead) return;
-      const st = e.target.closest("[data-inbd-stage]");
-      if (st){ await inbSave(id, { status: st.dataset.inbdStage }); inbDrawerRender(); return renderInboundLeads(); }
-      if (e.target.closest("[data-inbd-book]")){ inbDrawer = null; inbDrawerRender(); return openBookMeetingModalFromProspect({ name: lead.name || "", phone: lead.phone || "", company: lead.business || "", email: lead.email || "", source: "Inbound lead" }); }
-      if (e.target.closest("[data-inbd-delete]")){ const n = (inbLeads || []).length; await inbDelete(id); if ((inbLeads || []).length < n){ inbDrawer = null; inbDrawerRender(); } }
-    });
-    d.addEventListener("change", (e) => {
-      const id = e.target.closest("[data-inbd-id]")?.dataset.inbdId;
-      if (id && e.target.matches("[data-inbd-notes]")) inbSave(id, { notes: e.target.value.trim() || null }).then(renderInboundLeads);
-    });
-  }
-  d.hidden = false; d.querySelector(".pld-panel").innerHTML = inbLeadHtml(l);
-  requestAnimationFrame(() => d.classList.add("open"));
-}
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && inbDrawer){ inbDrawer = null; inbDrawerRender(); } });
-// Drag a card to another column (mouse after 6px, touch after a press-and-hold), like Priceless leads.
-function inbBindDrag(root){
-  let pend = null;
-  const start = (card, x, y) => {
-    const r = card.getBoundingClientRect(), ghost = card.cloneNode(true);
-    ghost.classList.add("pl-ghost"); Object.assign(ghost.style, { width: r.width + "px", left: r.left + "px", top: r.top + "px" });
-    document.body.appendChild(ghost); card.classList.add("pl-dragging"); document.body.classList.add("pl-is-dragging");
-    inbDrag = { id: card.dataset.inbId, ghost, dx: x - r.left, dy: y - r.top, over: null };
-  };
-  const move = (x, y) => {
-    const d = inbDrag; d.ghost.style.left = (x - d.dx) + "px"; d.ghost.style.top = (y - d.dy) + "px";
-    d.ghost.style.display = "none"; const col = document.elementFromPoint(x, y)?.closest?.("#inb-root [data-inb-col]"); d.ghost.style.display = "";
-    if (col !== d.over){ d.over?.classList.remove("pl-over"); col?.classList.add("pl-over"); d.over = col; }
-    const board = root.querySelector(".plx-board");
-    if (board){ const br = board.getBoundingClientRect(); if (x > br.right - 60) board.scrollLeft += 14; else if (x < br.left + 60) board.scrollLeft -= 14; }
-  };
-  const end = () => {
-    if (pend){ clearTimeout(pend.t); pend = null; }
-    if (!inbDrag) return;
-    const d = inbDrag; inbDrag = null; inbDraggedAt = Date.now();
-    document.body.classList.remove("pl-is-dragging"); d.ghost.remove(); d.over?.classList.remove("pl-over");
-    const to = d.over?.dataset.inbCol, l = (inbLeads || []).find(x => x.id === d.id);
-    if (to && l && inbStatusOf(l) !== to){ inbSave(d.id, { status: to }).then(renderInboundLeads); }
-    renderInboundLeads();
-  };
-  root.addEventListener("pointerdown", (e) => {
-    const card = e.target.closest(".plx-card");
-    if (!card || plNarrow() || e.button > 0 || e.target.closest("a,button,select,textarea,input,label")) return;
-    pend = { card, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", t: null };
-    if (pend.touch) pend.t = setTimeout(() => { if (pend){ start(pend.card, pend.x, pend.y); navigator.vibrate?.(15); } }, 320);
-  });
-  addEventListener("pointermove", (e) => {
-    if (inbDrag){ e.preventDefault(); move(e.clientX, e.clientY); return; }
-    if (!pend) return;
-    const moved = Math.hypot(e.clientX - pend.x, e.clientY - pend.y);
-    if (pend.touch){ if (moved > 10){ clearTimeout(pend.t); pend = null; } return; }
-    if (moved > 6){ start(pend.card, pend.x, pend.y); pend = null; move(e.clientX, e.clientY); }
-  }, { passive: false });
-  addEventListener("pointerup", end); addEventListener("pointercancel", end);
-  addEventListener("touchmove", (e) => { if (inbDrag) e.preventDefault(); }, { passive: false });
-}
-// Connecting Meta: pick the Facebook page the leads come from.
-function inbSetupHtml(){
-  const st = inbSettings || {}, picked = st.page_ids || [];
-  const connected = picked.length && !st.last_error;
-  if (connected && !inbSetupOpen){
-    return `<div class="inb-status ok"><span><i></i>Connected to ${escapeHtml((st.pages || []).filter(p => picked.includes(p.id)).map(p => p.name).join(", ") || "your Facebook page")} · checks every 5 minutes${st.last_ok_at ? ` · last checked ${escapeHtml(lqTime(st.last_ok_at))}` : ""}</span><span class="inb-status-acts"><button type="button" class="btn ghost" data-inb-sync>${inbBusy === "sync" ? "Checking…" : "Check now"}</button><button type="button" class="btn ghost" data-inb-setup>Change page</button></span></div>`;
-  }
-  const pages = inbPages || st.pages || [];
-  return `<section class="inb-setup">
-    <h3>${!picked.length ? "Connect your Facebook lead forms" : st.last_error ? "Fix the Meta connection" : "Change the Facebook page"}</h3>
-    ${st.last_error ? `<p class="inb-err">${escapeHtml(st.last_error)}</p>` : `<p>Pick the Facebook page your Mr Priceless ads run from. Every lead from its lead forms then lands here within 5 minutes, plus the last 90 days.</p>`}
-    <p class="inb-hint"><b>Don't see the Mr Priceless page?</b> It has to be shared with our Meta system user first: Meta Business Settings → Accounts → Pages → Mr Priceless → Assign people → pick the system user → turn on full control. Then press Refresh the list.</p>
-    ${pages.length ? `<div class="inb-pages">${pages.map(p => `<label class="inb-page"><input type="checkbox" value="${escapeHtml(p.id)}" ${picked.includes(p.id) ? "checked" : ""}> ${escapeHtml(p.name)}</label>`).join("")}</div>
-      <div class="inb-setup-acts"><button type="button" class="btn gold" data-inb-pick>${inbBusy === "pick" ? "Connecting…" : "Use these pages"}</button><button type="button" class="btn ghost" data-inb-pages>${inbBusy === "pages" ? "Looking…" : "Refresh the list"}</button>${picked.length ? `<button type="button" class="btn ghost" data-inb-setup-close>Cancel</button>` : ""}</div>`
-      : `<div class="inb-setup-acts"><button type="button" class="btn gold" data-inb-pages>${inbBusy === "pages" ? "Looking…" : "Find my Facebook pages"}</button></div>
-         <p class="inb-hint">If no pages show up, the Meta token needs lead access first - Rocky has the setup steps.</p>`}
-  </section>`;
-}
-function renderInboundLeads(){
-  const root = $("#inb-root");
-  if (!root) return;
-  inbBind(root);
-  if (inbDrag) return;
-  if (root.contains(document.activeElement) && document.activeElement.matches("textarea")) return;
-  if (inbLeads === null){
-    root.innerHTML = `<header class="plx-top"><div class="plx-top-row"><div class="plx-title"><h2>Inbound leads</h2></div></div></header>` + (inbLoadErr ? `<p class="plx-none">${escapeHtml(inbLoadErr)}</p>` : mpSkel(3));
-    if (!inbLoading && !inbLoadErr) inbLoad().then(renderInboundLeads);
-    return;
-  }
-  const scroll = root.querySelector(".plx-board")?.scrollLeft || 0;
-  const colScroll = Object.fromEntries([...root.querySelectorAll(".plx-col")].map(c => [c.dataset.inbCol, c.querySelector(".plx-col-body")?.scrollTop || 0]));
-  const focused = document.activeElement?.id === "inb-q", caret = focused ? document.activeElement.selectionStart : null;
-  const q = inbQ.trim().toLowerCase();
-  const leads = q ? inbLeads.filter(l => [l.name, l.phone, l.email, l.business, l.notes, l.form_name, ...(l.answers || []).map(x => x.a)].join(" ").toLowerCase().includes(q)) : inbLeads;
-  const of = (k, list = inbLeads) => list.filter(l => inbStatusOf(l) === k);
-  const month = plMonthKey(new Date());
-  const thisMonth = inbLeads.filter(l => plMonthKey(l.created_at) === month);
-  const booked = of("booked"), decided = booked.length + of("not_a_fit").length + of("lost").length, toCall = of("new").length;
-  const kpis = [
-    ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
-    ["", "Leads this month", String(thisMonth.length), `${inbLeads.length} all time`],
-    ["", "Spoken to", String(of("contacted").length), "get them booked"],
-    ["green", "Meetings booked", String(booked.length), `${of("booked", thisMonth).length} from this month's leads`],
-    ["", "Booking rate", decided ? Math.round(booked.length / decided * 100) + "%" : "-", decided ? `${booked.length} booked of ${decided} decided` : "once leads are booked or ruled out"],
-  ];
-  const st = inbSettings || {}, picked = st.page_ids || [], connected = picked.length && !st.last_error;
-  const status = connected ? `<p class="inb-live"><i></i>Connected to ${escapeHtml((st.pages || []).filter(p => picked.includes(p.id)).map(p => p.name).join(", ") || "your Facebook page")}${st.last_ok_at ? ` · checked ${escapeHtml(plAgo(st.last_ok_at))}` : ""} <button type="button" data-inb-sync>${inbBusy === "sync" ? "Checking…" : "Check now"}</button><button type="button" data-inb-setup>Change page</button></p>` : "";
-  const empty = (k) => `<p class="plx-empty">${q ? "No matches" : k === "new" ? "No new enquiries - nice." : "Drag a lead here"}</p>`;
-  let board;
-  if (!inbLeads.length) board = `<div class="plx-none"><b>No inbound leads yet.</b><span>Once the Facebook page is connected they'll show here.</span></div>`;
-  else if (plNarrow()){
-    if (!INB_STATUSES.some(([s]) => s === inbStageM)) inbStageM = "new";
-    board = `<nav class="plx-stages" aria-label="Stage">${INB_STATUSES.map(([k, t]) => `<button type="button" class="${k === inbStageM ? "on" : ""}" data-inb-stage="${k}" style="--sc:${INB_COLORS[k]}"><i></i>${t}<b>${of(k, leads).length}</b></button>`).join("")}</nav>
-      <div class="plx-mlist">${of(inbStageM, leads).map(inbCardHtml).join("") || empty(inbStageM)}</div>`;
-  } else {
-    board = `<div class="plx-board inb-board">${INB_STATUSES.map(([k, t]) => {
-      const col = of(k, leads);
-      return `<section class="plx-col" data-inb-col="${k}" style="--sc:${INB_COLORS[k]}">
-        <header class="plx-col-head"><div><b>${t}</b><em>${INB_HINTS[k]}</em></div><span class="plx-n">${col.length}</span></header>
-        <div class="plx-col-body">${col.map(inbCardHtml).join("") || empty(k)}</div>
-      </section>`;
-    }).join("")}</div>`;
-  }
-  root.innerHTML = `
-    <header class="plx-top">
-      <div class="plx-top-row">
-        <div class="plx-title"><h2>Inbound leads</h2>${status}</div>
-        <div class="plx-tools"><label class="plx-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="inb-q" type="search" placeholder="Find a lead" value="${escapeHtml(inbQ)}" autocomplete="off"></label></div>
-      </div>
-      <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
-      <div class="plx-flow" aria-label="Your pipeline">${INB_STATUSES.map(([k, t]) => { const n = of(k).length; return `<button type="button" data-inb-jump="${k}" style="--sc:${INB_COLORS[k]};flex-grow:${Math.max(n, 0.7)}" title="${t}: ${n}"><b>${n}</b><span>${t}</span></button>`; }).join("")}</div>
-    </header>
-    ${connected && !inbSetupOpen ? "" : inbSetupHtml()}
-    ${board}`;
-  const bd = root.querySelector(".plx-board"); if (bd) bd.scrollLeft = scroll;
-  root.querySelectorAll(".plx-col").forEach(c => { const b = c.querySelector(".plx-col-body"); if (b) b.scrollTop = colScroll[c.dataset.inbCol] || 0; });
-  if (focused){ const s = $("#inb-q"); if (s){ s.focus(); try { s.setSelectionRange(caret, caret); } catch(e){} } }
-  if (inbDrawer) inbDrawerRender();
-}
-async function inbSave(id, patch){
-  const l = (inbLeads || []).find(x => x.id === id);
-  if (!l) return;
-  Object.assign(l, patch, { updated_at: new Date().toISOString(), updated_by: state.user?.email || null });
-  if (IS_CONFIGURED){
-    const { error } = await supabase.from("inbound_leads").update({ ...patch, updated_at: l.updated_at, updated_by: l.updated_by }).eq("id", id);
-    if (error) alert("Couldn't save that. Check your connection and try again.");
-  }
-  mainNavRender();
-}
-async function inbDelete(id){
-  const l = (inbLeads || []).find(x => x.id === id);
-  if (!l || !confirm(`Delete ${l.name || "this lead"}? This can't be undone.`)) return;
-  if (IS_CONFIGURED){
-    const { error } = await supabase.from("inbound_leads").delete().eq("id", id);
-    if (error) return alert("Couldn't delete that. Check your connection and try again.");
-  }
-  inbLeads = inbLeads.filter(x => x.id !== id);
-  renderInboundLeads(); mainNavRender();
-}
-function inbBind(root){
-  if (inbBound) return;
-  inbBound = true;
-  inbBindDrag(root);
-  root.addEventListener("input", (e) => { if (e.target.id === "inb-q"){ inbQ = e.target.value; renderInboundLeads(); } });
-  let wasNarrow = plNarrow();
-  addEventListener("resize", () => { if (plNarrow() !== wasNarrow){ wasNarrow = plNarrow(); if (state.page === "inbound-leads") renderInboundLeads(); } });
-  root.addEventListener("keydown", (e) => { const c = e.target.closest?.(".plx-card"); if (c && e.key === "Enter" && e.target === c){ inbDrawer = c.dataset.inbId; inbDrawerRender(); } });
-  root.addEventListener("click", (e) => {
-    const sm = e.target.closest("[data-inb-stage]");
-    if (sm){ inbStageM = sm.dataset.inbStage; try { localStorage.setItem("mp_inb_stage", inbStageM); } catch(err){} return renderInboundLeads(); }
-    const jp = e.target.closest("[data-inb-jump]");
-    if (jp){
-      if (plNarrow()){ inbStageM = jp.dataset.inbJump; return renderInboundLeads(); }
-      const col = root.querySelector(`.plx-col[data-inb-col="${jp.dataset.inbJump}"]`);
-      if (col){ col.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" }); col.classList.remove("flash"); void col.offsetWidth; col.classList.add("flash"); }
-      return;
-    }
-    const c = e.target.closest(".plx-card");
-    if (c && Date.now() - inbDraggedAt > 400 && !e.target.closest("a,button,select,textarea,input,label")){ inbDrawer = c.dataset.inbId; inbDrawerRender(); }
-  });
-  root.addEventListener("click", async (e) => {
-    const t = e.target.closest("[data-inb-filter],[data-inb-delete],[data-inb-book],[data-inb-pages],[data-inb-pick],[data-inb-sync],[data-inb-setup],[data-inb-setup-close]");
-    if (!t || inbBusy) return;
-    const d = t.dataset, card = t.closest("[data-inb-id]"), lead = card && (inbLeads || []).find(x => x.id === card.dataset.inbId);
-    if (d.inbFilter){ inbFilter = d.inbFilter; return renderInboundLeads(); }
-    if ("inbDelete" in d && lead) return inbDelete(lead.id);
-    if ("inbBook" in d && lead){
-      openBookMeetingModalFromProspect({ name: lead.name || "", phone: lead.phone || "", company: lead.business || "", email: lead.email || "", source: "Inbound lead" });
-      return;
-    }
-    if ("inbSetup" in d){ inbSetupOpen = true; return renderInboundLeads(); }
-    if ("inbSetupClose" in d){ inbSetupOpen = false; return renderInboundLeads(); }
-    const run = async (busy, body) => { inbBusy = busy; renderInboundLeads(); try { return await inbCall(body); } finally { inbBusy = ""; } };
-    if ("inbPages" in d){
-      const r = await run("pages", { action: "pages" });
-      if (r.error) inbSettings = { ...(inbSettings || {}), last_error: r.error };
-      else { inbPages = r.pages || []; inbSettings = { ...(inbSettings || {}), pages: inbPages, last_error: inbPages.length ? null : "The Meta token can't see any Facebook pages yet." }; }
-      return renderInboundLeads();
-    }
-    if ("inbPick" in d){
-      const ids = [...root.querySelectorAll(".inb-page input:checked")].map(x => x.value);
-      if (!ids.length) return alert("Tick the page your Mr Priceless ads run from.");
-      const r = await run("pick", { action: "pick", page_ids: ids });
-      inbSettings = { ...(inbSettings || {}), page_ids: ids, last_error: r.error || null, last_ok_at: r.error ? inbSettings?.last_ok_at : new Date().toISOString() };
-      if (!r.error) inbSetupOpen = false;
-      await inbLoad(); return renderInboundLeads();
-    }
-    if ("inbSync" in d){
-      const r = await run("sync", { action: "sync" });
-      if (r.error) inbSettings = { ...(inbSettings || {}), last_error: r.error };
-      await inbLoad(); return renderInboundLeads();
-    }
-  });
-  root.addEventListener("change", (e) => {
-    const card = e.target.closest("[data-inb-id]");
-    if (!card) return;
-    if (e.target.matches("[data-inb-status]")) inbSave(card.dataset.inbId, { status: e.target.value }).then(renderInboundLeads);
-    if (e.target.matches("[data-inb-notes]")) inbSave(card.dataset.inbId, { notes: e.target.value.trim() || null });
-  });
-}
-
 /* ───────── Plastering leads (Priceless Plastering & Painting website) ───────── */
 // Quote requests from the Priceless Plastering & Painting website land in
 // plastering_leads (sql/114, added by the site through
@@ -17896,7 +17619,6 @@ const RENDERERS = [
   [renderMeetingsPage, ["meetings"]], [pmNavCount, ["*"]],
   [renderAdProduction, ["ad-production"]], [apNavCount, ["*"]],
   [renderPlasteringLeads, ["plastering-leads"]],
-  [renderInboundLeads, ["inbound-leads"]],
   [renderSalesFollowups, ["sales-followups"]],
   [renderHowWeWork, ["how"]], [renderLibrary, ["library"]],
   [renderPortalTexts, ["portal-texts"]],
@@ -17957,7 +17679,7 @@ function statsForPerson(p, bounds){
   const calls = rows.reduce((s,r) => s + (r.calls||0), 0);
   const convos = rows.reduce((s,r) => s + (r.conversations||0), 0);
   const mine = (d) => p ? d.assignee === p : !ASSIGNEES[d.assignee];
-  const dealsBooked = state.deals.filter(d => mine(d) && inStatsRange(d.created_at, bounds));
+  const dealsBooked = state.deals.filter(d => mine(d) && dealIsMeeting(d) && inStatsRange(dealBookedAt(d), bounds));
   const meetingsBooked = dealsBooked.length;
   const closedMeetings = dealsBooked.filter(d => STATS_CLOSED_MEETING_STAGES.has(d.stage)).length;
   const closedDeals = state.deals.filter(d => mine(d) && (d.stage === "closed_won" || d.stage === ADHOC_STAGE) && inStatsRange(d.updated_at||d.created_at, bounds)).length;
@@ -17973,7 +17695,7 @@ function statsForPerson(p, bounds){
 // "did they attend?" popup (or yes if it went past a meeting stage first).
 // Every other stage = they sat.
 const ATTEND_ASK_STAGES = new Set(["disqualified", "ghosted", "closed_lost"]);
-const NOT_SAT_STAGES = new Set(["qualified", "no_show", ...ATTEND_ASK_STAGES]);
+const NOT_SAT_STAGES = new Set(["new_lead", "contacted", "qualified", "no_show", ...ATTEND_ASK_STAGES]);
 const dealSatBefore = (d) => (Array.isArray(d.stage_history) ? d.stage_history : []).some(h => h && !NOT_SAT_STAGES.has(h.stage));
 function dealSat(d){
   if (d.stage === "qualified") return "upcoming";
@@ -18009,7 +17731,7 @@ async function answerAttended(yes){
 }
 function funnelDeals(scope, bounds){
   const inScope = (d) => scope.some(p => p ? d.assignee === p : !ASSIGNEES[d.assignee]);
-  const deals = state.deals.filter(d => inScope(d) && inStatsRange(d.created_at, bounds));
+  const deals = state.deals.filter(d => inScope(d) && dealIsMeeting(d) && inStatsRange(dealBookedAt(d), bounds));
   const split = (list) => {
     const sat = list.filter(d => dealSat(d) === "sat").length;
     const noShow = list.filter(d => dealSat(d) === "no").length;
@@ -18029,7 +17751,7 @@ function renderWinChances(){
   const valueOf = (d) => { const net = dealNetValue(d); return net != null ? net : Number(d.value || 0); };
   const total = open.reduce((t, d) => t + valueOf(d), 0);
   const expected = open.reduce((t, d) => t + valueOf(d) * chances[d.stage].chance, 0);
-  const finished = state.deals.filter(d => WIN_STAGES.has(d.stage) || LOSS_STAGES.has(d.stage)).length;
+  const finished = state.deals.filter(d => dealIsMeeting(d) && (WIN_STAGES.has(d.stage) || LOSS_STAGES.has(d.stage))).length;
   el.innerHTML = `
     <div class="wc-stages">${STAGES.filter(st => chances[st.key]).map(st => {
       const w = chances[st.key], pct = Math.round(w.chance * 100), n = open.filter(d => d.stage === st.key).length;
@@ -18112,7 +17834,7 @@ function renderRates(){
   const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "–";
   const num = (n) => Number(n).toLocaleString();
   const happened = m.sat + m.noShow;
-  const ask = state.deals.filter(d => scope.some(p => p ? d.assignee === p : !ASSIGNEES[d.assignee]) && inStatsRange(d.created_at, bounds) && dealSat(d) === "unknown");
+  const ask = state.deals.filter(d => scope.some(p => p ? d.assignee === p : !ASSIGNEES[d.assignee]) && dealIsMeeting(d) && inStatsRange(dealBookedAt(d), bounds) && dealSat(d) === "unknown");
   root.innerHTML = `
     <div class="rt-hero">
       <div class="rt-big">
@@ -20304,6 +20026,15 @@ function setupModals(){
     if (b && state.selectedDealId) removeContactFromDeal(state.selectedDealId, b.dataset.ddUnlink, b.dataset.name);
   });
   $("#deal-detail-stage")?.addEventListener("change", (e) => { if (state.selectedDealId) changeDealStage(state.selectedDealId, e.target.value); });
+  // A lead's Book a meeting: the usual booking form, filled in, and booking it
+  // moves this deal to Meeting Booked instead of making a second one.
+  $("#deal-detail-lead")?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-dd-book]"); if (!b) return;
+    const d = state.deals.find(x => x.id === b.dataset.ddBook); if (!d) return;
+    const c = d.contact_id ? state.contacts.find(x => x.id === d.contact_id) : null;
+    openBookMeeting({ name: c?.name || d.contact_name || "", company: c?.company || (d.title !== d.contact_name ? d.title : ""),
+      phone: c?.phone || d.lead_info?.phone || "", email: c?.email || d.lead_info?.email || "", dealId: d.id, source: "inbound" });
+  });
   $("#deal-detail-source")?.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-source]"); const d = state.deals.find(x => x.id === state.selectedDealId);
     if (!b || !d || dealSource(d) === b.dataset.source) return;

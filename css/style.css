@@ -7041,3 +7041,18 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
   #inb-root .plx-col{min-height:0;}
   #inb-root .plx-col-body{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;}
 }
+
+/* Facebook leads in the Pipeline (sql/135, 30 Nov 2026) */
+.meta-logo{width:20px;height:14px;flex:none;display:inline-block;vertical-align:-2px;}
+.deal-meta{display:inline-flex;align-items:center;justify-content:center;width:24px;height:18px;margin-right:6px;border-radius:6px;background:#e7f0ff;vertical-align:-3px;}
+.deal-meta .meta-logo{width:17px;height:12px;}
+.dd-lead{border-color:#cfe0ff;background:linear-gradient(180deg,#f3f8ff,var(--white) 90px);}
+.dd-lead-h{display:flex;align-items:center;gap:9px;margin-bottom:4px !important;}
+.dd-lead-h .meta-logo{width:26px;height:18px;}
+.dd-lead-sub{font-size:13px;color:var(--text2);margin:0 0 12px;}
+.dd-lead-book{width:100%;min-height:44px;margin-bottom:14px;}
+.dd-lead-ans{display:grid;gap:10px;margin:0;}
+.dd-lead-ans dt{font-size:12px;font-weight:700;color:var(--text2);}
+.dd-lead-ans dd{margin:2px 0 0;font-size:14.5px;font-weight:600;color:var(--text);}
+.dd-lead-ad{margin:12px 0 0;font-size:13px;color:var(--text2);}
+.dd-lead-ad b{color:var(--text);margin-right:4px;}
