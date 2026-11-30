@@ -748,7 +748,7 @@ function renderSheet(){
       <a class="pp-btn pp-btn-light" href="${esc(smsHref(l))}" data-text="${esc(l.id)}">✉ Text</a>
       ${l.email ? `<a class="pp-btn pp-btn-light" href="mailto:${esc(l.email)}">@ Email</a>` : ""}
     </div>
-    <p class="pp-number">${esc(l.phone)} <button type="button" class="pp-link" data-copy="${esc(l.phone)}">Copy</button>${isPhone() ? "" : `<span class="pp-hint"> · On a computer? Dial it on your phone, then come back and say how it went.</span>`}</p>`
+    <p class="pp-number">${esc(l.phone)}</p>`
     : `<p class="pp-warn">No phone number came through${l.email ? ` - email ${esc(first)} at <a href="mailto:${esc(l.email)}">${esc(l.email)}</a>` : ""}.</p>`}
 
     <section class="pp-block pp-told">
