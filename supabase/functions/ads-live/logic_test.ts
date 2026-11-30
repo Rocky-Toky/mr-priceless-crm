@@ -47,3 +47,28 @@ Deno.test("Meta errors in plain words", () => {
   assertEquals(plainMetaError({ code: 100, message: "Object with ID 'act_1' does not exist, cannot be loaded due to missing permissions" }, 400).includes("ad account ID"), true);
   assertEquals(plainMetaError({}, 500), "Meta returned 500");
 });
+
+import { adSpikes, spikeText } from "./logic.ts";
+Deno.test("spikes: cost per lead jumping on a live ad is flagged, normal ones aren't", () => {
+  const a30 = [
+    { object_id: "v", name: "Driveway video", campaign: "Leads", status: "ACTIVE", spend: 600, leads: 18 },  // was ~$22 a lead
+    { object_id: "s", name: "Static", status: "ACTIVE", spend: 300, leads: 10 },
+    { object_id: "p", name: "Paused one", status: "PAUSED", spend: 400, leads: 10 },
+    { object_id: "n", name: "New ad", status: "ACTIVE", spend: 90, leads: 1 },
+    { object_id: "z", name: "Gone quiet", status: "ACTIVE", spend: 260, leads: 8 },
+  ];
+  const s = adSpikes({
+    "3d": [{ object_id: "v", spend: 170, leads: 2 }, { object_id: "s", spend: 30, leads: 1 }, { object_id: "p", spend: 200, leads: 0 }, { object_id: "n", spend: 60, leads: 0 }],
+    "7d": [{ object_id: "v", spend: 240, leads: 4 }, { object_id: "s", spend: 70, leads: 2 }, { object_id: "z", spend: 80, leads: 0 }],
+    "30d": a30,
+  }, 50);
+  assertEquals(s.map((x) => [x.ad_id, x.kind, x.win]), [["z", "no_leads", "7d"], ["v", "cpl_up", "3d"]]);
+  const v = s.find((x) => x.ad_id === "v")!;
+  assertEquals([v.recent_cpl, v.base_cpl, v.ratio], [85, 26.88, 3.16]);
+  // Under the client's target it's not worth a flag even if it doubled.
+  assertEquals(adSpikes({ "3d": [{ object_id: "v", spend: 60, leads: 2 }], "7d": [], "30d": [{ object_id: "v", status: "ACTIVE", spend: 300, leads: 22 }] }, 80).length, 0);
+});
+Deno.test("spike text", () => {
+  const t = spikeText([{ client: "BB Build", s: { ad_id: "v", ad_name: "Driveway video", campaign: null, kind: "cpl_up", win: "3d", recent_spend: 170, recent_leads: 2, recent_cpl: 85, base_cpl: 26.88, ratio: 3.16 } }], "https://x/");
+  assertEquals(t, 'Mr Priceless: an ad\'s cost per lead jumped - BB Build "Driveway video" $85 a lead (was $27). Check it: https://x/');
+});
