@@ -1798,11 +1798,14 @@ const MAIN_NAV = [
     pages: [["plastering-leads", "Priceless Plastering Leads"]] }, // its own menu item again (Rocky, 14 Nov 2026)
   { key: "money", label: "Money", delivery: true, icon: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
     pages: [["receipts", "Payments"], ["expenses", "Expenses"]] },
-  { key: "library", label: "Library", icon: '<path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/>',
-    pages: [["meeting", "Meeting structure"], ["sit-rate", "Sit rate process"], ["email-templates", "Email templates"], ["how", "How we work"]] },
+  // The Library is a hub (Rocky's rebuild, 30 Nov 2026): no tabs - the menu
+  // item always opens the Library home, and every script / email / guide opens
+  // its own page with "‹ Library" to get back (renderLibrary, .lib-crumb).
+  { key: "library", label: "Library", hub: true, icon: '<path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/>',
+    pages: [["library", "Library"], ["meeting", "Meeting structure"], ["sit-rate", "Sit rate process"], ["email-templates", "Emails"], ["how", "How we work"]] },
   // Team is off the menu (Rocky, 14 Nov 2026); the page is still there through the search bar.
 ];
-const PAGE_GROUPS = Object.fromEntries(MAIN_NAV.filter(s => s.pages.length > 1).map(s => [s.key, s.pages]));
+const PAGE_GROUPS = Object.fromEntries(MAIN_NAV.filter(s => s.pages.length > 1 && !s.hub).map(s => [s.key, s.pages]));
 const mainMode = () => !isLeadsOnly();
 const DELIVERY_ONLY_PAGES = new Set(["receipts", "expenses"]);
 // Can this person open this page from the one menu?
@@ -1874,7 +1877,7 @@ function setupPageGroups(){
     });
     if (head) head.parentNode.insertBefore(tabs, head); else sec.insertBefore(tabs, sec.firstChild);
   }));
-  $$(".nav-group-item").forEach(b => b.addEventListener("click", () => { const p = lastTabOf(b.dataset.group); if (p) goPage(p); }));
+  $$(".nav-group-item").forEach(b => b.addEventListener("click", () => { const p = lastTabOf(b.dataset.group) || MAIN_NAV.find(s => s.hub && s.key === b.dataset.group)?.pages[0][0]; if (p) goPage(p); }));
 }
 // Opening a page from the one menu: switch to the workspace it belongs to
 // first, without the workspace's own "go to my landing page" jump.
@@ -1914,6 +1917,7 @@ function mainNavRender(){
       const b = e.target.closest("[data-main]");
       if (!b) return;
       const sec = MAIN_NAV.find(x => x.key === b.dataset.main);
+      if (sec.hub) return goPage(sec.pages[0][0]);
       let p = null; try { p = localStorage.getItem("mp_main_" + sec.key); } catch(err){}
       const ok = sec.pages.map(([x]) => x).filter(mainPageOk);
       goPage(ok.includes(p) ? p : ok[0]);
@@ -1949,7 +1953,7 @@ const FIT_PAGES = {
   todo: ["#page-todo > .two-col"],
   tasks: ["#page-tasks > .card:last-child"],
   playbooks: ["#pbx"],
-  "email-templates": ["#page-email-templates .playbook-layout"],
+  "email-templates": ["#em-root"],
   rules: ["#page-rules .playbook-layout"],
   workshops: ["#ws-board-wrap"],
   "ads-month": ["#am-root"],
@@ -1993,6 +1997,8 @@ function setupNav(){
       state.page = btn.dataset.page;
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
+      // Library pages open on whatever was picked on the Library home, so draw them fresh.
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -8339,7 +8345,7 @@ function hwHomeHtml(guides){
       <span class="hw-card-lead">${escapeHtml(hwLead(x) || "Open to read it.")}</span>
       <span class="hw-card-foot"><span>${x.steps.length ? `${x.steps.length} step${x.steps.length === 1 ? "" : "s"}` : "Not written yet"}</span><span class="hw-go">Open →</span></span>
     </button>`;
-  return `<div class="page-header"><div><h2>How we work</h2><p>Every process, step by step. Pick a guide and follow the cards.</p></div>${hwCanEdit() ? `<button type="button" class="btn gold" data-hw-new>+ New guide</button>` : ""}</div>
+  return `${libCrumb("Guides")}<div class="page-header"><div><h2>How we work</h2><p>Every process, step by step. Pick a guide and follow the cards.</p></div>${hwCanEdit() ? `<button type="button" class="btn gold" data-hw-new>+ New guide</button>` : ""}</div>
     <div class="hw-bar">
       <div class="hw-topics" role="tablist">${[["all", "All", guides.length], ...HW_TOPICS.filter(t => counts[t.key]).map(t => [t.key, t.label, counts[t.key]])].map(([k, l, n]) => `<button type="button" class="${hwTopic === k ? "on" : ""}" data-hw-topic="${k}">${escapeHtml(l)} <span>${n}</span></button>`).join("")}</div>
       <label class="hw-search">${ICONS.search}<input id="hw-search" type="search" placeholder="Search every guide…" value="${escapeHtml(hwSearch)}" autocomplete="off"></label>
@@ -8352,8 +8358,8 @@ function hwGuideHtml(g){
       <div class="hw-step-num">${i + 1}</div>
       <div class="hw-step-main">${s.title ? `<h3>${escapeHtml(s.title)}</h3>` : ""}<div class="hw-step-body playbook-content">${s.body ? renderPlaybookMarkdown(s.body, {}).html : `<p class="hw-muted">Nothing written for this step yet.</p>`}</div></div>
     </article>`;
-  return `<div class="hw-top"><button type="button" class="hw-back" data-hw-back>← All guides</button>${hwCanEdit() ? `<div class="hw-top-acts"><button type="button" class="btn ghost" data-hw-edit="${g.row.id}">Edit</button></div>` : ""}</div>
-    <div class="page-header"><div><h2>${escapeHtml(g.row.title || "Untitled")}</h2><p>${escapeHtml(topic)} · ${g.steps.length} step${g.steps.length === 1 ? "" : "s"}</p></div></div>
+  return `${libCrumb("Guides")}
+    <div class="page-header"><div><h2>${escapeHtml(g.row.title || "Untitled")}</h2><p>${escapeHtml(topic)} · ${g.steps.length} step${g.steps.length === 1 ? "" : "s"}</p></div>${hwCanEdit() ? `<button type="button" class="btn ghost hw-edit-btn" data-hw-edit="${g.row.id}">Edit guide</button>` : ""}</div>
     <div class="hw-read">
       ${g.steps.length > 1 ? `<nav class="hw-rail" aria-label="Steps">${g.steps.map((s, i) => `<button type="button" data-hw-jump="${i}"><span>${i + 1}</span>${escapeHtml(s.title || "Step " + (i + 1))}</button>`).join("")}</nav>` : ""}
       <div class="hw-steps">
@@ -8370,7 +8376,7 @@ function hwEditorHtml(){
         <span class="hw-ed-tools"><button type="button" title="Move up" data-hw-move="${i}:-1" ${i ? "" : "disabled"}>↑</button><button type="button" title="Move down" data-hw-move="${i}:1" ${i < e.steps.length - 1 ? "" : "disabled"}>↓</button><button type="button" title="Remove step" data-hw-del-step="${i}">✕</button></span></div>
       <textarea data-f="body" data-i="${i}" rows="5" placeholder="What to do. One point per line starting with - . A line starting with > is something to say out loud.">${escapeHtml(s.body)}</textarea>
     </div>`;
-  return `<div class="hw-top"><button type="button" class="hw-back" data-hw-cancel>← Back without saving</button></div>
+  return `<nav class="lib-crumb"><button type="button" data-hw-cancel>‹ Back without saving</button></nav>
     <div class="page-header"><div><h2>${e.id ? "Edit guide" : "New guide"}</h2><p>Give it a name, pick a topic, then write it as steps.</p></div><button type="button" class="btn gold" data-hw-save>Save guide</button></div>
     <div class="hw-ed">
       <div class="hw-ed-row"><label>Name<input id="hw-ed-name" value="${escapeHtml(e.title)}" placeholder="e.g. Onboarding a new client"></label>
@@ -8428,7 +8434,8 @@ function setupHowWeWork(){
     if (d.hwJump){ return $("#hw-step-" + d.hwJump)?.scrollIntoView({ behavior: "smooth", block: "start" }); }
     if ("hwNew" in d) return hwStartEdit(null);
     if (d.hwEdit) return hwStartEdit(d.hwEdit);
-    if ("hwCancel" in d){ hwEdit = null; return renderHowWeWork(); }
+    // Back from a new guide goes to the Library; from an edit, to the guide.
+    if ("hwCancel" in d){ hwEdit = null; if (!hwOpen) return goPage("library"); return renderHowWeWork(); }
     if ("hwSave" in d) return hwSave(t);
     hwReadForm();
     if ("hwAddStep" in d){ hwEdit.steps.push({ title: "", body: "" }); renderHowWeWork(); return $$("#hw-root .hw-ed-title").pop()?.focus(); }
@@ -8438,7 +8445,7 @@ function setupHowWeWork(){
       if (!confirm(`Delete "${hwEdit.title || "this guide"}"? This can't be undone.`)) return;
       await DataLayer.remove(hwEdit.table, hwEdit.id);
       if (IS_CONFIGURED) await DataLayer.fetchAll();
-      hwEdit = null; hwOpen = null; renderAll();
+      hwEdit = null; hwOpen = null; renderAll(); goPage("library");
     }
   });
 }
@@ -8581,7 +8588,8 @@ function cmdPlace(){
   const bar = $("#cmd-bar"), main = $(".main");
   if (!bar || !main) return;
   const act = $(".page.active");
-  const tabs = act && [...act.querySelectorAll(".page-tabs")].find(t => !t.hidden && t.offsetParent);
+  // It sits on the tabs' line, or on the "‹ Library" line of a Library page.
+  const tabs = act && [...act.querySelectorAll(".page-tabs, .lib-crumb")].find(t => !t.hidden && t.offsetParent);
   const host = tabs && tabs.parentNode;
   document.querySelectorAll(".has-cmd").forEach(el => { if (el !== host) el.classList.remove("has-cmd"); });
   if (tabs && innerWidth >= 821){
@@ -17561,7 +17569,7 @@ const RENDERERS = [
   [renderPlasteringLeads, ["plastering-leads"]],
   [renderInboundLeads, ["inbound-leads"]],
   [renderSalesFollowups, ["sales-followups"]],
-  [renderHowWeWork, ["how"]],
+  [renderHowWeWork, ["how"]], [renderLibrary, ["library"]],
   [renderPortalTexts, ["portal-texts"]],
   [renderLeadSort, ["lead-sort"]],
   [renderPortalUsage, ["portal-usage"]],
@@ -18859,44 +18867,6 @@ function etPick(kind){
   if (etSegOf(kind).kinds.length > 1) etSub = kind;
   try { localStorage.setItem("mp_et_seg", etSeg); localStorage.setItem("mp_et_sub", etSub); } catch(e){}
 }
-function renderEmailTemplates(){
-  ensureBuiltinEmailTemplates();
-  const kind = etCurrentKind(), seg = etSegOf(kind);
-  const segs = $("#et-segs");
-  if (segs) segs.innerHTML = etSegsHere().length < 2 ? "" : etSegsHere().map(sg => {
-    const n = state.emailTemplates.filter(t => sg.kinds.some(([k]) => k === etKind(t))).length;
-    return `<button type="button" class="et-seg${sg.key === seg.key ? " active" : ""}" data-et-seg="${sg.key}">${escapeHtml(sg.label)}<b>${n}</b></button>`;
-  }).join("") + (seg.kinds.length > 1 ? `<div class="et-sub" role="tablist">${seg.kinds.map(([k, label]) => `<button type="button" class="${k === kind ? "active" : ""}" data-et-sub="${k}">${escapeHtml(label)}<b>${etListFor(k).length}</b></button>`).join("")}</div>` : "");
-  const listEl = $("#email-templates-list");
-  renderEmailTemplateList(kind, listEl, $("#email-template-viewer"));
-  // On desktop the Pre / Post-onboarding switch sits at the top of the list.
-  if (listEl){
-    let host = listEl.querySelector(".et-sub-host");
-    if (!host){ host = document.createElement("div"); host.className = "et-sub-host"; listEl.prepend(host); }
-    host.innerHTML = seg.kinds.length > 1 ? `<div class="et-sub" role="tablist">${seg.kinds.map(([k, label]) => `<button type="button" class="${k === kind ? "active" : ""}" data-et-sub="${k}">${escapeHtml(label)}<b>${etListFor(k).length}</b></button>`).join("")}</div>` : "";
-  }
-  requestAnimationFrame(etFit);
-}
-// The whole email always shows - no scrolling. When it's long the text steps
-// down a size at a time, then goes into two columns, then scales to fit.
-function etFit(){
-  const view = $("#email-template-viewer .etx-view");
-  if (!view) return;
-  const body = view.querySelector(".etx-mail-body");
-  view.dataset.fit = "0";
-  if (body) [...body.children].forEach(k => { k.style.zoom = ""; });
-  if (!body || innerWidth < 701) return;
-  const fits = () => body.scrollHeight <= body.clientHeight + 1 && view.scrollHeight <= view.clientHeight + 1;
-  for (let lvl = 1; lvl <= 6 && !fits(); lvl++) view.dataset.fit = String(lvl);
-  // Long emails on a wide enough box: three columns.
-  if (!fits() && body.clientWidth > 560) view.dataset.fit = "7";
-  if (fits()) return;
-  const set = (z) => [...body.children].forEach(k => { k.style.zoom = z.toFixed(3); });
-  let lo = 0.35, hi = 1;
-  for (let i = 0; i < 7; i++){ const mid = (lo + hi) / 2; set(mid); if (fits()) lo = mid; else hi = mid; }
-  set(lo);
-}
-addEventListener("resize", () => { if (state.page === "email-templates") { clearTimeout(etFit.t); etFit.t = setTimeout(etFit, 120); } });
 // The email library, made to be quick: pick an email (a list on big screens,
 // a dropdown on phones), fill in the yellow blanks once (your name fills
 // itself in, and every blank is remembered for the next email), then one big
@@ -18949,78 +18919,391 @@ function etMarkBlanks(par){
 const etOpenBlanks = (t) => etBlanks(t).filter(b => !etFillValue(b.key)).length;
 
 function etListFor(kind){ return state.emailTemplates.filter(t => etKind(t) === kind).sort((a,b) => (a.sort_order||0) - (b.sort_order||0)); }
-function etShown(kind, list){
-  const q = etSearch[kind].trim().toLowerCase(), g = etGroupSel[kind];
-  return list.filter(t => (!g || etSplit(t.title)[0] === g) && (!q || `${t.title} ${t.subject} ${t.body}`.toLowerCase().includes(q)));
+/* ───────── Library (Rocky's rebuild, 30 Nov 2026) ─────────
+   One home for everything the team reads or sends: the two call scripts
+   (Meeting structure, Sit rate process), the emails, and the How we work
+   guides. The home (#page-library, renderLibrary) has one search and three
+   shelves; every item opens its own clean page with "‹ Library" back
+   (.lib-crumb). Emails open in the email studio (renderEmailTemplates). */
+let libQ = "", libKind = "all";
+const LIB_KINDS = [["all", "Everything"], ["call", "On a call"], ["email", "Emails"], ["guide", "Guides"]];
+const LIB_ICONS = {
+  call: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+  email: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="m3 7 9 6 9-6"/></svg>',
+  guide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+};
+// "‹ Library / Emails": the way back, at the top of every Library page.
+const libCrumb = (here) => `<nav class="lib-crumb" aria-label="You are here"><button type="button" data-lib-home>‹ Library</button><span>/</span><b>${escapeHtml(here)}</b></nav>`;
+const libPlain = (s) => String(s || "").replace(/\*\*|__|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+// Emails: which section each kind sits under, in this order.
+const EM_SECTIONS = [["sales", "Sales"], ["onboarding_pre", "Onboarding - before kickoff"], ["onboarding_post", "Onboarding - after kickoff"], ["service", "Service"]];
+const emTag = (t) => { const k = etKind(t); return k === "sales" ? "Sales" : k === "service" ? "Service" : "Onboarding"; };
+const emTagClass = (t) => { const k = etKind(t); return k === "sales" ? "sales" : k === "service" ? "service" : "onb"; };
+function emAll(){
+  const order = Object.fromEntries(EM_SECTIONS.map(([k], i) => [k, i]));
+  return state.emailTemplates.slice().sort((a, b) => (order[etKind(a)] - order[etKind(b)]) || ((a.sort_order || 0) - (b.sort_order || 0)) || String(a.title).localeCompare(String(b.title)));
 }
-function etListHtml(kind, list, selId){
-  const shown = etShown(kind, list);
-  if (!shown.length) return `<p class="etx-none">No emails match.</p>`;
-  return shown.map(t => {
-    const [group, name] = etSplit(t.title);
-    return `<button type="button" class="etx-item${t.id === selId ? " active" : ""}" data-action="select-email-template" data-id="${t.id}" style="--etc:${etGroupColor(group)}">
-      <b>${escapeHtml(name)}</b><span>${escapeHtml(group || "")}</span></button>`;
+function libCalls(){
+  const out = [];
+  const m = typeof mtgDoc === "function" ? mtgDoc() : null;
+  if (m) out.push({ key: "meeting", title: "Meeting structure", sub: "Run every sales meeting the same way", steps: m.steps.filter(s => s.n).map(s => ({ title: s.title, dur: s.dur })), mins: m.steps.reduce((t, s) => t + (s.target || 0), 0), text: m.steps.map(s => s.title + " " + s.body).join(" ") });
+  const r = typeof srDoc === "function" ? srDoc() : null;
+  if (r) out.push({ key: "sit-rate", title: "Sit rate process", sub: libPlain(r.lead) || "Make sure booked meetings actually happen", steps: r.steps.map(s => ({ title: s.title })), text: r.steps.map(s => s.title + " " + s.body).join(" ") });
+  return out;
+}
+function libOpenCall(key, step){
+  if (key === "meeting"){ if (step != null){ mtgStep = step; mtgTab = 0; } }
+  else if (step != null){ srStep = step; }
+  goPage(key);
+}
+function libOpenGuide(id, edit){
+  hwEdit = null; hwOpen = id;
+  goPage("how");
+  if (edit && hwCanEdit()) hwStartEdit(id);
+}
+function libOpenEmail(id){ emSel = id; try { localStorage.setItem("mp_em_sel", id); } catch(e){} goPage("email-templates"); }
+
+// Client app demo (Rocky, 30 Nov 2026): the app their leads go to, on a phone,
+// with example jobs for their trade (portal/demo.html). Their business name,
+// trade and country are remembered here (mp_demo_app) for next time.
+const LIB_DEMO_TRADES = [
+  ["building", "Building", ["Full bathroom renovation", "New deck off the lounge", "Garage into a sleepout"]],
+  ["concrete", "Concreting", ["New driveway, about 60m²", "Exposed aggregate patio", "Slab for a new shed"]],
+  ["landscaping", "Landscaping", ["Full backyard makeover", "New lawn and garden beds", "Front yard tidy"]],
+  ["painting", "Painting", ["Exterior repaint, 3-bed", "Roof repaint", "Fence and deck stain"]],
+  ["plastering", "Plastering", ["GIB stopping for a reno", "Skim coat on old walls", "Ceiling repair after a leak"]],
+  ["roofing", "Roofing", ["Re-roof in Colorsteel", "New spouting", "Leak over the lounge"]],
+  ["fencing", "Fencing & decks", ["New deck off the kitchen", "Pool fence", "Front fence"]],
+];
+function libDemoSaved(){ let s = {}; try { s = JSON.parse(localStorage.getItem("mp_demo_app") || "{}") || {}; } catch(e){} return s; }
+function libDemoUrl(){
+  const s = libDemoSaved(), p = new URLSearchParams();
+  if ((s.name || "").trim()) p.set("name", s.name.trim());
+  p.set("trade", s.trade || "building");
+  if (s.place === "au") p.set("place", "au");
+  const am = etMyName(); if (am) p.set("am", am);
+  return new URL("portal/demo.html?" + p.toString(), location.href).href;
+}
+function libDemoArt(s){
+  const t = LIB_DEMO_TRADES.find(x => x[0] === s.trade) || LIB_DEMO_TRADES[0];
+  const rows = [["Hot", "hot", "Hemi Walker", "4 min ago"], ["Warm", "warm", "Sarah Lin", "38 min ago"], ["Cool", "cool", "Tom Fraser", "2 hrs ago"]];
+  return `<div class="ldp"><div class="ldp-top"><i>MP</i><b data-ldp-name>${escapeHtml((s.name || "").trim() || "Your Business")}</b></div>
+    <div class="ldp-body"><b class="ldp-h">3 leads to call</b><small class="ldp-sub">Tap the green phone to call.</small>
+      ${rows.map(([tier, cls, who, when], i) => `<div class="ldp-card"><span class="ldp-tier ${cls}">${tier}</span><span class="ldp-t"><b>${who}</b><small data-ldp-job="${i}">${escapeHtml(t[2][i])}</small></span><em>${when}</em><i class="ldp-call">${LIB_ICONS.call}</i></div>`).join("")}
+    </div></div>`;
+}
+function libDemoCard(){
+  const s = libDemoSaved();
+  return `<article class="lib-demo">
+    <div class="lib-demo-text">
+      <span class="lib-demo-kick">Show a prospect</span>
+      <h3>Their app, on a phone</h3>
+      <p>The app their leads go to, with example jobs for their trade. Put their business name on it and tap through it together - or send them the link.</p>
+      <div class="lib-demo-form">
+        <label class="wide"><span>Their business</span><input id="lib-demo-name" type="text" maxlength="60" placeholder="e.g. Smith Concrete" value="${escapeHtml(s.name || "")}" autocomplete="off"></label>
+        <label><span>Trade</span><select id="lib-demo-trade">${LIB_DEMO_TRADES.map(([k, l]) => `<option value="${k}"${(s.trade || "building") === k ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>
+        <label><span>Country</span><select id="lib-demo-place"><option value="nz">New Zealand</option><option value="au"${s.place === "au" ? " selected" : ""}>Australia</option></select></label>
+      </div>
+      <div class="lib-demo-acts">
+        <button type="button" class="lib-btn gold big" data-lib-demo="open">${LIB_ICONS.play}Open the app demo</button>
+        <button type="button" class="lib-btn glass" data-lib-demo="copy">Copy link to send them</button>
+      </div>
+    </div>
+    <div class="lib-demo-art" aria-hidden="true">${libDemoArt(s)}</div>
+  </article>`;
+}
+async function libDemo(what, btn){
+  const url = libDemoUrl();
+  if (what === "open") return void window.open(url, "_blank", "noopener");
+  let ok = false; try { await navigator.clipboard.writeText(url); ok = true; } catch(e){}
+  if (!ok) return void prompt("Copy this link:", url);
+  const was = btn.textContent; btn.textContent = "Link copied ✓"; btn.classList.add("copied");
+  setTimeout(() => { btn.textContent = was; btn.classList.remove("copied"); }, 2200);
+}
+function libDemoSave(){
+  const s = { name: $("#lib-demo-name")?.value || "", trade: $("#lib-demo-trade")?.value || "building", place: $("#lib-demo-place")?.value || "nz" };
+  try { localStorage.setItem("mp_demo_app", JSON.stringify(s)); } catch(e){}
+  const n = $("[data-ldp-name]"); if (n) n.textContent = s.name.trim() || "Your Business";
+  const t = LIB_DEMO_TRADES.find(x => x[0] === s.trade) || LIB_DEMO_TRADES[0];
+  $$("[data-ldp-job]").forEach(el => { el.textContent = t[2][+el.dataset.ldpJob]; });
+}
+
+function renderLibrary(){
+  const root = $("#lib-root");
+  if (!root) return;
+  if (typeof ensureBuiltinPlaybooks === "function") ensureBuiltinPlaybooks();
+  if (typeof ensureBuiltinEmailTemplates === "function") ensureBuiltinEmailTemplates();
+  const calls = libCalls(), emails = emAll(), guides = hwGuides();
+  const written = guides.filter(g => g.steps.length), todo = guides.filter(g => !g.steps.length);
+  const q = libQ.trim().toLowerCase();
+  const counts = { all: calls.length + 1 + emails.length + guides.length, call: calls.length + 1, email: emails.length, guide: guides.length };
+  const show = (k) => libKind === "all" || libKind === k;
+  const focused = document.activeElement?.id === "lib-q", caret = focused ? document.activeElement.selectionStart : null;
+
+  const callCard = (c) => `<article class="lib-call">
+      <div class="lib-call-top">
+        <span class="lib-ico call">${LIB_ICONS.call}</span>
+        <div class="lib-call-name"><h3>${escapeHtml(c.title)}</h3><p>${escapeHtml(c.sub)}</p></div>
+        <span class="lib-meta">${c.steps.length} steps${c.mins ? ` · ~${c.mins} min` : ""}</span>
+      </div>
+      <ol class="lib-steps">${c.steps.map((s, i) => `<li><button type="button" data-lib-call="${c.key}" data-step="${i}"><i>${i + 1}</i><span>${escapeHtml(s.title)}</span>${s.dur ? `<em>${escapeHtml(s.dur)}</em>` : ""}</button></li>`).join("")}</ol>
+      <div class="lib-call-acts">
+        ${c.key === "meeting" ? `<button type="button" class="lib-btn gold" data-lib-start>${LIB_ICONS.play}Start a meeting</button>` : ""}
+        <button type="button" class="lib-btn${c.key === "meeting" ? "" : " dark"}" data-lib-call="${c.key}">Open ${c.key === "meeting" ? "the script" : "the process"}</button>
+      </div>
+    </article>`;
+  const emailCard = (t) => {
+    const [group, name] = etSplit(t.title), open = etOpenBlanks(t), n = etBlanks(t).length;
+    return `<button type="button" class="lib-mail" data-lib-email="${t.id}">
+      <span class="lib-tag ${emTagClass(t)}">${escapeHtml(emTag(t))}${group ? ` · ${escapeHtml(group)}` : ""}</span>
+      <h3>${escapeHtml(name || "Untitled email")}</h3>
+      <p class="lib-subj">${t.subject ? escapeHtml(libPlain(t.subject)) : "<i>No subject yet</i>"}</p>
+      <p class="lib-snip">${escapeHtml(libPlain(t.body).slice(0, 140))}</p>
+      <span class="lib-foot"><span class="${n && open ? "warn" : "ok"}">${n ? (open ? `${open} blank${open === 1 ? "" : "s"} to fill` : "Ready to send") : "No blanks"}</span><span class="lib-go">Write it ${LIB_ICONS.arrow}</span></span>
+    </button>`;
+  };
+  const guideCard = (g) => `<button type="button" class="lib-guide" data-lib-guide="${g.row.id}">
+      <span class="lib-tag guide">${escapeHtml(HW_TOPICS.find(t => t.key === g.topic)?.label || "Guide")}</span>
+      <h3>${escapeHtml(g.row.title || "Untitled")}</h3>
+      <p class="lib-snip">${escapeHtml(libPlain(hwLead(g)))}</p>
+      <span class="lib-foot"><span>${g.steps.length} step${g.steps.length === 1 ? "" : "s"}</span><span class="lib-go">Read ${LIB_ICONS.arrow}</span></span>
+    </button>`;
+
+  let body = "";
+  if (q){
+    const hit = (s) => String(s || "").toLowerCase().includes(q);
+    const rows = [
+      ...(show("call") ? calls.filter(c => hit(c.title) || hit(c.text)).map(c => ({ kind: "call", attr: `data-lib-call="${c.key}"`, title: c.title, sub: `Call script · ${c.steps.length} steps` })) : []),
+      ...(show("call") && hit("client app demo - show a prospect their app on a phone with example jobs") ? [{ kind: "call", attr: `data-lib-demo="open"`, title: "Client app demo", sub: "Show a prospect their app on a phone · opens in a new tab" }] : []),
+      ...(show("email") ? emails.filter(t => hit(t.title) || hit(t.subject) || hit(t.body)).map(t => ({ kind: "email", attr: `data-lib-email="${t.id}"`, title: etSplit(t.title)[1] || "Untitled email", sub: `Email · ${emTag(t)}${t.subject ? " · " + libPlain(t.subject) : ""}` })) : []),
+      ...(show("guide") ? guides.filter(g => hit(g.row.title) || hit(g.row.content)).map(g => ({ kind: "guide", attr: `data-lib-guide="${g.row.id}"`, title: g.row.title || "Untitled", sub: `Guide · ${HW_TOPICS.find(t => t.key === g.topic)?.label || ""}${g.steps.length ? "" : " · not written yet"}` })) : []),
+    ];
+    body = `<section class="lib-shelf"><div class="lib-shelf-head"><h2>${rows.length} result${rows.length === 1 ? "" : "s"} for "${escapeHtml(libQ.trim())}"</h2><button type="button" class="lib-link" data-lib-clear>Clear search</button></div>
+      ${rows.length ? `<div class="lib-results">${rows.map(r => `<button type="button" class="lib-result" ${r.attr}><span class="lib-ico ${r.kind}">${LIB_ICONS[r.kind]}</span><span class="lib-r-text"><b>${escapeHtml(r.title)}</b><small>${escapeHtml(r.sub)}</small></span><span class="lib-r-go">${LIB_ICONS.arrow}</span></button>`).join("")}</div>`
+        : `<div class="lib-empty"><b>Nothing matches that.</b><span>Try a different word - searching looks inside every script, email and guide.</span></div>`}
+    </section>`;
+  } else {
+    if (show("call")) body += `<section class="lib-shelf"><div class="lib-shelf-head"><div><h2>On a call</h2><p>Open these on a live call - they fit your screen, so you never have to scroll.</p></div></div>
+      ${calls.length ? `<div class="lib-calls">${calls.map(callCard).join("")}</div>` : ""}
+      ${libDemoCard()}</section>`;
+    if (show("email")) body += `<section class="lib-shelf"><div class="lib-shelf-head"><div><h2>Emails</h2><p>Pick one, fill in the yellow blanks, and copy it straight into Gmail.</p></div><button type="button" class="lib-btn" data-add-et="sales">${LIB_ICONS.plus}New email</button></div>
+      <div class="lib-grid">${emails.map(emailCard).join("")}<button type="button" class="lib-add" data-add-et="sales"><span>${LIB_ICONS.plus}</span><b>Write a new email</b><small>Use [blanks] for anything that changes</small></button></div></section>`;
+    if (show("guide")) body += `<section class="lib-shelf"><div class="lib-shelf-head"><div><h2>How we work</h2><p>Every process, step by step.</p></div>${hwCanEdit() ? `<button type="button" class="lib-btn" data-lib-new-guide>${LIB_ICONS.plus}New guide</button>` : ""}</div>
+      ${written.length ? `<div class="lib-grid">${written.map(guideCard).join("")}</div>` : `<div class="lib-empty"><b>No guides written yet.</b></div>`}
+      ${todo.length ? `<div class="lib-todo"><span>Still to write</span>${todo.map(g => `<button type="button" data-lib-guide="${g.row.id}"${hwCanEdit() ? ` data-edit="1"` : ""}>${escapeHtml(g.row.title || "Untitled")}</button>`).join("")}</div>` : ""}
+    </section>`;
+  }
+
+  root.innerHTML = `
+    <header class="page-header lib-hero">
+      <div class="lib-hero-text"><h2>Library</h2><p>Scripts for your calls, emails ready to send, and how we do everything.</p></div>
+      <label class="lib-search">${LIB_ICONS.search}<input id="lib-q" type="search" placeholder="Search every script, email and guide…" value="${escapeHtml(libQ)}" autocomplete="off"><kbd>/</kbd></label>
+      <nav class="lib-kinds" aria-label="Show">${LIB_KINDS.map(([k, l]) => `<button type="button" class="${libKind === k ? "on" : ""}" data-lib-kind="${k}">${k === "all" ? "" : `<span class="lib-ico sm ${k}">${LIB_ICONS[k]}</span>`}${escapeHtml(l)}<b>${counts[k]}</b></button>`).join("")}</nav>
+    </header>
+    ${body}`;
+  if (focused){ const s = $("#lib-q"); if (s){ s.focus(); try { s.setSelectionRange(caret, caret); } catch(e){} } }
+}
+function setupLibrary(){
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-lib-home]")){ goPage("library"); return; }
+    if (!e.target.closest("#lib-root")) return;
+    const k = e.target.closest("[data-lib-kind]");
+    if (k){ libKind = k.dataset.libKind; return renderLibrary(); }
+    if (e.target.closest("[data-lib-clear]")){ libQ = ""; renderLibrary(); return $("#lib-q")?.focus(); }
+    const dm = e.target.closest("[data-lib-demo]");
+    if (dm) return libDemo(dm.dataset.libDemo, dm);
+    if (e.target.closest("[data-lib-start]")){ goPage("meeting"); setTimeout(() => $('#mtg-root [data-mtg-act="start"]')?.click(), 60); return; }
+    const c = e.target.closest("[data-lib-call]");
+    if (c) return libOpenCall(c.dataset.libCall, c.dataset.step != null ? +c.dataset.step : null);
+    const m = e.target.closest("[data-lib-email]");
+    if (m) return libOpenEmail(m.dataset.libEmail);
+    const g = e.target.closest("[data-lib-guide]");
+    if (g) return libOpenGuide(g.dataset.libGuide, !!g.dataset.edit);
+    if (e.target.closest("[data-lib-new-guide]")){ hwOpen = null; hwTopic = "all"; goPage("how"); hwStartEdit(null); }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "lib-q"){ libQ = e.target.value; renderLibrary(); }
+    if (/^lib-demo-/.test(e.target.id)) libDemoSave();
+  });
+  // "/" on the Library home goes to its own search (before the CRM's search bar sees it).
+  window.addEventListener("keydown", (e) => {
+    if (e.target.id === "lib-q" && e.key === "Escape"){ libQ = ""; renderLibrary(); return; }
+    if (state.page !== "library" || e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    if (["input", "textarea", "select"].includes(tag)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    $("#lib-q")?.focus();
+  }, true);
+}
+
+/* ───────── Email studio (Library → an email) ─────────
+   The list of emails on the left (grouped, searchable), and the email itself:
+   fill in the blanks on one side, see the finished email like it'll land on
+   the other, then one tap copies it ready for Gmail. Blanks are remembered on
+   this computer (etFills); "Your name" fills itself in. */
+let emSel = null, emQ = "";
+try { emSel = localStorage.getItem("mp_em_sel"); } catch(e){}
+function emMark(text){
+  let out = "", last = 0;
+  const s = String(text || "");
+  for (const m of s.matchAll(ET_BLANK_RE)){
+    const label = m[1], pre = m[2] || "", key = label ? etKey(label) : "their first name", v = etFillValue(key);
+    out += escapeHtml(s.slice(last, m.index)) + escapeHtml(pre);
+    out += v ? `<span class="em-v" data-em-key="${escapeHtml(key)}">${escapeHtml(v)}</span>` : `<mark class="em-ph" data-em-key="${escapeHtml(key)}" title="Fill this in on the left">${escapeHtml(label || "their name")}</mark>`;
+    last = m.index + m[0].length;
+  }
+  return (out + escapeHtml(s.slice(last))).replace(/\n/g, "<br>");
+}
+const emBodyHtml = (text) => String(text || "").split(/\n{2,}/).map(p => `<p>${emMark(p)}</p>`).join("");
+function emStatus(t){
+  const n = etBlanks(t).length, open = etOpenBlanks(t);
+  return { n, open, done: n - open, html: n ? (open ? `<b>${open}</b> blank${open === 1 ? "" : "s"} left to fill` : `<b class="ok">✓</b> Ready to send`) : `<b class="ok">✓</b> Ready to send` };
+}
+function emListHtml(list, sel){
+  const q = emQ.trim().toLowerCase();
+  const shown = list.filter(t => !q || `${t.title} ${t.subject} ${t.body}`.toLowerCase().includes(q));
+  if (!shown.length) return `<p class="em-none">No emails match.</p>`;
+  return EM_SECTIONS.map(([k, label]) => {
+    const rows = shown.filter(t => etKind(t) === k);
+    if (!rows.length) return "";
+    return `<div class="em-sec"><h4>${escapeHtml(label)}<span>${rows.length}</span></h4>${rows.map(t => {
+      const [group, name] = etSplit(t.title), st = emStatus(t);
+      return `<button type="button" class="em-item${t.id === sel ? " on" : ""}" data-em-pick="${t.id}"><span class="em-item-t"><b>${escapeHtml(name || "Untitled")}</b><small>${escapeHtml(group || libPlain(t.subject) || "")}</small></span>${st.n ? `<i class="${st.open ? "todo" : "ok"}">${st.open || "✓"}</i>` : ""}</button>`;
+    }).join("")}</div>`;
   }).join("");
 }
-function renderEmailTemplateList(kind, listEl, viewer){
-  if (!listEl || !viewer) return;
-  const list = etListFor(kind);
-  const seg = etSegOf(kind);
-  const kindLabel = (seg.kinds.find(([k]) => k === kind)?.[1] || seg.label).toLowerCase();
-  if (listEl.dataset.kind !== kind){ listEl.innerHTML = ""; listEl.dataset.kind = kind; }
-  if (!list.length){
-    listEl.innerHTML = "";
-    viewer.innerHTML = `<div class="etx-empty"><div class="etx-empty-icon">✉</div><h3>No ${escapeHtml(kindLabel)} yet</h3><p>Add your first one so the whole team sends the same message.</p><button class="btn gold" data-add-et="${kind}">+ Add email</button></div>`;
+function renderEmailTemplates(){
+  ensureBuiltinEmailTemplates();
+  const root = $("#em-root");
+  if (!root) return;
+  const list = emAll();
+  if (!list.find(t => t.id === emSel)) emSel = list[0]?.id || null;
+  const t = list.find(x => x.id === emSel);
+  // The list's search box is kept while typing.
+  if (!root.querySelector(".em-list")){
+    root.innerHTML = `<aside class="em-list"><div class="em-list-top"><label class="em-find">${LIB_ICONS.search}<input type="search" id="em-q" placeholder="Find an email…" autocomplete="off"></label><button type="button" class="em-new" data-add-et="sales" title="Write a new email">${LIB_ICONS.plus}</button></div><div class="em-items"></div></aside><section class="em-studio"></section>`;
+  }
+  const qEl = root.querySelector("#em-q");
+  if (qEl && document.activeElement !== qEl) qEl.value = emQ;
+  root.querySelector(".em-items").innerHTML = emListHtml(list, emSel);
+  const studio = root.querySelector(".em-studio");
+  if (!t){
+    studio.innerHTML = `<div class="em-blank-state"><span class="lib-ico email big">${LIB_ICONS.email}</span><h3>No emails yet</h3><p>Write the first one so everyone sends the same message.</p><button type="button" class="lib-btn gold" data-add-et="sales">${LIB_ICONS.plus}Write an email</button></div>`;
     return;
   }
-  if (!state.etSel[kind] || !list.find(p => p.id === state.etSel[kind])) state.etSel[kind] = list[0].id;
-  const selId = state.etSel[kind];
-  const groups = [...new Set(list.map(t => etSplit(t.title)[0]).filter(Boolean))];
-  // The list side is built once, so typing in the search box isn't interrupted.
-  if (!listEl.querySelector(".etx-search")){
-    listEl.innerHTML = `<div class="etx-pick">
-        ${groups.length > 1 && list.length > 6 ? `<select class="etx-group-sel" data-kind="${kind}" aria-label="Type of email"></select>` : ""}
-        <input type="search" class="etx-search" data-kind="${kind}" placeholder="Search emails…" aria-label="Search emails">
-      </div><div class="etx-list"></div>`;
-  }
-  const gs = listEl.querySelector(".etx-group-sel");
-  if (gs) gs.innerHTML = `<option value="">All emails (${list.length})</option>${groups.map(g => `<option value="${escapeHtml(g)}" ${etGroupSel[kind] === g ? "selected" : ""}>${escapeHtml(g)} (${list.filter(t => etSplit(t.title)[0] === g).length})</option>`).join("")}`;
-  listEl.querySelector(".etx-search").value = etSearch[kind];
-  listEl.querySelector(".etx-list").innerHTML = etListHtml(kind, list, selId);
-  const t = list.find(x => x.id === selId);
-  viewer.innerHTML = etViewHtml(kind, t, list);
-}
-function etViewHtml(kind, t, list){
-  const [group, name] = etSplit(t.title);
-  const blanks = etBlanks(t), open = etOpenBlanks(t);
-  return `<div class="etx-view" data-kind="${kind}" data-id="${t.id}">
-      <header class="etx-head">
-        <select class="etx-mobile-pick" data-kind="${kind}" aria-label="Pick an email">${list.map(x => `<option value="${x.id}" ${x.id === t.id ? "selected" : ""}>${escapeHtml(etSplit(x.title)[1])}</option>`).join("")}</select>
-        <div class="etx-head-text">
-          <span class="etx-chip" style="--etc:${etGroupColor(group)}"><i></i>${escapeHtml(group || "Email")}</span>
-          <h3>${escapeHtml(name)}</h3>
-        </div>
-        <div class="etx-head-actions">
-          <button type="button" class="etx-link" data-action="edit-email-template" data-id="${t.id}">Edit</button>
-          <button type="button" class="etx-link danger" data-action="delete-email-template" data-id="${t.id}">Delete</button>
-        </div>
-      </header>
-      ${blanks.length ? `<div class="etx-blanks">
-        <p><b>Fill in the blanks</b> - they go straight into the email. They're remembered for next time.</p>
-        <div class="etx-blank-grid">${blanks.map(b => `<label><span>${escapeHtml(b.label)}</span><input type="text" class="etx-blank" data-key="${escapeHtml(b.key)}" value="${escapeHtml(etFillValue(b.key))}" placeholder="Type ${escapeHtml(b.label.toLowerCase())}"></label>`).join("")}</div>
-      </div>` : ""}
-      <div class="etx-mail">
-        <button type="button" class="etx-subject-row" data-etx="copy" data-what="subject" title="Click to copy the subject">
-          <span>Subject</span><b class="etx-subject">${t.subject ? etMarkBlanks(t.subject) : "<em>No subject yet</em>"}</b><i>Copy</i>
-        </button>
-        <div class="etx-mail-body">${t.body ? etBodyHtml(t.body) : `<p class="etx-muted">Nothing written yet - click Edit to write it.</p>`}</div>
+  const [group, name] = etSplit(t.title), blanks = etBlanks(t), st = emStatus(t);
+  studio.innerHTML = `
+    <header class="em-head">
+      <div class="em-head-t">
+        <select class="em-pick" aria-label="Pick an email">${list.map(x => `<option value="${x.id}"${x.id === t.id ? " selected" : ""}>${escapeHtml(etSplit(x.title)[1] || "Untitled")}</option>`).join("")}</select>
+        <span class="lib-tag ${emTagClass(t)}">${escapeHtml(emTag(t))}${group ? ` · ${escapeHtml(group)}` : ""}</span>
+        <h2>${escapeHtml(name || "Untitled email")}</h2>
       </div>
-      <footer class="etx-actions">
-        <span class="etx-left ${open ? "warn" : "ok"}">${open ? `${open} blank${open === 1 ? "" : "s"} still to fill (in yellow)` : "✓ Ready to send"}</span>
-        <button type="button" class="etx-btn" data-etx="gmail">Open in Gmail</button>
-        <button type="button" class="etx-btn big" data-etx="copy" data-what="body">Copy the email</button>
-      </footer>
-    </div>`;
+      <div class="em-head-acts">
+        <button type="button" class="em-icon" data-action="edit-email-template" data-id="${t.id}" title="Edit this email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span>Edit</span></button>
+        <button type="button" class="em-icon danger" data-action="delete-email-template" data-id="${t.id}" title="Delete this email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
+      </div>
+    </header>
+    <div class="em-work${blanks.length ? "" : " solo"}">
+      ${blanks.length ? `<div class="em-fill">
+        <div class="em-fill-top"><b>Fill in the blanks</b><span class="em-count">${st.done} of ${st.n}</span></div>
+        <div class="em-prog"><i style="width:${Math.round(100 * st.done / st.n)}%"></i></div>
+        <div class="em-fields">${blanks.map((b, i) => `<label class="em-field${etFillValue(b.key) ? " done" : ""}"><span>${escapeHtml(b.label)}</span><input type="text" data-em-key="${escapeHtml(b.key)}" value="${escapeHtml(etFillValue(b.key))}" placeholder="${escapeHtml(b.label)}" enterkeyhint="${i === blanks.length - 1 ? "done" : "next"}"></label>`).join("")}</div>
+        <p class="em-hint">Remembered on this computer for your next email. <button type="button" class="lib-link" data-em-clear>Clear these</button></p>
+      </div>` : ""}
+      <article class="em-paper">
+        <button type="button" class="em-subject" data-em-copy="subject" title="Copy the subject"><span>Subject</span><b>${t.subject ? emMark(t.subject) : "<i>No subject yet</i>"}</b><em>Copy</em></button>
+        <div class="em-text">${t.body ? emBodyHtml(t.body) : `<p class="em-muted">Nothing written yet - press Edit to write it.</p>`}</div>
+      </article>
+    </div>
+    <footer class="em-bar">
+      <span class="em-state${st.open ? "" : " ok"}">${st.html}</span>
+      <button type="button" class="lib-btn" data-em-gmail>Open in Gmail</button>
+      <button type="button" class="lib-btn gold big" data-em-copy="body">Copy the email</button>
+    </footer>`;
+  requestAnimationFrame(() => emFit());
+}
+// Long emails step their text down a size or two so most of them fit; anything
+// longer scrolls inside the paper, with the buttons always on screen.
+// While typing it only ever steps down (never jumps back up mid-word).
+function emFit(fresh = true){
+  const paper = $("#em-root .em-paper");
+  if (!paper || !paper.offsetParent) return;
+  if (fresh || !paper.dataset.fs) paper.dataset.fs = "0";
+  for (let i = +paper.dataset.fs + 1; i <= 3 && paper.scrollHeight > paper.clientHeight + 1; i++) paper.dataset.fs = String(i);
+}
+addEventListener("resize", () => { if (state.page === "email-templates"){ clearTimeout(emFit.t); emFit.t = setTimeout(() => emFit(), 120); } });
+function emRefresh(){
+  const t = state.emailTemplates.find(x => x.id === emSel);
+  const root = $("#em-root");
+  if (!t || !root) return;
+  const st = emStatus(t);
+  const subj = root.querySelector(".em-subject b"); if (subj) subj.innerHTML = t.subject ? emMark(t.subject) : "<i>No subject yet</i>";
+  const text = root.querySelector(".em-text"); if (text && t.body) text.innerHTML = emBodyHtml(t.body);
+  const c = root.querySelector(".em-count"); if (c) c.textContent = `${st.done} of ${st.n}`;
+  const p = root.querySelector(".em-prog i"); if (p) p.style.width = `${st.n ? Math.round(100 * st.done / st.n) : 100}%`;
+  const s = root.querySelector(".em-state"); if (s){ s.innerHTML = st.html; s.classList.toggle("ok", !st.open); }
+  root.querySelectorAll(".em-field").forEach(f => f.classList.toggle("done", !!f.querySelector("input").value.trim()));
+  const item = root.querySelector(`.em-item[data-em-pick="${t.id}"] i`); if (item){ item.className = st.open ? "todo" : "ok"; item.textContent = st.open || "✓"; }
+  const active = document.activeElement?.dataset?.emKey;
+  if (active) root.querySelectorAll(`.em-paper [data-em-key="${CSS.escape(active)}"]`).forEach(x => x.classList.add("hot"));
+  emFit(false);
+}
+function setupEmailStudio(){
+  const root = () => $("#em-root");
+  document.addEventListener("click", async (e) => {
+    if (!e.target.closest("#em-root")) return;
+    const pick = e.target.closest("[data-em-pick]");
+    if (pick){ emSel = pick.dataset.emPick; try { localStorage.setItem("mp_em_sel", emSel); } catch(err){} return renderEmailTemplates(); }
+    const blank = e.target.closest(".em-paper [data-em-key]");
+    if (blank && !e.target.closest("[data-em-copy]")){ const inp = root().querySelector(`.em-fill input[data-em-key="${CSS.escape(blank.dataset.emKey)}"]`); if (inp){ inp.focus(); inp.select(); } return; }
+    if (e.target.closest("[data-em-clear]")){
+      const t = state.emailTemplates.find(x => x.id === emSel); if (!t) return;
+      etBlanks(t).forEach(b => { delete etFills[b.key]; });
+      etSaveFills(); return renderEmailTemplates();
+    }
+    const t = state.emailTemplates.find(x => x.id === emSel); if (!t) return;
+    if (e.target.closest("[data-em-gmail]")){
+      window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(etFill(t.subject))}&body=${encodeURIComponent(etFill(t.body))}`, "_blank", "noopener");
+      return;
+    }
+    const cp = e.target.closest("[data-em-copy]");
+    if (cp){
+      const subject = cp.dataset.emCopy === "subject";
+      if (!subject && etOpenBlanks(t) && !confirm(`There ${etOpenBlanks(t) === 1 ? "is 1 blank" : `are ${etOpenBlanks(t)} blanks`} still to fill. Copy it anyway?`)) return;
+      const ok = await etCopyRich(subject ? etFill(t.subject) : etFill(t.body));
+      if (!ok) return rcToast("Couldn't copy - select the text and press Ctrl+C.");
+      const label = subject ? cp.querySelector("em") : cp, was = label.textContent;
+      cp.classList.add("copied");
+      label.textContent = subject ? "Copied ✓" : "Copied ✓ - paste it into Gmail";
+      setTimeout(() => { cp.classList.remove("copied"); label.textContent = was; }, 2200);
+    }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "em-q"){ emQ = e.target.value; root().querySelector(".em-items").innerHTML = emListHtml(emAll(), emSel); return; }
+    const k = e.target.matches?.(".em-fill input") && e.target.dataset.emKey;
+    if (k){ etFills[k] = e.target.value; etSaveFills(); emRefresh(); }
+  });
+  document.addEventListener("change", (e) => { if (e.target.matches?.("#em-root .em-pick")){ emSel = e.target.value; try { localStorage.setItem("mp_em_sel", emSel); } catch(err){} renderEmailTemplates(); } });
+  // Show where the blank you're typing in sits in the email.
+  document.addEventListener("focusin", (e) => {
+    const k = e.target.matches?.("#em-root .em-fill input") && e.target.dataset.emKey;
+    root()?.querySelectorAll(".em-paper .hot").forEach(x => x.classList.remove("hot"));
+    if (!k) return;
+    const hits = root().querySelectorAll(`.em-paper [data-em-key="${CSS.escape(k)}"]`);
+    hits.forEach(x => x.classList.add("hot"));
+    hits[0]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.target.matches?.("#em-root .em-fill input")) return;
+    e.preventDefault();
+    const all = [...root().querySelectorAll(".em-fill input")], i = all.indexOf(e.target);
+    (all.find((x, j) => j > i && !x.value.trim()) || all[i + 1])?.focus() || e.target.blur();
+  });
 }
 // Copies with the paragraphs kept, so it pastes neatly into Gmail.
 async function etCopyRich(text){
@@ -19043,57 +19326,18 @@ async function etCopyRich(text){
     return ok;
   }
 }
-function etRefreshView(view){
-  const t = state.emailTemplates.find(x => x.id === view.dataset.id); if (!t) return;
-  view.querySelector(".etx-subject").innerHTML = t.subject ? etMarkBlanks(t.subject) : "<em>No subject yet</em>";
-  view.querySelector(".etx-mail-body").innerHTML = t.body ? etBodyHtml(t.body) : "";
-  const open = etOpenBlanks(t), left = view.querySelector(".etx-left");
-  left.className = `etx-left ${open ? "warn" : "ok"}`;
-  left.textContent = open ? `${open} blank${open === 1 ? "" : "s"} still to fill (in yellow)` : "✓ Ready to send";
-}
+// "+ New email" anywhere in the Library opens the email form, set to the kind
+// of email you're looking at.
 function setupEmailLibrary(){
+  setupLibrary();
+  setupEmailStudio();
   document.addEventListener("click", (e) => {
-    const sg = e.target.closest?.("[data-et-seg]");
-    if (sg){ const seg = ET_SEGMENTS.find(x => x.key === sg.dataset.etSeg); if (seg) { etPick(seg.kinds.length > 1 ? (seg.kinds.some(([k]) => k === etSub) ? etSub : seg.kinds[0][0]) : seg.kinds[0][0]); renderEmailTemplates(); } return; }
-    const sb = e.target.closest?.("[data-et-sub]");
-    if (sb){ etPick(sb.dataset.etSub); renderEmailTemplates(); return; }
     const add = e.target.closest?.("[data-add-et]");
-    if (add){
-      $("#email-template-form").reset(); $("#email-template-form-id").value = ""; $("#email-template-modal-title").textContent = "Add Email Template";
-      $("#email-template-kind").value = ET_KINDS.includes(add.dataset.addEt) ? add.dataset.addEt : etCurrentKind();
-      openModal("email-template-modal");
-    }
-  });
-  document.addEventListener("input", (e) => {
-    const k = e.target.dataset?.kind;
-    if (e.target.matches?.(".etx-search")){ etSearch[k] = e.target.value; e.target.closest(".playbook-list").querySelector(".etx-list").innerHTML = etListHtml(k, etListFor(k), state.etSel[k]); }
-    if (e.target.matches?.(".etx-blank")){
-      etFills[e.target.dataset.key] = e.target.value;
-      etSaveFills();
-      etRefreshView(e.target.closest(".etx-view"));
-    }
-  });
-  document.addEventListener("change", (e) => {
-    const k = e.target.dataset?.kind;
-    if (e.target.matches?.(".etx-group-sel")){ etGroupSel[k] = e.target.value; e.target.closest(".playbook-list").querySelector(".etx-list").innerHTML = etListHtml(k, etListFor(k), state.etSel[k]); }
-    if (e.target.matches?.(".etx-mobile-pick")){ state.etSel[k] = e.target.value; renderEmailTemplates(); }
-  });
-  document.addEventListener("click", async (e) => {
-    const b = e.target.closest?.("[data-etx]"); if (!b) return;
-    const view = b.closest(".etx-view"); if (!view) return;
-    const t = state.emailTemplates.find(x => x.id === view.dataset.id); if (!t) return;
-    if (b.dataset.etx === "gmail"){
-      window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(etFill(t.subject))}&body=${encodeURIComponent(etFill(t.body))}`, "_blank", "noopener");
-      return;
-    }
-    const subject = b.dataset.what === "subject";
-    const ok = await etCopyRich(subject ? etFill(t.subject) : etFill(t.body));
-    if (!ok){ rcToast("Couldn't copy - select the text and press Ctrl+C."); return; }
-    b.classList.add("copied");
-    const label = subject ? b.querySelector("i") : b;
-    const was = label.textContent;
-    label.textContent = subject ? "Copied ✓" : "Copied ✓ - paste it into Gmail";
-    setTimeout(() => { b.classList.remove("copied"); label.textContent = was; }, 2200);
+    if (!add) return;
+    const cur = state.emailTemplates.find(x => x.id === emSel);
+    $("#email-template-form").reset(); $("#email-template-form-id").value = ""; $("#email-template-modal-title").textContent = "New email";
+    $("#email-template-kind").value = ET_KINDS.includes(add.dataset.addEt) ? add.dataset.addEt : cur ? etKind(cur) : "sales";
+    openModal("email-template-modal");
   });
 }
 async function copyToClipboard(text, btn){
@@ -19645,11 +19889,14 @@ function setupModals(){
     else {
       row.sort_order = state.emailTemplates.length;
       const created = await DataLayer.insert("email_templates", row);
-      if (created) state.etSel[row.kind] = created.id;
+      if (created){ state.etSel[row.kind] = created.id; emSel = created.id; try { localStorage.setItem("mp_em_sel", created.id); } catch(err){} }
     }
     etPick(row.kind);
     closeModal("email-template-modal");
+    // A new email opens in the email studio, ready to use.
+    if (!id && state.page !== "email-templates") goPage("email-templates");
     renderEmailTemplates();
+    if (state.page === "library") renderLibrary();
     if (!IS_CONFIGURED) return; renderAll();
   });
 

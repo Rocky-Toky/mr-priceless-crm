@@ -12,7 +12,14 @@
 
 const CFG = window.CRM_CONFIG || {};
 const IS_CONFIGURED = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
-const sb = IS_CONFIGURED && window.supabase?.createClient ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
+// Sales demo (Rocky, 30 Nov 2026): ?demo opens a made-up version of the app
+// with example jobs for a trade (?trade=concrete, ?name=Their Business,
+// ?place=au) - for showing a prospect what their app looks like. It never
+// signs in or touches the database. portal/demo.html shows it in a phone.
+const QS = new URLSearchParams(location.search);
+const DEMO = QS.has("demo");
+const FRAMED = DEMO && QS.has("framed");
+const sb = IS_CONFIGURED && !DEMO && window.supabase?.createClient ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
 const NZ_TZ = "Pacific/Auckland";
 const HANDOVER_MS = 24 * 3600e3;
 const POLL_MS = 30e3;
@@ -84,9 +91,11 @@ function toast(msg){
   el.textContent = msg; el.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 3600);
 }
+// The sales demo keeps nothing on the device (a real login on the same phone is untouched).
+const demoStore = new Map();
 const store = {
-  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
-  set(k, v){ try { localStorage.setItem(k, v); } catch(e){} },
+  get(k){ if (DEMO) return demoStore.get(k) ?? null; try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k, v){ if (DEMO) return void demoStore.set(k, v); try { localStorage.setItem(k, v); } catch(e){} },
 };
 function localInput(iso){
   const d = new Date(iso), pad = (n) => String(n).padStart(2, "0");
@@ -274,6 +283,8 @@ async function refreshLeads(){
   if (!S.loaded || document.hidden) return;
   try {
     const leads = await rpc("portal_leads", { ...clientArg(), p_days: 400 });
+    // Nothing new: leave the page alone (a redraw mid-tap would swallow the tap).
+    if (JSON.stringify(leads || []) === JSON.stringify(S.leads)) return;
     noticeNew(leads || [], false);
     S.leads = leads || [];
     if (!(S.openId && document.activeElement?.closest?.("#pp-sheet"))) render();
@@ -421,7 +432,8 @@ function summaryHtml(){
 
 // How it works, in three steps. Shown until they tap Got it.
 function welcomeHtml(){
-  if (readOnly() || store.get("mpp_welcome") === "1") return "";
+  // (The demo page beside the phone already explains it.)
+  if (readOnly() || FRAMED || store.get("mpp_welcome") === "1") return "";
   const mine = S.client.client_calls;
   return `<div class="pp-welcome">
     <b>How it works</b>
@@ -450,6 +462,7 @@ function alertsBannerHtml(){
 // home screen (or they tap × for today). Android with Chrome's install prompt:
 // one tap. iPhone / everything else: a sheet with the steps.
 function installBannerHtml(){
+  if (DEMO) return demoBarHtml();
   if (readOnly() || installed() || store.get("mpp_installed") || !isPhone() || store.get("mpp_install_later") === nzDay()) return "";
   return `<div class="pp-installbar">
     <span class="pp-installbar-icon">📲</span>
@@ -950,6 +963,7 @@ function b64uToBytes(s){
 }
 async function checkAlerts(){
   if (readOnly()){ S.alerts = "team"; return; }
+  if (DEMO){ S.alerts = "unsupported"; return; }
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)){
     S.alerts = isIOS() && !installed() ? "install" : "unsupported"; return;
   }
@@ -1342,6 +1356,20 @@ async function savePhone(input){
 /* ───────── events ───────── */
 function bind(){
   bindBoardDrag();
+  if (DEMO){
+    // The demo never rings or texts anyone: it says what would happen, then
+    // carries on like the real thing (a Call opens "How did it go?").
+    document.addEventListener("click", (e) => {
+      const a = e.target.closest('a[href^="tel:"], a[href^="sms:"], a[href^="mailto:"]');
+      if (!a) return;
+      e.preventDefault();
+      const l = S.leads.find(x => x.id === (a.dataset.dial || a.dataset.text || S.openId)), who = l ? firstName(l.name) : "them";
+      const kind = a.getAttribute("href").split(":")[0];
+      toast(kind === "tel" ? `In your app this rings ${who} straight away.` : kind === "sms" ? `In your app this opens a text to ${who}, ready to send.` : `In your app this opens an email to ${who}.`);
+    }, true);
+    // From the demo page around the phone: "See a new lead come in".
+    addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.mpDemo === "new-lead") demoNewLead(); });
+  }
   document.addEventListener("click", async (e) => {
     // The click that ends a drag isn't a tap.
     if (Date.now() - DRAG.ended < 400){ e.preventDefault(); return; }
@@ -1357,7 +1385,7 @@ function bind(){
       const id = dial.dataset.dial;
       S.askFor = id; S.dialledAt = Date.now(); S.pendingAsk = id;
       if (!readOnly()) rpc("portal_log_call", { p_lead: id, p_outcome: "dialled" }).catch(() => {});
-      if (!isPhone()) setTimeout(() => { if (S.openId !== id) openLead(id, { ask: true }); else { S.askFor = id; renderSheet(); } }, 600);
+      if (!isPhone() || DEMO) setTimeout(() => { if (S.openId !== id) openLead(id, { ask: true }); else { S.askFor = id; renderSheet(); } }, 600);
       return;
     }
     const txt = e.target.closest("[data-text]");
@@ -1417,6 +1445,9 @@ function bind(){
     else if (act === "cal-disconnect") calDisconnect();
     else if (act === "cal-go"){ shutSheet(); S.tab = "account"; render(); window.scrollTo(0, document.body.scrollHeight); }
     else if (act === "save-phone2") savePhone($("#pp-phone2"));
+    else if (act === "demo-lead") demoNewLead();
+    else if (act === "demo-push"){ const id = e.target.closest("[data-id]")?.dataset.id; $("#pp-demo-push")?.remove(); if (id) openLead(id); }
+    else if (DEMO && (act === "signout" || act === "change-pw")) toast("This is an example - in your own app you'd sign in with your email.");
     else if (act === "signout") signOut();
     else if (act === "change-pw") showSetPassword(true);
   });
@@ -1503,8 +1534,9 @@ async function start(){
   showScreen("pp-app");
   $("#pp-leads").innerHTML = `<div class="pp-empty">Loading your leads…</div>`;
   const params = new URLSearchParams(location.search);
-  const want = params.get("client");
+  const want = DEMO ? null : params.get("client");
   S.preview = want || store.get("mpp_preview_client") || null;
+  if (DEMO) S.period = "90";
   S.view = store.get("mpp_view") === "board" ? "board" : "call";
   // Phones get the Pipeline as a plain list, wider screens the drag board.
   let wasNarrow = narrow();
@@ -1548,6 +1580,7 @@ async function linkAnswer(token){
 }
 async function init(){
   bind();
+  if (DEMO){ document.body.classList.add("pp-demo"); if (FRAMED) document.body.classList.add("pp-framed"); return start(); }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { scope: "./" }).then(r => { S.swReg = r; }).catch(() => {});
   const params = new URLSearchParams(location.search);
   if (params.get("checkin")){ history.replaceState(null, "", location.pathname); return linkAnswer(params.get("checkin")); }
@@ -1603,10 +1636,175 @@ async function init(){
   });
 }
 
+/* ───────── sales demo (?demo): example jobs for their trade ─────────
+   [form, what they need, size, budget, what the job's worth] */
+const DEMO_TRADES = {
+  concrete: { label: "Concreting", ad: ["Driveway before & after - video", "Exposed aggregate - photo"], jobs: [
+    ["Driveway quote", "New driveway, about 60m²", "60m²", "$15,000 - $20,000", 16800],
+    ["Patio quote", "Exposed aggregate patio out the back", "30m²", "$6,000 - $10,000", 7900],
+    ["Concrete quote", "Slab for a new shed, 6m x 4m", "24m²", "$4,000 - $6,000", 5200],
+    ["Concrete quote", "Paths around the house", "25m long", "$5,000 - $8,000", 6400],
+    ["Driveway quote", "Old cracked driveway replaced", "45m²", "$10,000 - $15,000", 12400],
+    ["Driveway quote", "Driveway and turning bay", "80m²", "$20,000+", 22800] ] },
+  building: { label: "Building", ad: ["Bathroom reno walkthrough - video", "Deck build - photos"], jobs: [
+    ["Renovation enquiry", "Full bathroom renovation", "2.5m x 3m bathroom", "$25,000 - $35,000", 31500],
+    ["Deck quote", "New deck off the lounge", "28m²", "$15,000 - $20,000", 17200],
+    ["Building enquiry", "Garage turned into a sleepout", "Single garage", "$20,000 - $30,000", 26500],
+    ["Deck quote", "Replace an old rotten deck", "20m²", "$10,000 - $15,000", 12800],
+    ["Renovation enquiry", "Kitchen renovation", "Galley kitchen", "$35,000 - $50,000", 44000],
+    ["Building enquiry", "Small extension for a bedroom", "16m²", "$60,000+", 72000] ] },
+  landscaping: { label: "Landscaping", ad: ["Backyard makeover - video", "Before & after - photos"], jobs: [
+    ["Landscaping quote", "Full backyard makeover", "Whole back section", "$20,000 - $30,000", 24600],
+    ["Landscaping quote", "New lawn and garden beds", "120m²", "$6,000 - $10,000", 8300],
+    ["Landscaping quote", "Front yard tidy and planting", "Front section", "$3,000 - $5,000", 4200],
+    ["Paving quote", "Paved patio and paths", "35m²", "$8,000 - $12,000", 10400],
+    ["Landscaping quote", "Retaining wall along the boundary", "15m long", "$10,000 - $15,000", 13200],
+    ["Landscaping quote", "Garden and lighting for entertaining", "Back section", "$15,000+", 18900] ] },
+  painting: { label: "Painting", ad: ["Exterior repaint - before & after", "Interior refresh - photos"], jobs: [
+    ["Painting quote", "Exterior repaint, 3-bed weatherboard", "3 bedrooms", "$12,000 - $18,000", 14600],
+    ["Painting quote", "Roof repaint", "Iron roof, 180m²", "$5,000 - $8,000", 6700],
+    ["Painting quote", "Fence and deck stain", "40m fence and a deck", "$2,000 - $4,000", 3100],
+    ["Painting quote", "Rental refresh between tenants", "3 bedrooms", "$4,000 - $6,000", 5200],
+    ["Painting quote", "Interior repaint, whole house", "4 bedrooms", "$8,000 - $12,000", 9800],
+    ["Painting quote", "Exterior repaint, two storey", "5 bedrooms", "$20,000+", 23400] ] },
+  plastering: { label: "Plastering", ad: ["Smooth walls - before & after", "GIB stopping - video"], jobs: [
+    ["Plastering quote", "GIB stopping for a renovation", "4 rooms", "$6,000 - $9,000", 7400],
+    ["Plastering quote", "Skim coat on old walls", "Lounge and hallway", "$3,000 - $5,000", 4300],
+    ["Plastering quote", "Ceiling repair after a leak", "1 ceiling", "$1,000 - $2,000", 1600],
+    ["Plastering quote", "Patch holes and new cornice", "3 rooms", "$2,000 - $3,000", 2600],
+    ["Plastering quote", "Garage lined and stopped", "Double garage", "$5,000 - $7,000", 5900],
+    ["Plastering quote", "Stopping for a new build", "220m² house", "$15,000+", 18500] ] },
+  roofing: { label: "Roofing", ad: ["Re-roof time-lapse - video", "Leaky roof fixed - photos"], jobs: [
+    ["Roofing quote", "Re-roof in Colorsteel", "190m² roof", "$25,000 - $35,000", 29800],
+    ["Roofing quote", "New spouting and downpipes", "Whole house", "$4,000 - $6,000", 5100],
+    ["Roofing quote", "Leak over the lounge", "One room", "$1,000 - $3,000", 1900],
+    ["Roofing quote", "Skylight in the kitchen", "1 skylight", "$3,000 - $5,000", 3800],
+    ["Roofing quote", "Roof restoration and paint", "160m² roof", "$8,000 - $12,000", 9700],
+    ["Roofing quote", "Re-roof, two storey", "240m² roof", "$35,000+", 41200] ] },
+  fencing: { label: "Fencing & decks", ad: ["New fence - before & after", "Deck build - video"], jobs: [
+    ["Deck quote", "New deck off the kitchen", "25m²", "$12,000 - $18,000", 14900],
+    ["Fencing quote", "Pool fence", "22m", "$5,000 - $8,000", 6200],
+    ["Fencing quote", "Front fence and letterbox", "12m", "$3,000 - $5,000", 3900],
+    ["Fencing quote", "Sliding driveway gate", "1 gate", "$4,000 - $6,000", 4800],
+    ["Fencing quote", "Timber boundary fence", "30m long", "$6,000 - $9,000", 7600],
+    ["Deck quote", "Deck and pergola", "35m²", "$20,000+", 23700] ] },
+};
+const DEMO_PLACES = {
+  nz: { suburbs: ["Albany", "Takapuna", "Howick", "Glenfield", "Te Atatū", "Northcote", "Birkenhead", "Remuera", "Pakuranga", "Henderson", "Ōrewa", "Mt Albert", "Botany", "Massey"],
+    streets: ["Kauri Road", "Rata Street", "Tōtara Avenue", "Rimu Crescent", "Kōwhai Drive"], phone: (i) => `021 555 01${10 + i}`, mail: "example.co.nz",
+    names: ["Hemi Walker", "Sarah Lin", "Tom Fraser", "Aroha Pene", "Mike Doyle", "Kate Moore", "Raj Patel", "Lisa Brown", "Grant Ellis", "Ben Carter", "Jade Kerr", "Pita Rangi", "Mere Tane", "Olivia Chen", "Sam Taylor", "Chris Wong", "Emma Scott", "Josh Reid", "Anna Singh", "Dave Murphy", "Ngaio Hura", "Matt Kelly", "Priya Nair", "Luke Hansen"] },
+  au: { suburbs: ["Castle Hill", "Penrith", "Parramatta", "Cronulla", "Ryde", "Hornsby", "Liverpool", "Manly", "Chatswood", "Bankstown", "Blacktown", "Epping", "Camden", "Kellyville"],
+    streets: ["Wattle Street", "Banksia Avenue", "Grevillea Road", "Waratah Crescent", "Jacaranda Drive"], phone: (i) => `0491 570 1${10 + i}`, mail: "example.com.au",
+    names: ["Jack Wilson", "Sarah Lin", "Tom Fraser", "Chloe Nguyen", "Mike Doyle", "Kate Moore", "Raj Patel", "Lisa Brown", "Grant Ellis", "Ben Carter", "Jade Kerr", "Liam O'Brien", "Mia Russo", "Olivia Chen", "Sam Taylor", "Chris Wong", "Emma Scott", "Josh Reid", "Anna Singh", "Dave Murphy", "Zoe Mitchell", "Matt Kelly", "Priya Nair", "Luke Hansen"] },
+};
+const demoPack = () => DEMO_TRADES[QS.get("trade")] || DEMO_TRADES.building;
+const demoPlace = () => DEMO_PLACES[QS.get("place")] || DEMO_PLACES.nz;
+let demoSeq = 0;
+function demoLead(i, j, o){
+  const P = demoPlace(), name = P.names[i % P.names.length], first = name.split(" ")[0].toLowerCase().replace(/[^a-z]/g, "");
+  return { email: `${first}@${P.mail}`, log: [], notes: [], client_calls: true, ours: false, status: "new", stage: "new",
+    id: "d" + i, name, phone: P.phone(i), city: P.suburbs[i % P.suburbs.length], form: j[0], ad: demoPack().ad[i % 2],
+    answers: [{ q: "What do you need done?", a: j[1] }, { q: "How big is the job?", a: j[2] }, { q: "What are you looking to invest?", a: o.budget || j[3] },
+      { q: "When are you hoping to get it done?", a: o.timing || "In the next month" }, { q: "Do you own the property?", a: o.own || "Yes" }], ...o.extra };
+}
+function salesDemo(){
+  const P = demoPack(), PL = demoPlace(), J = P.jobs;
+  const iso = (ms) => new Date(ms).toISOString(), now = Date.now(), min = 60e3, hr = 3600e3, dy = 86400e3;
+  const at = (ms) => iso(now - ms), ahead = (ms) => iso(now + ms);
+  const tomorrowAt = (h, plus = 1) => { const d = new Date(); d.setDate(d.getDate() + plus); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+  const addr = (i) => `${12 + i * 7} ${PL.streets[i % PL.streets.length]}, ${PL.suburbs[i % PL.suburbs.length]}`;
+  const na = (o, n, due) => ({ status: "no_answer", stage: n >= 3 ? "nurture" : "no_answer", na_count: n, first_na_at: at(o + 5 * min), last_na_at: at(o + 4 * min), call_due_at: due,
+    log: Array.from({ length: n }, (_, k) => ({ at: at(o - k * dy * 0.4), by: "you", outcome: "no_answer" })), notes: [{ at: at(o), stage: "no_answer", from: "new" }] });
+  const rang = (ago, after = 4) => ({ dialled_at: at(ago - after * min), seen_at: at(ago - min) });
+  const leads = [
+    demoLead(0, J[0], { timing: "ASAP", extra: { at: at(4 * min) } }),
+    demoLead(1, J[1], { timing: "In the next month", extra: { at: at(38 * min) } }),
+    demoLead(2, J[2], { timing: "Just getting prices for now", own: "Renting", extra: { at: at(2.5 * hr), seen_at: at(2 * hr) } }),
+    demoLead(3, J[3], { timing: "In the next few weeks", extra: { at: at(27 * hr), ...rang(27 * hr), ...na(25 * hr, 1, at(hr)) } }),
+    demoLead(4, J[4], { timing: "Within a month", extra: { at: at(5 * hr), ...rang(5 * hr, 3), status: "call_back", stage: "call_scheduled", next_at: ahead(45 * min),
+      notes: [{ at: at(4.8 * hr), stage: "call_scheduled", from: "new", when: ahead(45 * min), note: "At work - ring after lunch" }] } }),
+    demoLead(5, J[5], { timing: "ASAP", extra: { at: at(7 * hr), ...rang(7 * hr, 2), ...na(6 * hr, 1, ahead(18 * hr)) } }),
+    demoLead(6, J[0], { timing: "Before Christmas", extra: { at: at(26 * hr), ...rang(26 * hr, 5), status: "booked", stage: "site_visit", next_at: tomorrowAt(10), address: addr(6),
+      notes: [{ at: at(25.5 * hr), stage: "site_visit", from: "new", when: tomorrowAt(10), note: "Keen to get it done before Christmas" }] } }),
+    demoLead(7, J[1], { extra: { at: at(2 * dy), ...rang(2 * dy, 6), status: "booked", stage: "site_visit", next_at: tomorrowAt(14, 3), address: addr(7),
+      notes: [{ at: at(2 * dy - hr), stage: "site_visit", from: "new", when: tomorrowAt(14, 3) }] } }),
+    demoLead(8, J[4], { extra: { at: at(5 * dy), ...rang(5 * dy, 3), status: "booked", stage: "quote_to_send", stage_at: at(dy), address: addr(8),
+      notes: [{ at: at(4 * dy), stage: "site_visit", from: "new" }, { at: at(dy), stage: "quote_to_send", from: "site_visit", note: "Measured up - quote by Friday" }] } }),
+    demoLead(9, J[5], { extra: { at: at(6 * dy), ...rang(6 * dy, 7), status: "booked", stage: "quote_sent", quote_amount: J[5][4], quote_sent_at: at(2 * dy), stage_at: at(2 * dy),
+      notes: [{ at: at(5 * dy), stage: "site_visit", from: "new" }, { at: at(2 * dy), stage: "quote_sent", from: "site_visit", amount: J[5][4] }] } }),
+    demoLead(10, J[3], { extra: { at: at(10 * dy), ...rang(10 * dy, 4), status: "booked", stage: "quote_sent", quote_amount: J[3][4], quote_sent_at: at(5 * dy), stage_at: at(5 * dy),
+      notes: [{ at: at(8 * dy), stage: "site_visit", from: "new" }, { at: at(5 * dy), stage: "quote_sent", from: "site_visit", amount: J[3][4] }] } }),
+    demoLead(11, J[0], { extra: { at: at(9 * dy), ...rang(9 * dy, 2), status: "booked", stage: "won", job_value: J[0][4], stage_at: at(dy),
+      notes: [{ at: at(8 * dy), stage: "site_visit" }, { at: at(5 * dy), stage: "quote_sent", amount: J[0][4] }, { at: at(dy), stage: "won", amount: J[0][4], note: "Starting in two weeks" }] } }),
+    demoLead(12, J[4], { extra: { at: at(16 * dy), ...rang(16 * dy, 5), status: "booked", stage: "won", job_value: J[4][4], stage_at: at(8 * dy),
+      notes: [{ at: at(15 * dy), stage: "site_visit" }, { at: at(12 * dy), stage: "quote_sent", amount: J[4][4] }, { at: at(8 * dy), stage: "won", amount: J[4][4] }] } }),
+    demoLead(13, J[1], { extra: { at: at(30 * dy), ...rang(30 * dy, 3), status: "booked", stage: "won", job_value: J[1][4], stage_at: at(19 * dy),
+      notes: [{ at: at(28 * dy), stage: "site_visit" }, { at: at(24 * dy), stage: "quote_sent", amount: J[1][4] }, { at: at(19 * dy), stage: "won", amount: J[1][4] }] } }),
+    demoLead(14, J[2], { extra: { at: at(12 * dy), ...rang(12 * dy, 6), status: "not_interested", stage: "lost", lost_reason: "Went with someone else",
+      notes: [{ at: at(11 * dy), stage: "site_visit", from: "new" }, { at: at(7 * dy), stage: "lost", from: "site_visit", reason: "Went with someone else" }] } }),
+    demoLead(15, J[3], { extra: { at: at(14 * dy), ...rang(14 * dy, 4), ...na(13 * dy, 3, null) } }),
+    demoLead(16, J[5], { timing: "Not sure yet", extra: { at: at(8 * dy), ...rang(8 * dy, 3), status: "not_interested", stage: "not_qualified", lost_reason: "Out of our area",
+      notes: [{ at: at(8 * dy - hr), stage: "not_qualified", from: "new", reason: "Out of our area" }] } }),
+    demoLead(17, J[5], { extra: { at: at(45 * dy), ...rang(45 * dy, 5), status: "booked", stage: "won", job_value: J[5][4], stage_at: at(32 * dy),
+      notes: [{ at: at(43 * dy), stage: "site_visit" }, { at: at(38 * dy), stage: "quote_sent", amount: J[5][4] }, { at: at(32 * dy), stage: "won", amount: J[5][4] }] } }),
+  ];
+  demoSeq = leads.length;
+  const avg = Math.round(J.reduce((s, j) => s + j[4], 0) / J.length / 100) * 100, trade = P.label.toLowerCase();
+  const r = (n, ago, o) => ({ id: "r" + n, number: n, from: iso(now - (ago + 13) * dy).slice(0, 10), to: iso(now - ago * dy).slice(0, 10), made_at: at((ago - 1) * dy), ...o });
+  const rev1 = avg, rev2 = avg * 2, rev3 = avg * 3;
+  return {
+    me: { viewer: "client", email: `you@yourbusiness.${PL.mail.split(".").slice(1).join(".")}`, name: "you", notify_new_leads: true, phone: null, push_key: null, clients: [] },
+    client: { id: "demo", name: (QS.get("name") || "").trim().slice(0, 60) || "Your Business", stage: "quote_guarantee", quote_target: 10, quotes_sent: 7,
+      since: at(75 * dy), ads_since: at(60 * dy).slice(0, 10), monthly_ad_spend: 1500, client_calls: true, report_anchor: null, last_report_at: at(6 * dy),
+      services: "Facebook and Instagram ads that bring you leads, this app to call them from, and a report every two weeks.",
+      manager: null, manager_name: (QS.get("am") || "").trim().slice(0, 40) || "The Mr Priceless team", manager_email: null },
+    leads,
+    reports: {
+      lifetime: { ad_spend: 2670, ad_leads: 53, leads: 58, quotes: 16, jobs: 6, job_value: rev1 + rev2 + rev3 },
+      reports: [
+        r(3, 1, { enquiries: 18, quotes_booked: 7, quoted: 6, jobs: 3, revenue: rev3, ad_spend: 980, revenue_to_date: rev1 + rev2 + rev3, invested_to_date: 8470, profit_to_date: Math.round((rev1 + rev2 + rev3) * 0.3),
+          summary: `Your best fortnight yet - 18 leads and three ${trade} jobs won. The "${P.ad[0]}" ad is doing most of the work.`, did: `Launched the ${P.ad[0].split(" - ")[0].toLowerCase()} ad\nMoved budget onto the ad bringing the best leads\nTuned the form so you only get real jobs`, next: ["Film a customer story on your next job", "Test a summer offer", "Push your biggest jobs harder"] }),
+        r(2, 15, { enquiries: 21, quotes_booked: 6, quoted: 5, jobs: 2, revenue: rev2, ad_spend: 1050, revenue_to_date: rev1 + rev2, invested_to_date: 5640, profit_to_date: Math.round((rev1 + rev2) * 0.3),
+          summary: "Steady fortnight. Quotes are turning into jobs well.", did: "Refreshed the photos on two ads\nAdded a budget question to the form", next: ["New video ad"] }),
+        r(1, 29, { enquiries: 14, quotes_booked: 4, quoted: 3, jobs: 1, revenue: rev1, ad_spend: 640, revenue_to_date: rev1, invested_to_date: 2640, profit_to_date: Math.round(rev1 * 0.3),
+          summary: "Ads went live and the first leads came straight in.", did: "Built and launched three ads", next: ["Watch which ad brings the best leads"] }),
+      ],
+    },
+    ads: [],
+  };
+}
+// "See a new lead come in": a fresh lead drops in at the top of Call now, the
+// chime plays, and a text slides down like the one they'd get on their phone.
+function demoNewLead(){
+  if (!S.loaded) return;
+  const d = demoData(), J = demoPack().jobs, i = demoSeq++;
+  const l = demoLead(i, J[i % J.length], { timing: "ASAP", extra: { id: "dn" + i, at: new Date().toISOString() } });
+  d.leads.unshift(l);
+  S.leads = JSON.parse(JSON.stringify(d.leads));
+  S.known?.add(l.id);
+  if (S.sheet) shutSheet();
+  S.tab = "leads"; S.view = "call"; S.q = "";
+  render(); window.scrollTo({ top: 0, behavior: "smooth" });
+  chime();
+  $("#pp-demo-push")?.remove();
+  const el = document.createElement("button");
+  el.type = "button"; el.id = "pp-demo-push"; el.className = "pp-demo-push"; el.dataset.act = "demo-push"; el.dataset.id = l.id;
+  el.innerHTML = `<span class="pp-dp-top"><i aria-hidden="true">💬</i>Messages<em>now</em></span><b>Mr Priceless</b><span>New lead - ${esc(l.name)} (${esc(l.form)}, ${esc(l.city)}). Call them now.</span>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add("out"), 6500);
+  setTimeout(() => el.remove(), 7200);
+}
+function demoBarHtml(){
+  if (FRAMED) return "";
+  return `<div class="pp-demobar"><div><b>Example app</b><small>This is what your app looks like. Tap around - nothing here is real.</small></div>
+    <button type="button" class="pp-btn pp-btn-gold" data-act="demo-lead">See a new lead come in</button></div>`;
+}
+
 /* ───────── demo data (no Supabase config: testing only) ───────── */
 let demo = null;
 function demoData(){
   if (demo) return demo;
+  if (DEMO) return (demo = salesDemo());
   const ago = (m) => new Date(Date.now() - m * 60e3).toISOString();
   const ahead = (m) => new Date(Date.now() + m * 60e3).toISOString();
   const dayAgo = (d) => new Date(Date.now() - d * 86400e3).toISOString().slice(0, 10);

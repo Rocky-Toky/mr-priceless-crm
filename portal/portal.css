@@ -568,3 +568,23 @@ body.pp-dragging,body.pp-dragging *{cursor:grabbing !important;user-select:none;
 .pp-installbar small{color:var(--inv2);font-size:14px;}
 .pp-installbar .pp-btn{flex:1 1 100%;}
 .pp-installbar .pp-x{position:absolute;top:6px;right:6px;color:var(--inv2);}
+
+/* ───────── Sales demo (?demo, 30 Nov 2026) ───────── */
+.pp-demobar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:16px;padding:14px 16px;border-radius:var(--r);background:linear-gradient(120deg,#0b0a08,#2a1f0b);color:var(--inv);box-shadow:0 10px 26px rgba(20,15,5,.18);}
+.pp-demobar > div{flex:1 1 200px;display:flex;flex-direction:column;gap:2px;}
+.pp-demobar b{font-family:var(--display);font-size:18px;color:var(--gold-bright);}
+.pp-demobar small{font-size:14px;color:rgba(246,244,238,.78);}
+.pp-demobar .pp-btn{flex:1 1 200px;}
+.pp-demo-push{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:120;display:flex;flex-direction:column;gap:2px;max-width:420px;margin:0 auto;padding:12px 14px 13px;border-radius:20px;background:rgba(245,244,240,.86);-webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(255,255,255,.7);box-shadow:0 18px 40px rgba(0,0,0,.28);text-align:left;color:#111;animation:ppPushIn .55s cubic-bezier(.22,1.4,.36,1) both;}
+.pp-demo-push.out{animation:ppPushOut .45s ease-in both;}
+.pp-dp-top{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b6b70;}
+.pp-dp-top i{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:#34c759;font-style:normal;font-size:11px;}
+.pp-dp-top em{margin-left:auto;font-style:normal;text-transform:none;letter-spacing:0;}
+.pp-demo-push b{margin-top:3px;font-size:15.5px;}
+.pp-demo-push > span:last-child{font-size:15px;line-height:1.35;color:#222;}
+@keyframes ppPushIn{from{transform:translateY(-130%);opacity:0;}to{transform:none;opacity:1;}}
+@keyframes ppPushOut{to{transform:translateY(-130%);opacity:0;}}
+body.pp-framed{scrollbar-width:none;}
+body.pp-framed::-webkit-scrollbar{display:none;}
+html:has(body.pp-framed){scrollbar-width:none;}
+@media (prefers-reduced-motion: reduce){ .pp-demo-push,.pp-demo-push.out{animation:none;} }

@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=454">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=454">
+<link rel="stylesheet" href="css/style.css?v=455">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=455">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -209,6 +209,10 @@
       <button class="nav-item nav-hidden" data-page="inbound-leads" data-workspace="sales">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/></svg>
         <span>Inbound leads</span>
+      </button>
+      <button class="nav-item nav-hidden" data-page="library" data-workspace="both">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
+        <span>Library</span>
       </button>
       <button class="nav-item nav-hidden" data-page="how" data-workspace="both">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
@@ -923,7 +927,13 @@
     <!-- Playbooks -->
     <!-- Meeting structure: how every first meeting runs -->
     <section class="page" id="page-meeting">
+      <nav class="lib-crumb" aria-label="You are here"><button type="button" data-lib-home>‹ Library</button><span>/</span><b>Call scripts</b></nav>
       <div id="mtg-root"></div>
+    </section>
+
+    <!-- Library home: one search, then call scripts, emails and guides (Rocky's rebuild, 30 Nov 2026) -->
+    <section class="page" id="page-library">
+      <div id="lib-root"></div>
     </section>
 
     <!-- Team (employees): the team, how they're tracking, onboarding, 1:1s, leave -->
@@ -992,6 +1002,7 @@
 
     <!-- Meeting sit rate process: run on the call straight after booking -->
     <section class="page" id="page-sit-rate">
+      <nav class="lib-crumb" aria-label="You are here"><button type="button" data-lib-home>‹ Library</button><span>/</span><b>Call scripts</b></nav>
       <div id="sr-root"></div>
     </section>
 
@@ -1005,15 +1016,8 @@
 
     <!-- Email Templates (ready-to-send emails, shared with the whole team) -->
     <section class="page" id="page-email-templates">
-      <div class="page-header">
-        <div><h2>Email templates</h2></div>
-        <div class="et-segs" id="et-segs" role="tablist" aria-label="Kind of email"></div>
-        <button class="btn gold" data-add-et="current">+ Add email</button>
-      </div>
-      <div class="playbook-layout">
-        <aside class="playbook-list" id="email-templates-list"></aside>
-        <div class="playbook-viewer" id="email-template-viewer"></div>
-      </div>
+      <nav class="lib-crumb" aria-label="You are here"><button type="button" data-lib-home>‹ Library</button><span>/</span><b>Emails</b></nav>
+      <div id="em-root" class="em"></div>
     </section>
 
     <!-- Clients (retention workspace: content planning + ad creatives + CPL) -->
@@ -3025,17 +3029,17 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=454"></script>
-<script src="js/supabaseClient.js?v=454"></script>
-<script src="js/report-pdf.js?v=454"></script>
-<script src="js/plan-pdf.js?v=454"></script>
-<script src="js/workshop-pdf.js?v=454"></script>
-<script src="js/receipt-pdf.js?v=454"></script>
-<script src="js/welcome-pdf.js?v=454"></script>
-<script src="js/builtin-playbooks.js?v=454"></script>
-<script src="js/builtin-email-templates.js?v=454"></script>
-<script src="js/app.js?v=454"></script>
-<script src="js/meetings-tracker.js?v=454"></script>
-<script src="js/todo.js?v=454"></script>
+<script src="js/config.js?v=455"></script>
+<script src="js/supabaseClient.js?v=455"></script>
+<script src="js/report-pdf.js?v=455"></script>
+<script src="js/plan-pdf.js?v=455"></script>
+<script src="js/workshop-pdf.js?v=455"></script>
+<script src="js/receipt-pdf.js?v=455"></script>
+<script src="js/welcome-pdf.js?v=455"></script>
+<script src="js/builtin-playbooks.js?v=455"></script>
+<script src="js/builtin-email-templates.js?v=455"></script>
+<script src="js/app.js?v=455"></script>
+<script src="js/meetings-tracker.js?v=455"></script>
+<script src="js/todo.js?v=455"></script>
 </body>
 </html>
