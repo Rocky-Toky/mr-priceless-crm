@@ -12763,10 +12763,13 @@ function stPayers(){
   stPayersMemo = { data: stData, clients: state.clients, at: Date.now(), rows };
   return rows;
 }
+// A payer's name for the screen: their client, else any name / email Stripe has for them.
+const stPayerLabel = (x) => x.client?.name || x.name || x.email || x.pays.find(p => p.customer_name)?.customer_name || x.pays.find(p => p.customer_email)?.customer_email || "Card payment (no name on it)";
 function stPayersBuild(){
   const byId = new Map(stData.customers.map(c => [c.id, c]));
   const payers = new Map();
-  const keyOf = (cid, email) => cid ? cid : email ? "email:" + String(email).toLowerCase() : null;
+  // A payment with no Stripe customer is grouped by its email, else the name on the card.
+  const keyOf = (cid, email, name) => cid ? cid : email ? "email:" + String(email).toLowerCase() : name ? "name:" + String(name).toLowerCase().trim() : null;
   const get = (key, cid, email, name) => {
     if (!payers.has(key)){
       const cust = cid ? byId.get(cid) : null;
@@ -12776,7 +12779,7 @@ function stPayersBuild(){
     return payers.get(key);
   };
   stData.subs.forEach(s => { if (s.customer_id) get(s.customer_id, s.customer_id).subs.push(s); });
-  stData.pays.forEach(p => { const k = keyOf(p.customer_id, p.customer_email); if (k) get(k, p.customer_id, p.customer_email, p.customer_name).pays.push(p); });
+  stData.pays.forEach(p => { const k = keyOf(p.customer_id, p.customer_email, p.customer_name); if (k) get(k, p.customer_id, p.customer_email, p.customer_name).pays.push(p); });
   const now = Date.now();
   payers.forEach(x => {
     x.pays.sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
@@ -12814,7 +12817,7 @@ function stProblemWords(x){
 function stTodayItems(){
   stEnsure();
   return stPayers().filter(x => x.problem).map(x => {
-    const who = x.client ? inboxShortName(x.client.name) : (x.name || x.email || "a Stripe customer");
+    const who = x.client ? inboxShortName(x.client.name) : stPayerLabel(x);
     const link = x.problem.pay ? stDash(x.problem.pay) : x.customerId ? `https://dashboard.stripe.com/customers/${encodeURIComponent(x.customerId)}` : "https://dashboard.stripe.com/";
     return { area: "money", owner: null, tone: "bad", at: x.problem.since,
       title: `${x.problem.failed ? "Payment failed" : "Payment overdue"}: ${who}`, sub: stProblemWords(x),
@@ -12875,7 +12878,8 @@ function stPanelHtml(){
     : x.state === "ok" ? `<span class="st-chip ok">Paid up</span>` : x.state === "cancelled" ? `<span class="st-chip">Cancelled</span>` : `<span class="st-chip ok">Paid</span>`;
   const clientOpts = state.clients.filter(c => c.stage !== "churned").sort((a, b) => (a.name || "").localeCompare(b.name || "")).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   const recent = stData.pays.filter(p => ["paid", "refunded"].includes(p.status)).slice(0, 12);
-  const payerName = (p) => { const x = payers.find(y => y.pays.includes(p)); return x ? (x.client ? x.client.name : x.name || x.email || "Stripe customer") : (p.customer_name || p.customer_email || "Stripe customer"); };
+  // Who paid: their client, else the name / email on the payment, else what it was for.
+  const payerName = (p) => { const x = payers.find(y => y.pays.includes(p)); return (x?.client?.name) || x?.name || p.customer_name || x?.email || p.customer_email || (p.description ? `Card payment - ${p.description}` : "Card payment (no name on it)"); };
   return `<div class="st-hero">
       <div class="st-hero-main">
         <div class="st-eyebrow">Stripe · synced ${escapeHtml(stAgo(s.last_ok_at))}${s.last_error ? ` · <em class="st-err">${escapeHtml(s.last_error)}</em>` : ""}</div>
@@ -12895,7 +12899,7 @@ function stPanelHtml(){
       <div class="st-card">
         <div class="st-head"><b>Every client</b><span>${rows.length} paying through Stripe</span></div>
         ${rows.length ? `<div class="st-list">${rows.map(x => `<div class="st-row ${x.state}">
-          <div class="st-who"><b>${escapeHtml(x.client ? x.client.name : (x.name || x.email || "Stripe customer"))}</b><span>${x.client ? escapeHtml(x.name && stNorm(x.name) !== stNorm(x.client.name) ? x.name : x.email || "") : `<em>Not linked to a client</em>${x.email ? " · " + escapeHtml(x.email) : ""}`}</span></div>
+          <div class="st-who"><b>${escapeHtml(stPayerLabel(x))}</b><span>${x.client ? escapeHtml(x.name && stNorm(x.name) !== stNorm(x.client.name) ? x.name : x.email || "") : `<em>Not linked to a client</em>${x.email ? " · " + escapeHtml(x.email) : ""}`}</span></div>
           <div class="st-amt">${x.sub ? `${stMoney(x.sub.amount, x.sub.currency)}<small>/${escapeHtml(x.sub.interval || "month")}</small>` : x.lastPaid ? `${stMoney(x.lastPaid.amount, x.lastPaid.currency)}<small> one-off</small>` : "-"}</div>
           <div class="st-when">${x.problem ? escapeHtml(stProblemWords(x)) : `Last paid ${day(x.lastPaid?.paid_at || x.lastPaid?.created_at)}${x.sub && ["active", "trialing"].includes(x.sub.status) && !x.sub.cancel_at_period_end && x.sub.current_period_end ? ` · next ${day(x.sub.current_period_end)}` : ""}`}</div>
           ${chip(x)}
