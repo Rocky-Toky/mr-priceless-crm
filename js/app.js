@@ -1957,6 +1957,7 @@ const FIT_PAGES = {
   rules: ["#page-rules .playbook-layout"],
   workshops: ["#ws-board-wrap"],
   "ads-month": ["#am-root"],
+  "plastering-leads": ["#pl-root"],
   "content-library": ["#vs-root"],
   reporting: ["#rp-client-list"],
   employees: ["#emp-root"],
@@ -8553,7 +8554,7 @@ function cmdSearch(q){
   if (delivery) add("Client", state.clients.map(c => ({ label: c.name, sub: [CLIENT_STAGE_MAP[c.stage]?.label, c.phone ? formatPhone(c.phone) : ""].filter(Boolean).join(" · "), s: Math.max(score(c.name, c.email, c.website), phoneHit(c.phone)), run: () => cmdAct("view-client", c.id) })));
   add("Lead", state.clientLeads.map(l => { const c = state.clients.find(x => x.id === l.client_id); return { label: l.name || "No name", sub: [c?.name, LQ_STATUS_LABEL[l.follow_status || "new"], l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.email), phoneHit(l.phone)), run: () => { lqSel = l.id; lqPending = null; goPage("lead-queue"); renderLeadQueue(); } }; }));
   add("Inbound", (inbLeads || []).map(l => ({ label: l.name || "No name", sub: ["Inbound lead", l.business, l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.business, l.email), phoneHit(l.phone)), run: () => { inbFilter = "all"; goPage("inbound-leads"); renderInboundLeads(); cmdFlash(`[data-inb-id="${l.id}"]`); } })));
-  add("Plastering", (plLeads || []).map(l => ({ label: l.name, sub: ["Plastering lead", l.suburb, l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.suburb, l.email), phoneHit(l.phone)), run: () => { plFilter = "all"; goPage("plastering-leads"); renderPlasteringLeads(); cmdFlash(`[data-pl-id="${l.id}"]`); } })));
+  add("Plastering", (plLeads || []).map(l => ({ label: l.name, sub: ["Plastering lead", l.suburb, l.phone].filter(Boolean).join(" · "), s: Math.max(score(l.name, l.suburb, l.email), phoneHit(l.phone)), run: () => { plQ = ""; plStageM = plStatusOf(l); goPage("plastering-leads"); renderPlasteringLeads(); cmdFlash(`[data-pl-id="${l.id}"]`); plDrawer = "lead:" + l.id; plDrawerRender(); } })));
   add("Prospect", state.prospects.map(p => ({ label: p.name || p.company || "Prospect", sub: [p.company && p.company !== p.name ? p.company : "", p.region, p.phone].filter(Boolean).join(" · "), s: Math.max(score(p.name, p.company), phoneHit(p.phone)), run: () => { goPage("dialer"); setTimeout(() => cmdAct("edit-prospect", p.id), 150); } })));
   add("Meeting", state.meetings.map(m => ({ label: pmName(m), sub: [m.business_name, new Date(m.starts_at).toLocaleDateString("en-NZ", { day: "numeric", month: "short" }) + " " + pmTime(m.starts_at), m.status === "cancelled" ? "cancelled" : ""].filter(Boolean).join(" · "), s: Math.max(score(pmName(m), m.business_name, m.email), phoneHit(m.phone)), run: () => { goPage("meetings"); setTimeout(() => openTimeline(m), 150); } })));
   add("Deal", state.deals.map(d => ({ label: d.title, sub: [d.contact_name, (STAGES.find(s => s.key === d.stage)?.label || d.stage)].filter(Boolean).join(" · "), s: score(d.title, d.contact_name), run: () => { goPage("deals"); setTimeout(() => cmdAct("edit-deal", d.id), 150); } })));
@@ -16451,6 +16452,11 @@ function plDemoLeads(){
     { id: "pl-demo-1", created_at: ago(12), name: "Sarah Mitchell", phone: "021 555 0142", email: "sarah@example.com", suburb: "Henderson", service: "Plaster Repairs & Skim Coating", timing: "As soon as possible", message: "Hi team - two cracked walls in the lounge and a hole behind the door (about 80-100mm). The house is in Westgate, we're home most afternoons, and would love it sorted before Christmas if you can. Happy to send photos.", source: "Homepage hero", status: "new" },
     { id: "pl-demo-2", created_at: ago(60 * 26), name: "Tom Wiremu", phone: "027 555 0199", suburb: "Takanini", service: "GIB Stopping & Plastering", timing: "Within a month", message: "", source: "Service: GIB Stopping & Plastering", status: "contacted", notes: "Site visit Thursday 10am" },
     { id: "pl-demo-3", created_at: ago(60 * 24 * 4), name: "Priya Shah", phone: "022 555 0123", suburb: "Botany Downs", service: "Exterior Plastering & Rendering", timing: "1 to 3 months", source: "Contact page", status: "quoted", notes: "Quoted $4,800", job_value: 4800 },
+    { id: "pl-demo-4", created_at: ago(95), name: "Ange Black", phone: "021 555 0177", suburb: "Glendowie", service: "Exterior Plastering & Rendering", timing: "Within a month", message: "Looking to get the front of the house re-plastered, about 40m2. Some cracking around the windows.", source: "Homepage hero", status: "new" },
+    { id: "pl-demo-5", created_at: ago(60 * 24 * 4), updated_at: ago(60 * 24 * 4), name: "Laurie Ross", phone: "027 555 0161", suburb: "Glen Eden", service: "Ceiling Repairs", timing: "As soon as possible", message: "Water damage on the bathroom ceiling, roughly 1m x 1m.", source: "Service: Ceiling Repairs", status: "contacted" },
+    { id: "pl-demo-6", created_at: ago(60 * 24 * 5), updated_at: ago(60 * 24 * 1), name: "Mohammed Aziz", phone: "021 555 0133", suburb: "Ranui", service: "GIB Stopping & Plastering", timing: "Within a month", message: "Small job. 2 rooms ceiling plaster only.", source: "Contact page", status: "won", job_value: 1495, notes: "Booked for the 9th" },
+    { id: "pl-demo-7", created_at: ago(60 * 24 * 9), name: "Kevin Sanders", phone: "022 555 0104", suburb: "Bucklands Beach", service: "Plaster Repairs & Skim Coating", timing: "1 to 3 months", message: "Skim coat the lounge and hallway, old textured walls.", source: "Homepage hero", status: "won", job_value: 1700 },
+    { id: "pl-demo-8", created_at: ago(60 * 24 * 12), name: "Chris Tane", phone: "021 555 0188", suburb: "Devonport", service: "GIB Stopping & Plastering", timing: "Just getting prices", message: "Three holes in a hallway wall, one is about 40 x 60.", source: "Contact page", status: "lost", notes: "Went with a mate" },
   ];
 }
 async function plLoad(){
@@ -16732,29 +16738,51 @@ const plAgo = (iso) => { const ms = Date.now() - (Date.parse(iso) || Date.now())
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && estDraft && !$("#est-modal")?.hidden) estClose(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && plDrawer && !estDraft){ plDrawer = null; plDrawerRender(); } });
 document.addEventListener("click", (e) => { if (!e.target.closest(".pl-switch-wrap")) $$(".pl-switch-menu").forEach(m => { m.hidden = true; }); });
-// Board card (Rocky, 29 Nov 2026): who + when, what they want, the start of
-// their message, job value, one big Call. Tap a card to open the whole lead.
+// Board card (Rocky's overhaul, 30 Nov 2026): who, where and what, the start of
+// their message, then one quiet row - job value, estimate, follow-up nudge,
+// and a round call button. Tap a card to open the whole lead.
 const plMoney = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-NZ");
 const PL_CALL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>`;
+const PL_NOTE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>`;
+const PL_STAGE_COLORS = { new: "#c99a1e", contacted: "#3d6b96", quoted: "#7a55a8", won: "#2f7d4f", lost: "#a39c8c" };
+let plQ = "", plStageM = (() => { try { return localStorage.getItem("mp_pl_stage") || "new"; } catch(e){ return "new"; } })();
+const plNarrow = () => matchMedia("(max-width: 760px)").matches;
+// One business: each person gets their own calm colour (several: the business colour).
+const PL_AV = ["#b8912c", "#3d6b96", "#7a55a8", "#2f7d4f", "#b4532a", "#0f766e", "#8a6a1a", "#5b6b82"];
+const plAvColor = (name) => { let h = 0; for (const ch of String(name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return PL_AV[h % PL_AV.length]; };
+const plStatusOf = (l) => PL_STATUSES.some(([s]) => s === l.status) ? l.status : "new";
+const plAgoShort = (iso) => { const ms = Date.now() - (Date.parse(iso) || Date.now()); if (ms < 60e3) return "now"; if (ms < 3600e3) return Math.floor(ms / 60e3) + "m"; if (ms < 86400e3) return Math.floor(ms / 3600e3) + "h"; if (ms < 7 * 86400e3) return Math.floor(ms / 86400e3) + "d"; return new Date(iso).toLocaleDateString("en-NZ", { day: "numeric", month: "short" }); };
+const plTimingShort = (t) => !t ? "" : /soon|asap|urgent|straight away|now/i.test(t) ? "ASAP" : String(t).length > 18 ? String(t).slice(0, 17) + "…" : t;
+// Contacted or quoted with nothing changed for 3+ days: time to chase.
+function plStale(l){
+  if (!["contacted", "quoted"].includes(l.status)) return 0;
+  const d = Math.floor((Date.now() - (Date.parse(l.updated_at || l.created_at) || Date.now())) / 864e5);
+  return d >= 3 ? d : 0;
+}
 function plCardHtml(l){
   const multi = (plBiz || []).filter(b => b.active).length > 1;
   const b = (plBiz || []).find(x => x.key === (l.business || "plastering"));
-  const tel = plTel(l.phone);
-  const where = [l.suburb, plAgo(l.created_at)].filter(Boolean).join(" · ");
+  const tel = plTel(l.phone), st = plStatusOf(l);
   const initials = String(l.name || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "?";
-  const long = (l.message || "").length > 120;
-  return `<article class="pl-card${l.status === "new" ? " is-new" : ""}" data-pl-id="${escapeHtml(l.id)}" tabindex="0">
-    <div class="pl-c-top">
-      <span class="pl-av" style="--c:${plBizColor(b)}">${escapeHtml(initials)}</span>
-      <div class="pl-c-who"><h3 title="${escapeHtml(l.name || "")}">${escapeHtml(l.name || "No name")}</h3><span>${escapeHtml(where)}</span></div>
-      ${l.job_value ? `<span class="pl-val" title="Job value">${escapeHtml(plMoney(l.job_value))}</span>` : ""}
+  const sub = [l.suburb, l.service].filter(Boolean).join(" · ");
+  const e = estFor(l.id)[0], est = e ? (EST_STATUS[e.status] || EST_STATUS.draft) : null;
+  const stale = plStale(l), timing = st === "new" || st === "contacted" ? plTimingShort(l.timing) : "";
+  return `<article class="plx-card st-${st}" data-pl-id="${escapeHtml(l.id)}" tabindex="0">
+    <div class="plx-c-top">
+      <span class="plx-av" style="--c:${multi ? plBizColor(b) : plAvColor(l.name)}">${escapeHtml(initials)}</span>
+      <div class="plx-c-who"><h3 title="${escapeHtml(l.name || "")}">${escapeHtml(l.name || "No name")}</h3>${sub ? `<span title="${escapeHtml(sub)}">${escapeHtml(sub)}</span>` : ""}</div>
+      <time title="${escapeHtml(lqTime(l.created_at))}">${escapeHtml(plAgoShort(l.created_at))}</time>
     </div>
-    ${multi && plBizPick === "all" ? `<span class="pl-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>` : ""}
-    ${l.service || l.timing ? `<div class="pl-c-job">${l.service ? `<b>${escapeHtml(l.service)}</b>` : ""}${l.timing ? `<span>${escapeHtml(l.timing)}</span>` : ""}</div>` : ""}
-    ${l.message ? `<p class="pl-c-msg">${escapeHtml(l.message)}</p>${long ? `<button type="button" class="pl-c-more" data-pl-open>Read all</button>` : ""}` : ""}
-    ${l.notes ? `<p class="pl-c-note"><span>Note</span>${escapeHtml(l.notes)}</p>` : ""}
-    <div class="pl-c-acts">${tel ? `<a class="pl-call" href="tel:${escapeHtml(tel)}">${PL_CALL_SVG}Call</a>` : ""}<button type="button" class="pl-open" data-pl-open>Open</button></div>
-    ${estChipHtml(l)}
+    ${l.message ? `<p class="plx-c-msg">${escapeHtml(l.message)}</p>` : ""}
+    ${multi && plBizPick === "all" ? `<span class="plx-biz"><i style="background:${plBizColor(b)}"></i>${escapeHtml(plBizName(l.business))}</span>` : ""}
+    <div class="plx-c-foot"><div class="plx-chips">
+      ${l.job_value ? `<span class="plx-val">${escapeHtml(plMoney(l.job_value))}</span>` : ""}
+      ${timing ? `<span class="plx-chip${timing === "ASAP" ? " hot" : ""}">${escapeHtml(timing)}</span>` : ""}
+      ${est ? `<button type="button" class="plx-est ${est[1]}" data-est-open="${escapeHtml(e.id)}" title="Estimate #${e.number} · ${escapeHtml(estMoney(e.total))}">Estimate · ${escapeHtml(est[0])}</button>` : ""}
+      ${stale ? `<span class="plx-stale" title="Nothing updated for ${stale} days">Chase · ${stale}d</span>` : ""}
+      ${l.notes ? `<span class="plx-note" title="${escapeHtml(l.notes)}">${PL_NOTE_SVG}</span>` : ""}
+      </div>${tel && st !== "lost" ? `<a class="plx-call${st === "new" ? " hot" : ""}" href="tel:${escapeHtml(tel)}" title="Call ${escapeHtml(l.name || "")}" aria-label="Call ${escapeHtml(l.name || "")}">${PL_CALL_SVG}</a>` : ""}
+    </div>
   </article>`;
 }
 // The whole lead, in the side panel: full message, every detail, stage, job value, notes.
@@ -16893,41 +16921,75 @@ function plSwitchHtml(active){
       ${[["all", "All businesses", null], ...active.map(b => [b.key, b.name, b])].map(([k, t, b]) => `<button type="button" class="${k === plBizPick ? "on" : ""}" data-pl-pick="${escapeHtml(k)}">${b ? `<i style="background:${plBizColor(b)}"></i>` : `<i class="all"></i>`}<span>${escapeHtml(t)}</span>${newOf(k) ? `<em>${newOf(k)} new</em>` : ""}</button>`).join("")}
     </div></div>`;
 }
-// A board: one column per stage. Drag a card to move it (mouse, or press and hold on a phone).
+// The board (Rocky's overhaul, 30 Nov 2026): a dark header with the numbers
+// that matter and a search, then one column per stage that scrolls on its own.
+// Drag a card to move it. Phones get stage tabs and one list instead.
 function renderPlasteringLeads(){
   const root = $("#pl-root");
   if (!root) return;
   plBind(root);
   if (plLeads === null || plBiz === null){
-    root.innerHTML = `<div class="pl-head"><h2>${escapeHtml(plTitle())}</h2></div>${plLoadErr ? `<p class="pl-empty">${escapeHtml(plLoadErr)}</p>` : mpSkel(3)}`;
+    root.innerHTML = `<header class="plx-top"><div class="plx-top-row"><div class="plx-title"><h2>${escapeHtml(plTitle())}</h2></div></div></header>${plLoadErr ? `<p class="plx-none">${escapeHtml(plLoadErr)}</p>` : mpSkel(3)}`;
     if (!plLoading && !plLoadErr) Promise.all([plLeads === null ? plLoad() : 0, plBiz === null ? plLoadSetup() : 0]).then(renderPlasteringLeads);
     return;
   }
   if (plDrag) return; // don't redraw under a card being dragged
   if (String(plDrawer).startsWith("lead:") && !document.activeElement?.closest?.("#pl-drawer") && !(plLeads || []).some(x => x.id === plDrawer.slice(5))){ plDrawer = null; plDrawerRender(); }
-  const keep = new Set([...root.querySelectorAll(".pl-more[open]")].map(d => d.closest("[data-pl-id]")?.dataset.plId));
-  const scroll = root.querySelector(".pl-board")?.scrollLeft || 0;
+  const scroll = root.querySelector(".plx-board")?.scrollLeft || 0;
+  const colScroll = Object.fromEntries([...root.querySelectorAll(".plx-col")].map(c => [c.dataset.plCol, c.querySelector(".plx-col-body")?.scrollTop || 0]));
+  const focused = document.activeElement?.id === "plx-q", caret = focused ? document.activeElement.selectionStart : null;
   const active = plBiz.filter(b => b.active);
   if (plBizPick !== "all" && !active.some(b => b.key === plBizPick)) plBizPick = "all";
-  const leads = plLeads.filter(l => plBizPick === "all" || (l.business || "plastering") === plBizPick);
-  root.innerHTML = `
-    <div class="pl-head">
-      <div><h2>${escapeHtml(plTitle())}</h2><p>New website enquiries land in New and text your phone. Drag a lead to move it along, or tap it to open the whole lead.</p></div>
-      <div class="pl-head-r">
-        ${plSwitchHtml(active)}
-        <button type="button" class="pl-gear${plSettings?.alert_phone ? "" : " warn"}" data-pl-settings title="Settings" aria-label="Settings">${plSettings?.alert_phone ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>` : "Set up lead texts"}</button>
-      </div>
-    </div>
-    ${plLeads.length ? `<div class="pl-board">${PL_STATUSES.map(([k, t]) => {
-      const col = leads.filter(l => (PL_STATUSES.some(([s]) => s === l.status) ? l.status : "new") === k);
-      return `<section class="pl-col pl-col-${k}" data-pl-col="${k}">
-        <header class="pl-col-head"><b>${t}</b>${(() => { const sum = col.reduce((n, l) => n + (Number(l.job_value) || 0), 0); return sum ? `<em class="pl-col-sum">${escapeHtml(plMoney(sum))}</em>` : ""; })()}<span>${col.length}</span></header>
-        <div class="pl-col-body">${col.map(plCardHtml).join("") || `<p class="pl-col-empty">Drop a lead here</p>`}</div>
+  const mine = plLeads.filter(l => plBizPick === "all" || (l.business || "plastering") === plBizPick);
+  const q = plQ.trim().toLowerCase();
+  const leads = q ? mine.filter(l => [l.name, l.suburb, l.service, l.message, l.phone, l.email, l.notes, l.timing].join(" ").toLowerCase().includes(q)) : mine;
+  const by = (k) => leads.filter(l => plStatusOf(l) === k);
+  // The numbers (always the whole business, whatever's searched).
+  const of = (k) => mine.filter(l => plStatusOf(l) === k), sum = (list) => list.reduce((n, l) => n + (Number(l.job_value) || 0), 0);
+  const month = new Date().toISOString().slice(0, 7);
+  const won = of("won"), wonMonth = won.filter(l => String(l.updated_at || l.created_at || "").slice(0, 7) === month);
+  const open = [...of("contacted"), ...of("quoted")], decided = won.length + of("lost").length;
+  const toCall = of("new").length;
+  const kpis = [
+    ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
+    ["", "Open pipeline", plMoney(sum(open)), `${open.length} lead${open.length === 1 ? "" : "s"} on the go`],
+    ["green", "Won this month", plMoney(sum(wonMonth)), `${wonMonth.length} job${wonMonth.length === 1 ? "" : "s"}`],
+    ["", "Win rate", decided ? Math.round(won.length / decided * 100) + "%" : "-", decided ? `${won.length} won of ${decided} decided` : "once jobs are won or lost"],
+  ];
+  const gear = plSettings?.alert_phone ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>` : "Set up lead texts";
+  const empty = (k) => `<p class="plx-empty">${q ? "No matches" : k === "new" ? "No new enquiries - nice." : "Drag a lead here"}</p>`;
+  let board = "";
+  if (!plLeads.length) board = `<div class="plx-none"><b>No leads yet.</b><span>They'll show here the moment someone fills in a quote form on your website.</span></div>`;
+  else if (plNarrow()){
+    if (!PL_STATUSES.some(([s]) => s === plStageM)) plStageM = "new";
+    const list = by(plStageM);
+    board = `<nav class="plx-stages" aria-label="Stage">${PL_STATUSES.map(([k, t]) => `<button type="button" class="${k === plStageM ? "on" : ""}" data-plx-stage="${k}" style="--sc:${PL_STAGE_COLORS[k]}"><i></i>${t}<b>${by(k).length}</b></button>`).join("")}</nav>
+      <div class="plx-mlist">${list.map(plCardHtml).join("") || empty(plStageM)}</div>`;
+  } else {
+    board = `<div class="plx-board">${PL_STATUSES.map(([k, t]) => {
+      const col = by(k), total = sum(col);
+      return `<section class="plx-col" data-pl-col="${k}" style="--sc:${PL_STAGE_COLORS[k]}">
+        <header class="plx-col-head"><i></i><b>${t}</b><span class="plx-n">${col.length}</span>${total ? `<em>${escapeHtml(plMoney(total))}</em>` : ""}</header>
+        <div class="plx-col-body">${col.map(plCardHtml).join("") || empty(k)}</div>
       </section>`;
-    }).join("")}</div>`
-    : `<p class="pl-empty">No leads yet. They'll show here as soon as someone fills in a quote form.</p>`}`;
-  root.querySelectorAll("[data-pl-id]").forEach(c => { if (keep.has(c.dataset.plId)) c.querySelector(".pl-more")?.setAttribute("open", ""); });
-  const b = root.querySelector(".pl-board"); if (b) b.scrollLeft = scroll;
+    }).join("")}</div>`;
+  }
+  root.innerHTML = `
+    <header class="plx-top">
+      <div class="plx-top-row">
+        <div class="plx-title"><h2>${escapeHtml(plTitle())}</h2><p>New website enquiries land in New and text your phone. Drag a lead along as it moves, or tap it to open.</p></div>
+        <div class="plx-tools">
+          <label class="plx-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="plx-q" type="search" placeholder="Find a lead" value="${escapeHtml(plQ)}" autocomplete="off"></label>
+          ${plSwitchHtml(active)}
+          <button type="button" class="plx-gear${plSettings?.alert_phone ? "" : " warn"}" data-pl-settings title="Settings" aria-label="Settings">${gear}</button>
+        </div>
+      </div>
+      <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
+    </header>
+    ${board}`;
+  const bd = root.querySelector(".plx-board"); if (bd) bd.scrollLeft = scroll;
+  root.querySelectorAll(".plx-col").forEach(c => { const body = c.querySelector(".plx-col-body"); if (body) body.scrollTop = colScroll[c.dataset.plCol] || 0; });
+  if (focused){ const s = $("#plx-q"); if (s){ s.focus(); try { s.setSelectionRange(caret, caret); } catch(e){} } }
 }
 async function plSaveSettings(){
   const phone = ($("#pl-alert-phone")?.value || "").trim(), on = !!$("#pl-alerts-on")?.checked;
@@ -16956,7 +17018,7 @@ function plDragMove(x, y){
   const col = document.elementFromPoint(x, y)?.closest?.("[data-pl-col]");
   d.ghost.style.display = "";
   if (col !== d.over){ d.over?.classList.remove("pl-over"); col?.classList.add("pl-over"); d.over = col; }
-  const board = $(".pl-board");
+  const board = $(".plx-board");
   if (board){ const br = board.getBoundingClientRect(); if (x > br.right - 60) board.scrollLeft += 14; else if (x < br.left + 60) board.scrollLeft -= 14; }
 }
 function plDragEnd(){
@@ -16971,8 +17033,8 @@ function plDragEnd(){
 function plBindDrag(root){
   let pend = null;
   root.addEventListener("pointerdown", (e) => {
-    const card = e.target.closest(".pl-card");
-    if (!card || e.button > 0 || e.target.closest("a,button,select,textarea,input,summary,label")) return;
+    const card = e.target.closest(".plx-card");
+    if (!card || plNarrow() || e.button > 0 || e.target.closest("a,button,select,textarea,input,summary,label")) return;
     pend = { card, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", t: null };
     if (pend.touch) pend.t = setTimeout(() => { if (pend){ plDragStart(pend.card, pend.x, pend.y); navigator.vibrate?.(15); } }, 320);
   });
@@ -17034,10 +17096,15 @@ function plBind(root){
     const del = e.target.closest("[data-pl-delete]"), card = del?.closest("[data-pl-id]");
     if (card) return plDelete(card.dataset.plId);
     // Tap a card (anywhere but its buttons and links) to open the whole lead.
-    const c = e.target.closest(".pl-card");
+    const st = e.target.closest("[data-plx-stage]");
+    if (st){ plStageM = st.dataset.plxStage; try { localStorage.setItem("mp_pl_stage", plStageM); } catch(err){} return renderPlasteringLeads(); }
+    const c = e.target.closest(".plx-card");
     if (c && Date.now() - plDraggedAt > 400 && (e.target.closest("[data-pl-open]") || !e.target.closest("a,button,select,textarea,input,label"))){ plDrawer = "lead:" + c.dataset.plId; plDrawerRender(); }
   });
-  root.addEventListener("keydown", (e) => { const c = e.target.closest?.(".pl-card"); if (c && e.key === "Enter" && e.target === c){ plDrawer = "lead:" + c.dataset.plId; plDrawerRender(); } });
+  root.addEventListener("input", (e) => { if (e.target.id === "plx-q"){ plQ = e.target.value; renderPlasteringLeads(); } });
+  let wasNarrow = plNarrow();
+  addEventListener("resize", () => { if (plNarrow() !== wasNarrow){ wasNarrow = plNarrow(); if (state.page === "plastering-leads") renderPlasteringLeads(); } });
+  root.addEventListener("keydown", (e) => { const c = e.target.closest?.(".plx-card"); if (c && e.key === "Enter" && e.target === c){ plDrawer = "lead:" + c.dataset.plId; plDrawerRender(); } });
   root.addEventListener("change", (e) => {
     const card = e.target.closest("[data-pl-id]");
     if (!card) return;
