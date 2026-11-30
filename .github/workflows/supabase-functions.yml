@@ -32,6 +32,7 @@ on:
       - "supabase/functions/sync-meta-leads/**"
       - "supabase/functions/sync-stripe/**"
       - "supabase/functions/ad-pilot/**"
+      - "supabase/functions/ads-live/**"
       - "supabase/functions/_shared/**"
       - "sql/056_ghl_connections.sql"
       - "sql/057_nurture_and_jarvis.sql"
@@ -114,6 +115,7 @@ on:
       - "sql/135_meta_leads_to_pipeline.sql"
       - "sql/136_stripe_payer_names.sql"
       - "sql/137_stripe_payer_names.sql"
+      - "sql/138_ads_live.sql"
       - ".github/workflows/supabase-functions.yml"
   workflow_dispatch:
     inputs:
@@ -167,6 +169,10 @@ on:
         default: ""
       check_meta_pages:
         description: "Type yes to check which client Facebook Pages we can read leads from directly (counts only; details show in the CRM on Clients -> App usage)"
+        required: false
+        default: ""
+      check_ads_live:
+        description: "Type yes to sync every client's Meta ad numbers now and print how the live Meta / Google sync is going (counts only)"
         required: false
         default: ""
       check_ad_pilot:
@@ -233,12 +239,13 @@ jobs:
           deno test supabase/functions/creative-agent
           deno test --allow-env supabase/functions/client-portal
           deno test supabase/functions/ad-pilot
+          deno test supabase/functions/ads-live
       # Tables the functions need, created through the Supabase API with the same
       # token, so nobody has to paste SQL into the dashboard. Safe to re-run.
       - name: Set up the tables the functions use
         if: steps.token.outputs.ok == 'true'
         run: |
-          for f in sql/056_ghl_connections.sql sql/057_nurture_and_jarvis.sql sql/058_client_industry.sql sql/059_deal_date.sql sql/060_team_and_defaults.sql sql/061_deal_source.sql sql/062_scheduled_emails.sql sql/063_margin_and_video.sql sql/064_deal_stage_history.sql sql/065_deal_attended.sql sql/066_security_hardening.sql sql/067_lost_reason_adhoc.sql sql/068_meeting_demo_step.sql sql/070_sit_rate_wording.sql sql/071_remove_lock_in_step.sql sql/072_sit_rate_invite_step.sql sql/073_meeting_pitch_rebuild.sql sql/074_client_inbox.sql sql/075_inbox_by_gmail_script.sql sql/076_payment_reminders.sql sql/077_employees.sql sql/078_lead_follow_up.sql sql/079_lead_details_and_sync.sql sql/080_lead_ad_info.sql sql/081_lead_ghl_outcomes.sql sql/082_precall_meetings.sql sql/083_precall_reschedule_and_watch.sql sql/084_employee_responsibilities.sql sql/085_precall_ghl_sync.sql sql/086_precall_tasks.sql sql/087_precall_messages.sql sql/088_lead_tasks.sql sql/089_employee_plan.sql sql/090_team_details.sql sql/091_client_lead_fit.sql sql/092_aircall_calls.sql sql/093_lead_callback_stage.sql sql/094_client_lead_area.sql sql/095_lead_job_scope.sql sql/096_employee_schedule.sql sql/097_client_lead_region.sql sql/098_lead_key_access.sql sql/099_client_visit_is_consult.sql sql/101_creative_jobs.sql sql/102_meeting_expectations_wording.sql sql/103_meeting_demo_wording.sql sql/104_clear_email_templates.sql sql/105_schedule_nz_hours.sql sql/106_client_booking_times.sql sql/107_client_checkin_calls.sql sql/108_client_report_reminders.sql sql/109_client_site_visits_only.sql sql/110_lead_live_updates.sql sql/111_client_lead_contact.sql sql/100_lead_follow_up_only_access.sql sql/112_client_portal.sql sql/113_client_pipeline.sql sql/117_portal_calendars.sql sql/114_plastering_leads.sql sql/115_inbox_no_calendar_notices.sql sql/116_inbound_leads.sql sql/118_stripe.sql sql/119_client_ad_platforms.sql sql/120_portal_reports.sql sql/121_client_meta_pages.sql sql/122_trade_leads.sql sql/123_trade_estimates.sql sql/124_client_web_leads.sql sql/125_rubios_web_leads.sql sql/126_concrete_grind_pro_web_leads.sql sql/127_concrete_grind_pro_key_match.sql sql/128_paradise_painting_web_leads.sql sql/129_rubios_adhoc_billing.sql sql/130_care_co_web_leads.sql sql/131_ad_pilot.sql sql/132_trade_job_value.sql sql/133_trade_margin_ad_spend.sql sql/134_trade_margin_dollars.sql sql/135_meta_leads_to_pipeline.sql sql/136_stripe_payer_names.sql sql/137_stripe_payer_names.sql; do
+          for f in sql/056_ghl_connections.sql sql/057_nurture_and_jarvis.sql sql/058_client_industry.sql sql/059_deal_date.sql sql/060_team_and_defaults.sql sql/061_deal_source.sql sql/062_scheduled_emails.sql sql/063_margin_and_video.sql sql/064_deal_stage_history.sql sql/065_deal_attended.sql sql/066_security_hardening.sql sql/067_lost_reason_adhoc.sql sql/068_meeting_demo_step.sql sql/070_sit_rate_wording.sql sql/071_remove_lock_in_step.sql sql/072_sit_rate_invite_step.sql sql/073_meeting_pitch_rebuild.sql sql/074_client_inbox.sql sql/075_inbox_by_gmail_script.sql sql/076_payment_reminders.sql sql/077_employees.sql sql/078_lead_follow_up.sql sql/079_lead_details_and_sync.sql sql/080_lead_ad_info.sql sql/081_lead_ghl_outcomes.sql sql/082_precall_meetings.sql sql/083_precall_reschedule_and_watch.sql sql/084_employee_responsibilities.sql sql/085_precall_ghl_sync.sql sql/086_precall_tasks.sql sql/087_precall_messages.sql sql/088_lead_tasks.sql sql/089_employee_plan.sql sql/090_team_details.sql sql/091_client_lead_fit.sql sql/092_aircall_calls.sql sql/093_lead_callback_stage.sql sql/094_client_lead_area.sql sql/095_lead_job_scope.sql sql/096_employee_schedule.sql sql/097_client_lead_region.sql sql/098_lead_key_access.sql sql/099_client_visit_is_consult.sql sql/101_creative_jobs.sql sql/102_meeting_expectations_wording.sql sql/103_meeting_demo_wording.sql sql/104_clear_email_templates.sql sql/105_schedule_nz_hours.sql sql/106_client_booking_times.sql sql/107_client_checkin_calls.sql sql/108_client_report_reminders.sql sql/109_client_site_visits_only.sql sql/110_lead_live_updates.sql sql/111_client_lead_contact.sql sql/100_lead_follow_up_only_access.sql sql/112_client_portal.sql sql/113_client_pipeline.sql sql/117_portal_calendars.sql sql/114_plastering_leads.sql sql/115_inbox_no_calendar_notices.sql sql/116_inbound_leads.sql sql/118_stripe.sql sql/119_client_ad_platforms.sql sql/120_portal_reports.sql sql/121_client_meta_pages.sql sql/122_trade_leads.sql sql/123_trade_estimates.sql sql/124_client_web_leads.sql sql/125_rubios_web_leads.sql sql/126_concrete_grind_pro_web_leads.sql sql/127_concrete_grind_pro_key_match.sql sql/128_paradise_painting_web_leads.sql sql/129_rubios_adhoc_billing.sql sql/130_care_co_web_leads.sql sql/131_ad_pilot.sql sql/132_trade_job_value.sql sql/133_trade_margin_ad_spend.sql sql/134_trade_margin_dollars.sql sql/135_meta_leads_to_pipeline.sql sql/136_stripe_payer_names.sql sql/137_stripe_payer_names.sql sql/138_ads_live.sql; do
             jq -Rs '{query: .}' "$f" > /tmp/q.json
             curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
               -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
@@ -357,7 +364,7 @@ jobs:
       - name: Deploy
         if: steps.token.outputs.ok == 'true'
         run: |
-          for fn in sync-client-ads ghl-report-data jarvis send-scheduled-emails sync-client-inbox sync-ghl-leads precall-meetings sync-aircall-calls creative-agent client-portal sync-meta-leads sync-stripe ad-pilot; do
+          for fn in sync-client-ads ghl-report-data jarvis send-scheduled-emails sync-client-inbox sync-ghl-leads precall-meetings sync-aircall-calls creative-agent client-portal sync-meta-leads sync-stripe ad-pilot ads-live; do
             supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --yes --no-verify-jwt
           done
       # Run by hand with seed_test_client=yes: makes (or resets) the client
@@ -600,6 +607,22 @@ jobs:
           q "select count(*) as meta_leads, count(*) filter (where created_at > now() - interval '24 hours') as last_24h, count(*) filter (where ghl_opp_id is not null) as linked_to_ghl from client_leads where source = 'meta'" | jq -c '.[0]'
           echo "Why pages can't be read (counts):"
           q "select left(coalesce(error,'-'),120) as why, count(*) from client_meta_pages where not can_read group by 1 order by 2 desc" | jq -c '.[]'
+      # Run by hand with check_ads_live=yes: sync every client's Meta numbers now
+      # and say how the live Meta / Google sync is going. Counts only.
+      - name: Check the live ad numbers
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.check_ads_live == 'yes'
+        run: |
+          q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
+          secret=$(q "select value from app_secrets where name = 'ads_live_cron_secret'" | jq -r '.[0].value')
+          echo "::add-mask::$secret"
+          echo "Syncing Meta now:"
+          curl -sS -m 200 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/ads-live" \
+            -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
+            -H "x-cron-secret: $secret" --data '{"action":"meta_sync"}' | jq -c '{clients, synced, failed, left, error}'
+          echo "Saved:"
+          q "select (select count(distinct client_id) from meta_daily) as meta_clients, (select count(*) from meta_daily where day >= current_date - 7) as meta_days_7d, (select count(*) from meta_objects) as meta_rows, (select count(*) from google_accounts) as google_accounts, (select count(*) from google_accounts where client_id is not null) as google_linked, (select count(*) from google_objects where kind = 'keyword') as google_keywords, (select max(last_sync_at) from google_accounts) as google_last_sync" | jq -c '.[0]'
+          echo "Meta sync status:"
+          q "select last_ok_at, left(coalesce(last_error,''),160) as last_error, detail->'failed' as failed from ads_live_status where id = 'meta'" | jq -c '.[0]'
       # Run by hand with check_ad_pilot=yes: can our Meta connection change ads,
       # and how the daily reviews are going. Counts and statuses only.
       - name: Check the Ad pilot
