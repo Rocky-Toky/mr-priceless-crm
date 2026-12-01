@@ -8153,3 +8153,6 @@ body.wl-locked{overflow:hidden;}
 @media (max-width:760px){ .plx-kpis{grid-template-columns:repeat(2,minmax(0,1fr));} .plx-kpi:last-child{grid-column:auto;} }
 /* The dragged card follows the pointer (a later .plx-card position:relative was hiding it off-screen) */
 .pl-ghost{position:fixed !important;margin:0 !important;}
+.td-hero-day .tdx-tl li[role=link]{cursor:pointer;}
+.td-hero-day .tdx-tl li[role=link]:focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px;}
+.td-hero-day .tdx-tl li{grid-template-columns:minmax(0,1fr);}
