@@ -38,6 +38,9 @@ const STAGES = [
   { k: "not_qualified", label: "Not qualified", hint: "Not a job for you", cls: "grey", reasons: ["Too small", "Out of our area", "Not our kind of work", "Just looking", "Wrong number", "Other"] },
 ];
 const STAGE = Object.fromEntries(STAGES.map(s => [s.k, s]));
+// Nurture still exists (3 tries, no answer) but clients don't see it in their app
+// (Max, 2 Dec 2026): it's left off the Pipeline and the stage picker.
+const SHOWN_STAGES = STAGES.filter(s => s.k !== "nurture");
 const CLOSED = new Set(["won", "lost", "not_qualified"]);
 const EARLY = new Set(["new", "no_answer", "call_scheduled"]);
 // How far a lead got, for the "from this month's leads" funnel.
@@ -354,7 +357,7 @@ function renderPreview(){
 
 function stageChip(l){
   const s = STAGE[stageOf(l)], na = nextAt(l);
-  let text = s.label;
+  let text = stageOf(l) === "nurture" ? STAGE.no_answer.label : s.label; // clients never see "Nurture"
   if (stageOf(l) === "call_scheduled" && na) text = `Call ${whenWords(na)}`;
   else if (stageOf(l) === "site_visit" && na) text = `Visit ${whenWords(na)}`;
   else if (stageOf(l) === "quote_sent" && l.quote_amount) text = `Quote sent · ${money(l.quote_amount)}`;
@@ -530,7 +533,7 @@ const narrow = () => matchMedia("(max-width: 760px)").matches;
 function boardHtml(){
   const L = S.leads.filter(matchQ);
   if (narrow()){
-    const secs = STAGES.map(s => {
+    const secs = SHOWN_STAGES.map(s => {
       let list = L.filter(l => stageOf(l) === s.k);
       if (CLOSED.has(s.k)) list = list.filter(l => Date.now() - t(l.stage_at || l.at) < BOARD_CLOSED_MS);
       list.sort(EARLY.has(s.k) ? byRank : s.k === "call_scheduled" || s.k === "site_visit" ? (a, b) => t(nextAt(a)) - t(nextAt(b)) : (a, b) => t(b.stage_at || b.at) - t(a.stage_at || a.at));
@@ -548,7 +551,7 @@ function boardHtml(){
       </details>`;
     }).join("");
   }
-  const cols = STAGES.map(s => {
+  const cols = SHOWN_STAGES.map(s => {
     let list = L.filter(l => stageOf(l) === s.k);
     if (CLOSED.has(s.k)) list = list.filter(l => Date.now() - t(l.stage_at || l.at) < BOARD_CLOSED_MS);
     list.sort(EARLY.has(s.k) ? byRank : s.k === "call_scheduled" || s.k === "site_visit" ? (a, b) => t(nextAt(a)) - t(nextAt(b)) : (a, b) => t(b.stage_at || b.at) - t(a.stage_at || a.at));
@@ -801,7 +804,7 @@ function moveHtml(l){
     <p class="pp-muted pp-small">${next.length ? "Tap one. You can change it any time." : `${esc(first)} is at ${esc(STAGE[st].label)}. Need to change it?`}</p>
     ${next.length ? `<div class="pp-nexts">${nextBtns}</div>` : ""}
     ${next.length ? `<button type="button" class="pp-link pp-more" data-act="more-stages">${more ? "Hide other options" : "Something else"}</button>` : ""}
-    ${more ? `<div class="pp-stages">${STAGES.map(s => `<button type="button" class="pp-stage pp-stage-${s.cls}${s.k === st ? " now" : ""}${S.pick === s.k ? " picked" : ""}" data-pick="${s.k}"><b>${esc(s.label)}</b><small>${s.k === st ? "Now" : esc(s.hint)}</small></button>`).join("")}</div>` : ""}
+    ${more ? `<div class="pp-stages">${SHOWN_STAGES.map(s => `<button type="button" class="pp-stage pp-stage-${s.cls}${s.k === st ? " now" : ""}${S.pick === s.k ? " picked" : ""}" data-pick="${s.k}"><b>${esc(s.label)}</b><small>${s.k === st ? "Now" : esc(s.hint)}</small></button>`).join("")}</div>` : ""}
     ${o ? `<div class="pp-out-form">
       ${o.when ? `<label>${esc(o.when)}${o.whenNeeded ? "" : " <small>(optional)</small>"}<input type="datetime-local" id="pp-when" value="${esc(def)}"></label><div class="pp-cal" id="pp-cal"></div>` : ""}
       ${o.job ? `<label>The job's address<input type="text" id="pp-addr" autocomplete="street-address" placeholder="e.g. 12 Kauri Road, Albany" value="${esc(S.drafts["addr:" + l.id] ?? (l.address || ""))}"></label>
@@ -903,7 +906,7 @@ async function saveStage(){
     delete S.drafts[l.id];
     S.saving = false;
     await refreshAfterSave();
-    toast(o.k === "no_answer" ? (stageOf(S.leads.find(x => x.id === l.id) || l) === "nurture" ? `Saved. ${firstName(l.name)} has moved to Nurture after 3 tries.` : `Saved. ${firstName(l.name)} will come back up when it's time to call again.`)
+    toast(o.k === "no_answer" ? (stageOf(S.leads.find(x => x.id === l.id) || l) === "nurture" ? `Saved. That's 3 tries - ${firstName(l.name)} comes off your list for now.` : `Saved. ${firstName(l.name)} will come back up when it's time to call again.`)
       : o.k === "won" ? "Nice one! Job won." : `Saved: ${o.label}.${inCal ? ` Added to your ${inCal}.` : ""}`);
     closeSheet();
   } catch(e){
