@@ -736,10 +736,11 @@ function renderSheet(){
     <p class="pp-sheet-sub">${EARLY.has(st) && !withUs(l) ? `<span class="pp-tier pp-${r.tier}">${r.label} lead</span> ` : ""}Came in ${esc(ago(l.at))} · ${esc(when(l.at))}${l.form ? ` · ${esc(l.form)}` : ""}</p>
     ${l.checkin ? askHtml(l, true) : ""}
     ${timerFor(l) ? `<p class="pp-note-line">${timerHtml(l, true)}</p>` : ""}
-    ${readOnly() && withUs(l) ? `<div class="pp-teambox">
+    ${readOnly() && (withUs(l) || !CLOSED.has(st)) ? `<div class="pp-teambox">
       <b>Team only</b>
-      <span>Mr Priceless has this lead. Give it to ${esc(S.client?.name || "the client")} to call: it goes to the top of their Call now as a new lead, out of Carmen's queue, and they get the new-lead alert and text.</span>
-      <button type="button" class="pp-btn pp-btn-gold" data-act="give"${S.saving ? " disabled" : ""}>Give it to ${esc(S.client?.name || "them")} to call</button>
+      ${withUs(l) ? `<span>Mr Priceless has this lead. Give it to ${esc(S.client?.name || "the client")} to call: it goes to the top of their Call now as a new lead, out of Carmen's queue, and they get the new-lead alert and text.</span>
+      <button type="button" class="pp-btn pp-btn-gold" data-act="give"${S.saving ? " disabled" : ""}>Give it to ${esc(S.client?.name || "them")} to call</button>` : `<span>Not a real lead? Disqualify it: it moves to Not qualified and comes off ${esc(S.client?.name || "the client")}'s Call now.</span>`}
+      ${!CLOSED.has(st) ? `<button type="button" class="pp-btn pp-btn-dq" data-act="team-dq"${S.saving ? " disabled" : ""}>Disqualify this lead</button>` : ""}
     </div>` : ""}
     ${withUs(l) ? `<p class="pp-note-line us">The Mr Priceless team is calling ${esc(first)}${l.handover_reason === "client_no" ? " - you passed them to us" : ""}. If they get in touch with you, just update them here.</p>` : ""}
 
@@ -922,6 +923,23 @@ async function giveToClient(){
     S.saving = false;
     await refreshAfterSave();
     toast(`${firstName(l.name)} is in ${S.client?.name || "their"}'s Call now.`);
+    closeSheet();
+  } catch(e){
+    S.saving = false; renderSheet();
+    toast(e?.message && !/fetch|network/i.test(e.message) ? e.message : "Couldn't do that - check your internet and try again.");
+  }
+}
+// Team preview only: disqualify a client's lead (portal_team_sort 'disqualify', sql/113) - Max, 1 Dec 2026.
+async function teamDisqualify(){
+  const l = S.leads.find(x => x.id === S.openId);
+  if (!l || !readOnly() || S.saving) return;
+  if (!confirm(`Disqualify ${l.name || "this lead"}?\n\nIt moves to Not qualified ("Disqualified by Mr Priceless") and comes off ${S.client?.name || "the client"}'s Call now.`)) return;
+  S.saving = true; renderSheet();
+  try {
+    await rpc("portal_team_sort", { p_leads: [l.id], p_action: "disqualify" });
+    S.saving = false;
+    await refreshAfterSave();
+    toast(`${firstName(l.name)} is disqualified.`);
     closeSheet();
   } catch(e){
     S.saving = false; renderSheet();
@@ -1421,6 +1439,7 @@ function bind(){
     else if (act === "ask-yes"){ S.askFor = S.openId; renderSheet(); $("#pp-move")?.scrollIntoView({ block: "start", behavior: "smooth" }); }
     else if (act === "alerts-setup"){ await checkAlerts(); openSheet("alerts"); }
     else if (act === "give") giveToClient();
+    else if (act === "team-dq") teamDisqualify();
     else if (act === "welcome-ok"){ store.set("mpp_welcome", "1"); render(); }
     else if (act === "more-stages"){ S.more = !S.more; if (!S.more) S.pick = null; renderSheet(); }
     else if (act === "alerts-later"){ store.set("mpp_alerts_later", nzDay()); render(); }
@@ -1873,6 +1892,14 @@ async function demoRpc(fn, args){
   if (fn === "portal_reports") return copy(d.reports);
   if (fn === "portal_set_settings"){ if (args.p_notify != null) d.me.notify_new_leads = !!args.p_notify; if (args.p_phone != null) d.me.phone = args.p_phone || null; return { ok: true }; }
   if (fn === "portal_save_push") return { ok: true };
+  if (fn === "portal_team_sort"){
+    const now = new Date().toISOString();
+    d.leads.filter(x => (args.p_leads || []).includes(x.id)).forEach(x => {
+      Object.assign(x, { stage: "not_qualified", stage_at: now, lost_reason: "Disqualified by Mr Priceless", call_due_at: null });
+      x.notes.push({ at: now, stage: "not_qualified", by: "Mr Priceless", note: "Disqualified by Mr Priceless" });
+    });
+    return { ok: true };
+  }
   const l = d.leads.find(x => x.id === args.p_lead);
   if (!l) throw new Error("Not allowed");
   if (fn === "portal_checkin" && l.checkin && l.checkin_final === false){ l.checkin = false; l.notes.push({ at: new Date().toISOString(), note: "Not heard back yet - one last try" }); return { ok: true, again_at: l.call_due_at }; }

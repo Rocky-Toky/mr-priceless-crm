@@ -8,9 +8,9 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=488">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=488">
-<link rel="stylesheet" href="css/priorities.css?v=488">
+<link rel="stylesheet" href="css/style.css?v=489">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=489">
+<link rel="stylesheet" href="css/priorities.css?v=489">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -24,7 +24,7 @@
     <p class="boot-slow" id="boot-slow" hidden>Taking a little longer than usual - hang tight.</p>
   </div>
 </div>
-<script src="js/waves.js?v=18"></script>
+<script src="js/waves.js?v=19"></script>
 
 <!-- ───────── Shared celebration layer (confetti / ambient glow / floating clouds) ───────── -->
 <div id="amb"><div id="amb-g"></div></div>
@@ -394,9 +394,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>
             <span>Expenses</span>
           </button>
-      <button class="nav-item nav-hidden" data-page="today" data-workspace="main"><span>Today</span></button>
-      <button class="nav-item nav-hidden" data-page="priorities" data-workspace="main"><span>Priorities</span></button>
-      <button class="nav-item nav-hidden" data-page="ads-month" data-workspace="delivery">
+      <button class="nav-item nav-hidden" data-page="today" data-workspace="main"><span>Today</span></button>      <button class="nav-item nav-hidden" data-page="ads-month" data-workspace="delivery">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M9 15l2 2 4-4"/></svg>
         <span>Ads This Month</span>
       </button>
@@ -956,11 +954,6 @@
     <section class="page" id="page-today">
       <div id="today-root"></div>
     </section>
-    <!-- Priorities: the business list in order, and Rocky's / Max's own lists (sql/143) -->
-    <section class="page" id="page-priorities">
-      <div id="pr-root"></div>
-    </section>
-
     <section class="page" id="page-employees">
       <div id="emp-root"></div>
     </section>
@@ -2413,7 +2406,7 @@
         <span class="wp-file-icon">PDF</span>
         <span class="wp-file-text"><strong id="wp-file-name">Welcome pack.pdf</strong><span>Drag this straight into your email, or click to download again</span></span>
       </a>
-      <a class="wp-file" id="wp-intro-file" draggable="true" href="assets/company-introduction.pdf?v=19" download="Mr Priceless Company Introduction.pdf">
+      <a class="wp-file" id="wp-intro-file" draggable="true" href="assets/company-introduction.pdf?v=20" download="Mr Priceless Company Introduction.pdf">
         <span class="wp-file-icon">PDF</span>
         <span class="wp-file-text"><strong>Mr Priceless Company Introduction.pdf</strong><span>Drag this in too, or click to download</span></span>
       </a>
@@ -3033,17 +3026,17 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=488"></script>
-<script src="js/supabaseClient.js?v=488"></script>
-<script src="js/report-pdf.js?v=488"></script>
-<script src="js/plan-pdf.js?v=488"></script>
-<script src="js/workshop-pdf.js?v=488"></script>
-<script src="js/receipt-pdf.js?v=488"></script>
-<script src="js/welcome-pdf.js?v=488"></script>
-<script src="js/builtin-playbooks.js?v=488"></script>
-<script src="js/builtin-email-templates.js?v=488"></script>
-<script src="js/app.js?v=488"></script>
-<script src="js/meetings-tracker.js?v=488"></script>
-<script src="js/todo.js?v=488"></script>
+<script src="js/config.js?v=489"></script>
+<script src="js/supabaseClient.js?v=489"></script>
+<script src="js/report-pdf.js?v=489"></script>
+<script src="js/plan-pdf.js?v=489"></script>
+<script src="js/workshop-pdf.js?v=489"></script>
+<script src="js/receipt-pdf.js?v=489"></script>
+<script src="js/welcome-pdf.js?v=489"></script>
+<script src="js/builtin-playbooks.js?v=489"></script>
+<script src="js/builtin-email-templates.js?v=489"></script>
+<script src="js/app.js?v=489"></script>
+<script src="js/meetings-tracker.js?v=489"></script>
+<script src="js/todo.js?v=489"></script>
 </body>
 </html>

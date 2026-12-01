@@ -588,3 +588,5 @@ body.pp-framed{scrollbar-width:none;}
 body.pp-framed::-webkit-scrollbar{display:none;}
 html:has(body.pp-framed){scrollbar-width:none;}
 @media (prefers-reduced-motion: reduce){ .pp-demo-push,.pp-demo-push.out{animation:none;} }
+.pp-teambox .pp-btn-dq{background:transparent;border:1.5px solid rgba(243,234,210,.5);color:#f3ead2;}
+.pp-teambox .pp-btn-dq:hover{border-color:#ff8a7a;color:#ffb3a8;}
