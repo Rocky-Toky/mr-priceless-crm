@@ -7973,3 +7973,7 @@ body.wl-locked{overflow:hidden;}
   .wl-lock-top h2{font-size:18px;}
   .wl-cat{padding:6px 10px;font-size:12px;}
 }
+/* Onboarding: "Make their app login" on the Set Up Their App section (Rocky, 1 Dec 2026) */
+.obc-sec header .obc-app{margin-left:auto;margin-right:8px;}
+#clients-detail-view.cp-onb [data-cp-pane="portal"]{margin-top:18px;}
+.cpp-mode[hidden]{display:none !important;}
