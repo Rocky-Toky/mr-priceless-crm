@@ -13592,6 +13592,14 @@ function renderToday(){
     else {
       // Every meeting shows (Rocky, 2 Dec 2026: "you should never have to click view more"): the cards
       // shrink to fit - normal size for a few, tighter and then tiny for a busy day; two rows only past that.
+      // The whole card is the link (Rocky, 2 Dec 2026: "remove the join button ... if you click on it it takes
+      // you to the join page"): the meeting link, else the Google Calendar event, else Meetings.
+      left.forEach(li => {
+        const a = li.querySelector(".tdx-join, .tdx-open");
+        if (a){ li.dataset.tdHref = a.getAttribute("href"); li.title = a.classList.contains("tdx-join") ? "Join the meeting" : "Open in Google Calendar"; a.remove(); }
+        else li.dataset.tdGo = "meetings";
+        li.tabIndex = 0; li.setAttribute("role", "link");
+      });
       const per = (tl.clientWidth || heroDay.clientWidth || 600) / left.length;
       tl.dataset.dense = per >= 135 ? "0" : per >= 100 ? "1" : per >= 72 ? "2" : "3";
     }
@@ -14429,8 +14437,12 @@ function setupToday(){
   root.addEventListener("keydown", (e) => {
     const h = e.target.closest?.("[data-tdl-toggle]");
     if (h && e.target === h && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); h.click(); }
+    const m = e.target.closest?.(".td-hero-day li[role=link]");
+    if (m && e.target === m && e.key === "Enter"){ e.preventDefault(); m.click(); }
   });
   root.addEventListener("click", async (e) => {
+    const hr = e.target.closest("[data-td-href]");
+    if (hr){ window.open(hr.dataset.tdHref, "_blank", "noopener"); return; }
     const sd = e.target.closest("[data-td-showdone]");
     if (sd) tdlSetOpen(root, true);
     else if (e.target.closest("[data-tdl-toggle]")){ const sec = root.querySelector(".tdl"); return tdlSetOpen(root, sec && sec.classList.contains("shut")); }
