@@ -13523,7 +13523,7 @@ function renderToday(){
   // The meetings run sideways (Rocky: "make the calendar wide rather than longer"); start at the next one.
   const tl = heroDay.querySelector(".tdx-tl"), nx = tl && (tl.querySelector("li.next") || tl.querySelector("li.tdx-now"));
   if (nx) tl.scrollLeft = Math.max(0, nx.getBoundingClientRect().left - tl.getBoundingClientRect().left + tl.scrollLeft - 8);
-  const soon = tdSoonHtml();
+  const soon = ""; // Coming up is off Today (Rocky, 1 Dec 2026) - the priority lists take the full width. tdSoonHtml stays for later.
   root.querySelector(".tdx-side").innerHTML = soon;
   root.querySelector(".tdx-grid").classList.toggle("no-side", !soon);
   // The business priority list lives here, right under the greeting (Max, 1 Dec 2026).
