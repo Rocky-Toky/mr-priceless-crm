@@ -25,7 +25,7 @@
     <p class="boot-slow" id="boot-slow" hidden>Taking a little longer than usual - hang tight.</p>
   </div>
 </div>
-<script src="js/waves.js?v=19"></script>
+<script src="js/waves.js?v=20"></script>
 
 <!-- ───────── Shared celebration layer (confetti / ambient glow / floating clouds) ───────── -->
 <div id="amb"><div id="amb-g"></div></div>
@@ -1057,7 +1057,7 @@
           <span class="cp-avatar" id="client-detail-avatar">?</span>
           <div class="cpx-id">
             <h2 id="client-detail-name">Client</h2>
-            <div class="cpx-meta"><label class="cp-stage"><span class="sr-only">Stage</span><select id="client-detail-stage-select" aria-label="Stage"></select></label><span id="cp-since"></span><span class="cpx-plat" id="cpx-plat"></span></div>
+            <div class="cpx-meta"><label class="cp-stage"><span class="sr-only">Stage</span><select id="client-detail-stage-select" aria-label="Stage"></select></label><span id="cp-since"></span><span id="cp-review" class="cpx-review" hidden></span><span class="cpx-plat" id="cpx-plat"></span></div>
             <div class="cp-contact cpx-contact" id="client-detail-contact"></div>
           </div>
           <div class="cpx-acts" id="cp-quick"></div>
@@ -2408,7 +2408,7 @@
         <span class="wp-file-icon">PDF</span>
         <span class="wp-file-text"><strong id="wp-file-name">Welcome pack.pdf</strong><span>Drag this straight into your email, or click to download again</span></span>
       </a>
-      <a class="wp-file" id="wp-intro-file" draggable="true" href="assets/company-introduction.pdf?v=20" download="Mr Priceless Company Introduction.pdf">
+      <a class="wp-file" id="wp-intro-file" draggable="true" href="assets/company-introduction.pdf?v=21" download="Mr Priceless Company Introduction.pdf">
         <span class="wp-file-icon">PDF</span>
         <span class="wp-file-text"><strong>Mr Priceless Company Introduction.pdf</strong><span>Drag this in too, or click to download</span></span>
       </a>
@@ -2670,7 +2670,7 @@
       <div class="modal-section-label">The Basics</div>
       <div class="field-row">
         <div class="field"><label>Services</label><textarea id="client-info-services-input" rows="3" placeholder="What we deliver for this client (e.g. Meta Ads management, monthly content, SEO)..."></textarea></div>
-        <div class="field"><label>Renewal / Review Date <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--text2);">(optional - leave blank for ad-hoc clients)</span></label><input type="date" id="client-info-renewal-input"></div>
+        <div class="field"><label>Renewal / Review Date <span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--text2);">(follows their ads live date, the same day each month)</span></label><input type="date" id="client-info-renewal-input"></div>
       </div>
       <div class="modal-section-label">Working Together</div>
       <div class="field"><label>Key Contacts</label><textarea id="client-info-contacts-input" rows="3" placeholder="Decision makers, roles, best way to reach them..."></textarea></div>

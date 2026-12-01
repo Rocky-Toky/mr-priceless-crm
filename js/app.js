@@ -432,6 +432,28 @@ const CLIENT_INFO_FIELDS = [
   { key: "key_contacts", label: "Key Contacts", hint: "Who the decision makers are and how to reach them." },
   { key: "qualified_lead_structure", label: "Qualified Lead Structure", hint: "What actually counts as a good lead for this client - fills in automatically from the lead essentials on their Onboarding launch." },
 ];
+// The renewal / review date (Max, 1 Dec 2026: "when you put a date as the ads live date that date
+// automatically gets shown as the renewal/review date, and make this date more obvious"): it's the
+// ads live date, coming round on the same day every month (the 31st falls on the month's last day).
+// Without an ads live date, a hand-set renewal date. Returns { base, next, days, dom } or null.
+function clientReview(c){
+  const base = String(c?.ad_start_date || c?.renewal_date || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return null;
+  const today = localDayStr(), dom = Number(base.slice(8, 10));
+  const on = (y, m) => { const last = new Date(y, m, 0).getDate(); return `${y}-${String(m).padStart(2, "0")}-${String(Math.min(dom, last)).padStart(2, "0")}`; };
+  let next = base;
+  if (base < today){
+    let [y, m] = today.split("-").map(Number);
+    next = on(y, m);
+    if (next < today){ m++; if (m > 12){ m = 1; y++; } next = on(y, m); }
+  }
+  const days = Math.round((localDateOnly(next) - localDateOnly(today)) / 864e5);
+  return { base, next, days, dom };
+}
+const reviewWhen = (r) => r.days === 0 ? "today" : r.days === 1 ? "tomorrow" : `in ${r.days} days`;
+const reviewDay = (iso, long) => localDateOnly(iso).toLocaleDateString("en-NZ", long ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short" });
+const reviewTone = (r) => r.days <= 2 ? "soon" : r.days <= 7 ? "near" : "";
+const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
 function clientProfileCompleteness(c){
   const required = CLIENT_INFO_FIELDS.filter(f => !f.optional);
   const filled = required.filter(f => c[f.key] != null && String(c[f.key]).trim() !== "").length;
@@ -5418,7 +5440,7 @@ function renderClients(){
    over the last 8 weeks, three key numbers and the one thing to do next.
    The ones that need you sort to the top. */
 let pfSort = (() => { try { return localStorage.getItem("mp_pf_sort") || "health"; } catch(e){ return "health"; } })();
-const PF_SORTS = [["health", "Needs you first"], ["leads", "Most leads"], ["retainer", "Biggest retainer"], ["name", "Name"], ["newest", "Newest"]];
+const PF_SORTS = [["health", "Needs you first"], ["review", "Next review"], ["leads", "Most leads"], ["retainer", "Biggest retainer"], ["name", "Name"], ["newest", "Newest"]];
 function pfLeadWeeks(c){
   const weeks = Array(8).fill(0), now = Date.now();
   state.clientLeads.forEach(l => {
@@ -5506,8 +5528,15 @@ function clxRowHtml(c, h){
     <span class="clx-num"><b>${leads30}</b><small>leads · 30d</small></span>
     <span class="clx-num"><b>${cpq != null ? fmtMoney(cpq) : "-"}</b><small>per quote</small></span>
     <span class="clx-num"><b>${retainer != null ? fmtMoney(retainer) : "-"}</b><small>${stState ? (stState.state === "bad" ? "payment failed" : "paid up") : "a month"}</small></span>
+    ${clxReviewHtml(c)}
     <span class="clx-go" aria-hidden="true">›</span>
   </button>`;
+}
+// The review / renewal date on each client row (clientReview).
+function clxReviewHtml(c){
+  const r = clientReview(c);
+  if (!r) return `<span class="clx-review none" title="Set their ads live date to get a review date"><b>No date</b><small>review</small></span>`;
+  return `<span class="clx-review ${reviewTone(r)}" title="Review / renewal: the ${ordinal(r.dom)} of each month (their ads live date)"><b>${escapeHtml(reviewDay(r.next))}</b><small>review ${escapeHtml(reviewWhen(r))}</small></span>`;
 }
 function pfCardHtml(c, h){
   const stage = normalizeClientStage(c.stage);
@@ -5557,6 +5586,7 @@ function renderClientPortfolio(){
     retainer: (a, b) => ((stClientMonthly(b.c) ?? clientRetainer(b.c)) || 0) - ((stClientMonthly(a.c) ?? clientRetainer(a.c)) || 0),
     name: (a, b) => (a.c.name || "").localeCompare(b.c.name || ""),
     newest: (a, b) => (Date.parse(b.c.created_at) || 0) - (Date.parse(a.c.created_at) || 0),
+    review: (a, b) => (clientReview(a.c)?.days ?? 9999) - (clientReview(b.c)?.days ?? 9999) || (a.c.name || "").localeCompare(b.c.name || ""),
   };
   rows.sort(sorters[pfSort] || sorters.health);
   const all = clients.map(c => pfHealth(c, avg));
@@ -5564,11 +5594,12 @@ function renderClientPortfolio(){
   const mrr = clients.map(c => stClientMonthly(c) ?? clientRetainer(c)).filter(v => v != null).reduce((a, b) => a + b, 0);
   const leads30 = state.clientLeads.filter(l => Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3 && clients.some(c => c.id === l.client_id)).length;
   const onb = state.clients.filter(c => !c.is_test && inOnboardingSection(c)).length;
+  const reviewsSoon = clients.filter(c => { const r = clientReview(c); return r && r.days <= 7; }).length;
   // One calm list (Rocky, 30 Nov 2026: "way too much going on"): a summary line, find + sort,
   // then the clients who need you, then everyone on track. One row each: who, what's up, three numbers.
   const sortSel = `<label class="clx-sort"><span>Sort</span><select data-pf-sortsel aria-label="Sort clients">${PF_SORTS.map(([k, t]) => `<option value="${k}"${k === pfSort ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select></label>`;
   const head = `<div class="clx-bar">
-      <p class="clx-sum"><b>${clients.length}</b> client${clients.length === 1 ? "" : "s"}${mrr ? ` · <b>${fmtMoney(mrr)}</b> a month` : ""} · <b>${leads30}</b> leads in 30 days${onb ? ` · <button type="button" class="clx-onb" data-clx-onb>${onb} being set up ›</button>` : ""}</p>
+      <p class="clx-sum"><b>${clients.length}</b> client${clients.length === 1 ? "" : "s"}${mrr ? ` · <b>${fmtMoney(mrr)}</b> a month` : ""} · <b>${leads30}</b> leads in 30 days${reviewsSoon ? ` · <button type="button" class="clx-onb" data-clx-reviews><b>${reviewsSoon}</b> review${reviewsSoon === 1 ? "" : "s"} this week ›</button>` : ""}${onb ? ` · <button type="button" class="clx-onb" data-clx-onb>${onb} being set up ›</button>` : ""}</p>
       <div class="clx-tools"><input type="search" id="pf-search" class="clx-search" placeholder="Find a client" value="${escapeHtml(state.clientsGallerySearch || "")}" aria-label="Find a client">${sortSel}</div>
     </div>`;
   const group = (title, cls, list) => list.length ? `<section class="clx-group ${cls}"><h3>${title} <span>${list.length}</span></h3><div class="clx-list">${list.map(r => clxRowHtml(r.c, r.h)).join("")}</div></section>` : "";
@@ -5583,6 +5614,7 @@ function renderClientPortfolio(){
     list.addEventListener("input", (e) => { if (e.target.id === "pf-search"){ state.clientsGallerySearch = e.target.value; renderClientPortfolio(); } });
     list.addEventListener("change", (e) => { if (e.target.matches("[data-pf-sortsel]")){ pfSort = e.target.value; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} renderClientPortfolio(); } });
     list.addEventListener("click", (e) => {
+      if (e.target.closest("[data-clx-reviews]")){ pfSort = "review"; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} return renderClientPortfolio(); }
       if (e.target.closest("[data-clx-onb]")) return goPage("onboarding");
       const s = e.target.closest("[data-pf-sort]");
       if (s){ pfSort = s.dataset.pfSort; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} return renderClientPortfolio(); }
@@ -6136,9 +6168,11 @@ function renderClientInfoGrid(c){
   const grid = $("#client-info-grid");
   if (grid){
     grid.innerHTML = CLIENT_INFO_FIELDS.map(f => {
-      const raw = c[f.key];
+      const rev = f.key === "renewal_date" ? clientReview(c) : null;
+      const raw = rev ? rev.next : c[f.key];
       const hasValue = raw != null && String(raw).trim() !== "";
-      const display = hasValue ? (f.isDate ? fmtDate(raw) : escapeHtml(raw)) : "";
+      const display = rev ? `${escapeHtml(reviewDay(rev.next, true))} (${escapeHtml(reviewWhen(rev))}) · the ${ordinal(rev.dom)} of each month, from their ads live date`
+        : hasValue ? (f.isDate ? fmtDate(raw) : escapeHtml(raw)) : "";
       return `
         <div class="client-info-block${f.wide?' client-info-block-wide':''}">
           <div class="client-info-label">${escapeHtml(f.label)}${f.optional ? `<span class="client-info-optional">Optional</span>` : ""}</div>
@@ -6834,6 +6868,16 @@ function renderClientProfileExtras(c){
   if (sinceEl && since){
     const months = Math.max(0, Math.round(daysSince(since) / 30.4));
     sinceEl.textContent = `Client since ${localDateOnly(String(since).slice(0, 10)).toLocaleDateString("en-NZ", { month: "short", year: "numeric" })}${months ? ` · ${months} month${months === 1 ? "" : "s"}` : ""}`;
+  }
+  // Review / renewal date, in the header where everyone sees it (Max, 1 Dec 2026).
+  const revEl = $("#cp-review");
+  if (revEl){
+    const r = isOnboardingClient(c) ? null : clientReview(c);
+    revEl.hidden = isOnboardingClient(c);
+    revEl.className = `cpx-review ${r ? reviewTone(r) : "none"}`;
+    revEl.innerHTML = r ? `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Review <b>${escapeHtml(reviewDay(r.next, true))}</b> · ${escapeHtml(reviewWhen(r))}</span>`
+      : `<span>No review date - set their ads live date</span>`;
+    revEl.title = r ? `Review / renewal: the ${ordinal(r.dom)} of each month (from their ads live date, ${fmtDate(r.base)})` : "";
   }
   const logBtn = $("#cp-log-workshop");
   if (logBtn){ logBtn.dataset.id = c.id; logBtn.hidden = !isWorkshopClient(c); }
@@ -22744,6 +22788,8 @@ function setupModals(){
       updated_at: new Date().toISOString(),
     };
     if (!existing || existing.stage !== stage) row.stage_changed_at = new Date().toISOString();
+    // The renewal / review date follows the ads live date (Max, 1 Dec 2026).
+    if (row.ad_start_date && row.ad_start_date !== (existing?.ad_start_date || null)) row.renewal_date = row.ad_start_date;
     if (!row.name) return;
     let savedId = id;
     if (id) await DataLayer.update("clients", id, row);
@@ -23330,7 +23376,11 @@ function setupModals(){
       if (!c) return;
       $("#client-info-form-id").value = c.id;
       $("#client-info-services-input").value = c.services||"";
-      $("#client-info-renewal-input").value = c.renewal_date||"";
+      // With an ads live date, the review date is that date (Max, 1 Dec 2026) - change it there.
+      const rin = $("#client-info-renewal-input");
+      rin.value = c.ad_start_date || c.renewal_date || "";
+      rin.disabled = !!c.ad_start_date;
+      rin.title = c.ad_start_date ? "Follows their ads live date - change that under Edit details" : "";
       $("#client-info-qls-input").value = c.qualified_lead_structure||"";
       $("#client-info-contacts-input").value = c.key_contacts||"";
       openModal("client-info-modal");
