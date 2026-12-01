@@ -7152,7 +7152,21 @@ function dealBeforeClient(c){
   const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
   return !!deal && PRE_CLIENT_DEAL_STAGES.has(deal.stage);
 }
-const inOnboardingSection = (c) => isOnboardingClient(c) || ((c.stage || "") !== "churned" && dealBeforeClient(c));
+// The pipeline decides (Rocky, 2 Dec 2026): a deal at Pending Results or Closed Won MRR = a client,
+// a deal at Onboarding (or before) = still being set up. The rare exception (a client who pre-paid,
+// so their deal went straight to Won) is held on Onboarding with onboarding_progress.hold_onboarding
+// until someone presses Move to Live.
+const holdOnboarding = (c) => !!(c.onboarding_progress || {}).hold_onboarding;
+function dealIsClient(c){
+  const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+  return !!deal && CLIENT_FROM_DEAL_STAGES.has(deal.stage);
+}
+const inOnboardingSection = (c) => {
+  if ((c.stage || "") === "churned") return false;
+  if (holdOnboarding(c)) return true;
+  if (dealIsClient(c)) return false;
+  return isOnboardingClient(c) || dealBeforeClient(c);
+};
 
 function launchEssentialsDone(c){
   const p = c.onboarding_progress || {};
@@ -7241,7 +7255,7 @@ async function finishOnboarding(c){
   const now = new Date().toISOString();
   const patch = { stage: next, stage_changed_at: now, updated_at: now };
   if (!c.ad_start_date) patch.ad_start_date = localDayStr();
-  patch.onboarding_progress = { ...(c.onboarding_progress || {}), onb_stage: "live", live_at: (c.onboarding_progress || {}).live_at || now, touched_at: now };
+  patch.onboarding_progress = { ...(c.onboarding_progress || {}), onb_stage: "live", live_at: (c.onboarding_progress || {}).live_at || now, touched_at: now, hold_onboarding: false };
   if (state.onbOpenId === c.id){ state.onbOpenId = null; closeModal("onb-modal"); }
   await DataLayer.update("clients", c.id, patch);
   if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
@@ -7744,7 +7758,7 @@ async function finishOnboardingTo(c, stage){
   const now = new Date().toISOString();
   const patch = { stage, stage_changed_at: now, updated_at: now };
   if (!c.ad_start_date) patch.ad_start_date = localDayStr();
-  patch.onboarding_progress = { ...(c.onboarding_progress || {}), onb_stage: "live", live_at: (c.onboarding_progress || {}).live_at || now, touched_at: now };
+  patch.onboarding_progress = { ...(c.onboarding_progress || {}), onb_stage: "live", live_at: (c.onboarding_progress || {}).live_at || now, touched_at: now, hold_onboarding: false };
   await DataLayer.update("clients", c.id, patch);
   if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); } else renderClients();
 }
@@ -8452,16 +8466,23 @@ function dealBusinessName(deal){
 // Won) - Rocky's rule. They land on the Onboarding board, and their 4 weekly
 // check-in calls start from that day (sql/107). Returns the new client, if one was made.
 const CLIENT_FROM_DEAL_STAGES = new Set(["pending_results", "closed_won"]);
+// A client record is made from the Onboarding deal stage on (so their app can be set up), and sits
+// on Onboarding until the deal reaches Pending Results / Closed Won MRR (Rocky, 2 Dec 2026).
 async function maybeCreateClientFromDeal(deal){
-  if (!deal || !CLIENT_FROM_DEAL_STAGES.has(deal.stage)) return null;
-  if (state.clients.some(c => c.source_deal_id === deal.id)) return null;
+  if (!deal || !(CLIENT_FROM_DEAL_STAGES.has(deal.stage) || deal.stage === "onboarding")) return null;
+  const linked = state.clients.find(c => c.source_deal_id === deal.id);
+  if (linked){
+    // The deal just became a client: take them off Onboarding (unless they're held there).
+    if (CLIENT_FROM_DEAL_STAGES.has(deal.stage) && isOnboardingClient(linked) && !holdOnboarding(linked)) await finishOnboardingTo(linked, postOnboardingStage(linked));
+    return null;
+  }
   const name = dealBusinessName(deal);
   if (!name) return null;
   if (state.clients.some(c => (c.name||"").trim().toLowerCase() === name.toLowerCase())) return null;
   const now = new Date().toISOString();
   const created = await DataLayer.insert("clients", {
     name,
-    stage: "onboarding",
+    stage: deal.stage === "onboarding" ? "onboarding" : "live",
     stage_changed_at: now,
     source_deal_id: deal.id,
     onboarding_progress: { signed_at: now, ...(ASSIGNEES[deal.assignee] ? { owner: deal.assignee } : {}) },
@@ -13521,8 +13542,17 @@ function renderToday(){
   const heroDay = root.querySelector(".td-hero-day");
   heroDay.innerHTML = tdDayHtml();
   // The meetings run sideways (Rocky: "make the calendar wide rather than longer"); start at the next one.
-  const tl = heroDay.querySelector(".tdx-tl"), nx = tl && (tl.querySelector("li.next") || tl.querySelector("li.tdx-now"));
-  if (nx) tl.scrollLeft = Math.max(0, nx.getBoundingClientRect().left - tl.getBoundingClientRect().left + tl.scrollLeft - 8);
+  // No sideways scrolling (Rocky, 1 Dec 2026): only meetings still to come show, as cards that wrap.
+  const tl = heroDay.querySelector(".tdx-tl");
+  if (tl){
+    const left = [...tl.querySelectorAll("li:not(.past):not(.tdx-now)")];
+    if (!left.length) tl.outerHTML = `<p class="tdx-empty">That's every meeting done for today.</p>`;
+    else {
+      // One row that always fits: as many cards as the space allows (about 135px each), then "+N more".
+      const fit = Math.max(2, Math.floor((tl.clientWidth || heroDay.clientWidth || 600) / 135));
+      if (left.length > fit){ left.slice(fit - 1).forEach(li => li.remove()); tl.insertAdjacentHTML("beforeend", `<li class="tdx-more-li" data-td-go="meetings"><b>+${left.length - fit + 1} more</b><small>See them all</small></li>`); }
+    }
+  }
   const soon = ""; // Coming up is off Today (Rocky, 1 Dec 2026) - the priority lists take the full width. tdSoonHtml stays for later.
   root.querySelector(".tdx-side").innerHTML = soon;
   root.querySelector(".tdx-grid").classList.toggle("no-side", !soon);

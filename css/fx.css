@@ -1,0 +1,53 @@
+/* A little life across the CRM (Rocky, 1 Dec 2026). Loaded after style.css; js/fx.js adds the layer. */
+#mp-fx{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;}
+.fx-blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.45;will-change:transform;}
+.fx-blob.b1{width:520px;height:520px;left:-140px;top:-120px;background:radial-gradient(circle,rgba(240,200,100,.55),transparent 70%);animation:fxDrift1 46s ease-in-out infinite alternate;}
+.fx-blob.b2{width:620px;height:620px;right:-200px;top:30%;background:radial-gradient(circle,rgba(214,164,64,.35),transparent 70%);animation:fxDrift2 58s ease-in-out infinite alternate;}
+.fx-blob.b3{width:460px;height:460px;left:30%;bottom:-220px;background:radial-gradient(circle,rgba(255,226,150,.45),transparent 70%);animation:fxDrift3 52s ease-in-out infinite alternate;}
+@keyframes fxDrift1{to{transform:translate(220px,160px) scale(1.15);}}
+@keyframes fxDrift2{to{transform:translate(-260px,-120px) scale(.9);}}
+@keyframes fxDrift3{to{transform:translate(180px,-180px) scale(1.2);}}
+.fx-mote{position:absolute;bottom:-20px;width:var(--s);height:var(--s);border-radius:50%;background:radial-gradient(circle,#fff3c8 0%,#e8c468 45%,rgba(232,196,104,0) 72%);opacity:0;animation:fxRise var(--d) linear infinite;animation-delay:var(--delay);will-change:transform,opacity;}
+@keyframes fxRise{0%{transform:translate(0,0);opacity:0;}10%{opacity:var(--o);}50%{transform:translate(var(--x),-55vh);}90%{opacity:var(--o);}100%{transform:translate(calc(var(--x) * -1),-112vh);opacity:0;}}
+
+/* Sparkle burst on button presses */
+.fx-spark{position:fixed;z-index:30000;width:var(--sz);height:var(--sz);margin:calc(var(--sz) / -2) 0 0 calc(var(--sz) / -2);border-radius:50%;pointer-events:none;background:radial-gradient(circle,#fffbe8,#f0c75e 55%,rgba(240,199,94,0) 75%);animation:fxSpark .7s cubic-bezier(.2,.7,.3,1) forwards;}
+@keyframes fxSpark{0%{transform:translate(0,0) scale(1);opacity:1;}100%{transform:translate(var(--tx),var(--ty)) scale(.2);opacity:0;}}
+
+/* Pointer glow + lift on cards */
+:is(.tdl,.pr-col,.clx-row,.obh-card,.tdx-panel){position:relative;}
+:is(.tdl,.pr-col,.clx-row,.obh-card,.tdx-panel)::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),rgba(232,196,104,.13),transparent 65%);}
+:is(.tdl,.pr-col,.clx-row,.obh-card,.tdx-panel):hover::after{opacity:1;}
+:is(.clx-row,.obh-card,.pr-row,.tdl-row){transition:transform .2s ease,box-shadow .2s ease;}
+:is(.clx-row,.obh-card):hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(30,22,6,.08);}
+.pr-row:hover{transform:translateX(3px);}
+
+/* Gold buttons: a shine sweeps across on hover */
+.btn.gold{position:relative;overflow:hidden;}
+.btn.gold::before{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;transform:skewX(-20deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);pointer-events:none;}
+.btn.gold:hover::before{animation:fxShine .8s ease;}
+@keyframes fxShine{to{left:130%;}}
+
+/* Dark page headers: slow floating sparkles */
+body.main-nav .page-header{position:relative;}
+body.main-nav .page-header::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(2px 2px at 12% 30%,rgba(255,230,160,.9),transparent),radial-gradient(1.5px 1.5px at 28% 70%,rgba(255,230,160,.7),transparent),radial-gradient(2px 2px at 47% 22%,rgba(255,230,160,.8),transparent),radial-gradient(1.5px 1.5px at 63% 64%,rgba(255,230,160,.7),transparent),radial-gradient(2.5px 2.5px at 81% 35%,rgba(255,230,160,.85),transparent),radial-gradient(1.5px 1.5px at 92% 75%,rgba(255,230,160,.6),transparent);animation:fxTwinkle 5s ease-in-out infinite alternate,fxFloatBg 18s linear infinite;}
+@keyframes fxTwinkle{0%{opacity:.35;}100%{opacity:1;}}
+@keyframes fxFloatBg{0%{background-position:0 0;}100%{background-position:0 -40px;}}
+
+/* Priorities: the VS badge breathes */
+.pr-vs span{animation:fxVs 3s ease-in-out infinite;}
+@keyframes fxVs{0%,100%{transform:scale(1);box-shadow:0 6px 18px rgba(184,134,42,.45),0 0 0 4px #fff;}50%{transform:scale(1.08);box-shadow:0 8px 28px rgba(184,134,42,.7),0 0 0 4px #fff,0 0 0 10px rgba(232,196,104,.18);}}
+
+/* Menu icons hop on hover */
+.nav-main-item svg{transition:transform .25s cubic-bezier(.3,1.6,.5,1);}
+.nav-main-item:hover svg{transform:translateY(-3px) scale(1.12);}
+
+/* Today greeting: a gold shimmer runs through the name */
+#today-root .td-hero h2{background:linear-gradient(100deg,#fff7e6 0%,#fff7e6 40%,#f6d77f 50%,#fff7e6 60%,#fff7e6 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:fxGreet 6s ease-in-out infinite;}
+@keyframes fxGreet{0%{background-position:100% 0;}60%,100%{background-position:-50% 0;}}
+
+@media (prefers-reduced-motion:reduce){
+  #mp-fx,.fx-spark{display:none;}
+  .pr-vs span,#today-root .td-hero h2,body.main-nav .page-header::after{animation:none !important;}
+  #today-root .td-hero h2{color:#fff7e6;background:none;}
+}
