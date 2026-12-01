@@ -1820,7 +1820,7 @@ const MAIN_NAV = [
   { key: "onboarding", label: "Onboarding", delivery: true, icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
     pages: [["onboarding", "Onboarding"]] },
   { key: "clients", label: "Clients", delivery: true, icon: '<path d="M20 7h-3a2 2 0 01-2-2V2"/><path d="M9 22V12a2 2 0 012-2h6a2 2 0 012 2v10"/><path d="M9 22H4a2 2 0 01-2-2V4a2 2 0 012-2h9l6 6v3"/>',
-    pages: [["clients", "Clients"], ["ads-month", "This month"], ["portal-usage", "App usage"], ["reporting", "Reports", 1], ["lead-sort", "Leads to sort", 1], ["lead-calls", "Recorded calls", 1], ["lead-queue", "Call queue", 1], ["portal-texts", "Texts sent", 1]] },
+    pages: [["clients", "Clients"], ["ads-month", "This month"], ["reporting", "Reports"], ["portal-usage", "App usage", 1], ["lead-sort", "Leads to sort", 1], ["lead-calls", "Recorded calls", 1], ["lead-queue", "Call queue", 1], ["portal-texts", "Texts sent", 1]] },
   // Ads is its own section (Rocky, 30 Nov 2026: "it should have its own thing"): Ad pilot + Ad production.
   { key: "ads", label: "Ads", delivery: true, icon: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/>',
     pages: [["ads-meta", "Meta"], ["ads-google", "Google"]] }, // Ad pilot lives inside Meta now (Rocky, 30 Nov 2026: "there should be zero ad pilot") // Meta + Google live numbers replaced Ad production on the menu (Rocky, 30 Nov 2026); it still opens from the search bar
@@ -7351,8 +7351,13 @@ function renderOnboarding(){
       <header><span class="obh-num">✓</span><div><b>Live</b><small>Ads on. Press Move to Live on their card and they leave Onboarding for the Clients board.</small></div></header>
     </section>`;
   board.className = "obh";
-  board.innerHTML = `<section class="obh-videos">${vidCard("pre")}${vidCard("post")}</section>
-    ${clients.length ? `<h3 class="obh-h">Where everyone's up to</h3><div class="obh-journey">${cols}</div>` : ""}`;
+  // The two client videos sit small in the dark header (Rocky, 1 Dec 2026: "in a day to day it just takes space").
+  const hv = $("#onb-hvids");
+  if (hv) hv.innerHTML = ["pre", "post"].map(k => { const v = ONB_VIDEOS[k];
+    return `<div class="obh-hv"><button type="button" class="obh-hv-thumb" data-action="onb-video" data-video="${k}" data-do="watch" style="background-image:url('${onbVideoThumb(v)}')" aria-label="Watch the ${escapeHtml(v.label.toLowerCase())}"><span>${ONB_PLAY_SVG}</span></button>
+      <div class="obh-hv-text"><small>${k === "pre" ? "Before kickoff" : "After kickoff"}</small><b>${escapeHtml(v.label)}</b><button type="button" class="obh-hv-copy" data-action="onb-video" data-video="${k}" data-do="copy">Copy link</button></div></div>`; }).join("");
+  void vidCard;
+  board.innerHTML = `${clients.length ? `<h3 class="obh-h">Where everyone's up to</h3><div class="obh-journey">${cols}</div>` : ""}`;
   $("#onb-empty")?.toggleAttribute("hidden", clients.length > 0);
   if (state.onbOpenId) renderOnbModal();
 }
