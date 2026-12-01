@@ -7991,3 +7991,33 @@ body.wl-locked{overflow:hidden;}
 /* Your day sits at the top, beside the priority lists (Rocky, 1 Dec 2026) */
 .tdx-main > #pr-root.pr-in-today{margin-top:0;}
 @media (max-width:1100px){ .tdx-side{order:-1;} }
+/* Your day inside the waves banner (Rocky, 1 Dec 2026) */
+#today-root .td-hero-in{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(330px,440px);align-items:center;gap:28px;}
+.td-hero-day{min-width:0;}
+.td-hero-day:empty{display:none;}
+.td-hero-day .tdx-panel{background:rgba(255,248,230,.06);border:1px solid rgba(232,196,104,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 10px 30px rgba(0,0,0,.25);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:16px 18px 12px;}
+.td-hero-day .tdx-panel header b{color:#fff7e6;}
+.td-hero-day .tdx-panel header span{color:var(--gold-bright);}
+.td-hero-day .tdx-tl{max-height:236px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(232,196,104,.35) transparent;padding-right:4px;}
+.td-hero-day .tdx-tl::before{background:rgba(232,196,104,.22);}
+.td-hero-day .tdx-tl li{padding:7px 0;}
+.td-hero-day .tdx-tl li::before{background:#14110a;border-color:rgba(232,196,104,.45);}
+.td-hero-day .tdx-tl li.next::before{background:var(--gold-bright);border-color:var(--gold-bright);box-shadow:0 0 0 4px rgba(232,196,104,.28),0 0 14px rgba(232,196,104,.6);}
+.td-hero-day .tdx-tl li.next{background:linear-gradient(90deg,rgba(232,196,104,.14),transparent);border-radius:10px;}
+.td-hero-day .tdx-tl time{color:#fff7e6;}
+.td-hero-day .tdx-tl li.next time{color:var(--gold-bright);}
+.td-hero-day .tdx-tl-what b{color:#fff7e6;}
+.td-hero-day .tdx-tl-what small{color:rgba(255,240,210,.6);}
+.td-hero-day .tdx-join{background:linear-gradient(135deg,#f3d27a,#c9972f);color:#17130a;}
+.td-hero-day .tdx-join:hover{filter:brightness(1.08);background:linear-gradient(135deg,#f3d27a,#c9972f);}
+.td-hero-day .tdx-open{border-color:rgba(232,196,104,.3);color:rgba(255,240,210,.8);}
+.td-hero-day .tdx-tl li.tdx-now span{color:#ff8a6b;}
+.td-hero-day .tdx-tl li.tdx-now::before{background:#ff6a4a;border-color:#ff6a4a;box-shadow:0 0 0 4px rgba(255,106,74,.2);}
+.td-hero-day .tdx-tl li.tdx-now span::after{background:linear-gradient(90deg,rgba(255,106,74,.6),transparent);}
+.td-hero-day .tdx-calnote{border-top-color:rgba(232,196,104,.2);color:rgba(255,240,210,.55);}
+.td-hero-day .tdx-empty{background:rgba(255,255,255,.06);color:rgba(255,240,210,.7);}
+.tdx-grid.no-side{grid-template-columns:minmax(0,1fr);}
+.tdx-grid.no-side .tdx-side{display:none;}
+@media (max-width:1100px){ #today-root .td-hero-in{grid-template-columns:minmax(0,1fr) auto;} .td-hero-day{grid-column:1 / -1;} }
+@media (max-width:1100px){ .tdx-side{order:0;} }
+.td-hero-day .tdx-tl{-webkit-mask-image:linear-gradient(#000 85%,transparent);mask-image:linear-gradient(#000 85%,transparent);padding-bottom:14px;}
