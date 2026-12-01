@@ -63,7 +63,7 @@ const isMetaDeal = (d) => !!d && d.lead_source === "meta";
 // A trade icon on each pipeline card (Rocky, 2 Dec 2026: "add something in them - a cool icon that
 // represents their trade"), worked out from the deal's name, its contact's company and any linked client.
 const DEAL_TRADES = [
-  { k: "concrete", re: /concret|crete|grind|kerb|driveway|paving|asphalt/, c: "#6b7280", bg: "#eef0f3", svg: '<path d="M3 21h18"/><path d="M5 21V10l7-5 7 5v11"/><path d="M9 21v-5h6v5"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>' },
+  { k: "concrete", re: /concret|crete|grind|kerb|driveway|paving|asphalt/, c: "#6b7280", bg: "#eef0f3", svg: '<path d="M9 3 4 21"/><path d="M15 3l5 18"/><path d="M12 4v2.5M12 10v3M12 16.5V20"/>' }, // a driveway
   { k: "roof", re: /roof|gutter|spout/, c: "#b45309", bg: "#fbeedd", svg: '<path d="M2 12 12 3l10 9"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>' },
   { k: "paint", re: /paint|plaster|gib|decor|render/, c: "#7c3aed", bg: "#f1eafd", svg: '<rect x="3" y="3" width="15" height="6" rx="1.5"/><path d="M18 6h3v5h-9v3"/><rect x="10" y="14" width="4" height="7" rx="1"/>' },
   { k: "civil", re: /civil|excavat|earthwork|digger|drain|demolit/, c: "#ca8a04", bg: "#fdf5d8", svg: '<path d="M2 18h12"/><circle cx="5" cy="19" r="2"/><circle cx="11" cy="19" r="2"/><path d="M3 17v-4h7l2 4"/><path d="M10 13l5-7 6 3-3 4"/>' },
@@ -5576,7 +5576,7 @@ function renderClientPortfolio(){
   if (!list) return;
   const avg = clientAvgCPL();
   // Ad hoc clients never show here (Rocky, 1 Dec 2026); they still open from the search bar.
-  const clients = state.clients.filter(c => !c.is_test && !inOnboardingSection(c) && c.stage !== "churned" && !rcAdhoc(c));
+  const clients = state.clients.filter(c => !c.is_test && !inOnboardingSection(c) && c.stage !== "churned" && !rcAdhoc(c) && !clientStillSelling(c));
   const q = (state.clientsGallerySearch || "").trim().toLowerCase();
   const rows = clients.filter(c => !q || [c.name, c.email, c.website, c.phone].some(v => String(v || "").toLowerCase().includes(q))).map(c => ({ c, h: pfHealth(c, avg) }));
   const leadsOf = (c) => state.clientLeads.filter(l => l.client_id === c.id && Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3).length;
@@ -7231,22 +7231,41 @@ const isOnboardingClient = (c) => (c.stage || "onboarding") === "onboarding";
 // beyond (Rocky's rule). Anyone still onboarding, or whose deal hasn't got
 // to Pending Results yet, sits on the Onboarding page instead of Clients.
 const PRE_CLIENT_DEAL_STAGES = new Set(["qualified", "no_show", "proposal", "negotiation", "onboarding"]);
+// Deals still being sold (before the Onboarding deal stage): their business isn't being set up yet,
+// so a client card made early (by hand, or before the deal moved back) stays off Onboarding and
+// Clients until the deal reaches Onboarding (Rocky, 2 Dec 2026: A Plus / Quality Concrete were
+// sitting on Onboarding while their deals were still being sold).
+const SELLING_DEAL_STAGES = new Set(["new_lead", "contacted", "qualified", "no_show", "proposal", "negotiation"]);
+const bizKey = (s) => String(s || "").toLowerCase().replace(/&/g, " and ").replace(/\b(limited|ltd|nz|new zealand|services|service|group|co|company|the)\b/g, " ").replace(/[^a-z0-9]+/g, "");
+// The client's deal: the one it was made from, else an open deal for the same business name.
+function clientDeal(c){
+  if (c.source_deal_id){ const d = state.deals.find(x => x.id === c.source_deal_id); if (d) return d; }
+  // Name matching only for cards still marked Onboarding, so a live client with a new deal for more
+  // work (an upsell) is never hidden.
+  const k = bizKey(c.name);
+  if (k.length < 4 || !isOnboardingClient(c)) return null;
+  const matches = state.deals.filter(d => { const b = bizKey(dealBusinessName(d)), t = bizKey(d.title); return [b, t].some(x => x && x.length >= 4 && (x === k || x.startsWith(k) || k.startsWith(x))); });
+  matches.sort((a, b) => (Date.parse(b.updated_at || b.created_at) || 0) - (Date.parse(a.updated_at || a.created_at) || 0));
+  return matches[0] || null;
+}
 function dealBeforeClient(c){
-  const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+  const deal = clientDeal(c);
   return !!deal && PRE_CLIENT_DEAL_STAGES.has(deal.stage);
 }
+const clientStillSelling = (c) => { if (!isOnboardingClient(c) || holdOnboarding(c)) return false; const d = clientDeal(c); return !!d && SELLING_DEAL_STAGES.has(d.stage); };
 // The pipeline decides (Rocky, 2 Dec 2026): a deal at Pending Results or Closed Won MRR = a client,
-// a deal at Onboarding (or before) = still being set up. The rare exception (a client who pre-paid,
-// so their deal went straight to Won) is held on Onboarding with onboarding_progress.hold_onboarding
-// until someone presses Move to Live.
+// a deal at Onboarding = still being set up, anything earlier = not on Onboarding or Clients yet. The
+// rare exception (a client who pre-paid, so their deal went straight to Won) is held on Onboarding with
+// onboarding_progress.hold_onboarding until someone presses Move to Live.
 const holdOnboarding = (c) => !!(c.onboarding_progress || {}).hold_onboarding;
 function dealIsClient(c){
-  const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+  const deal = clientDeal(c);
   return !!deal && CLIENT_FROM_DEAL_STAGES.has(deal.stage);
 }
 const inOnboardingSection = (c) => {
   if ((c.stage || "") === "churned") return false;
   if (holdOnboarding(c)) return true;
+  if (clientStillSelling(c)) return false;
   if (dealIsClient(c)) return false;
   return isOnboardingClient(c) || dealBeforeClient(c);
 };
