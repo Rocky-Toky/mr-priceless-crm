@@ -1831,7 +1831,7 @@ const MAIN_NAV = [
   // The Library is a hub (Rocky's rebuild, 30 Nov 2026): no tabs - the menu
   // item always opens the Library home, and every script / email / guide opens
   // its own page with "‹ Library" to get back (renderLibrary, .lib-crumb).
-  { key: "library", label: "Library", hub: true, icon: '<path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/>',
+  { key: "library", label: "Library", hub: true, offMenu: true /* off the menu - Rocky, 1 Dec 2026: "just remove the library we don't need it and its not used"; its pages still open from the search bar */, icon: '<path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/>',
     pages: [["library", "Library"], ["meeting", "Meeting structure"], ["sit-rate", "Sit rate process"], ["email-templates", "Emails"], ["how", "How we work"]] },
   // Team is off the menu (Rocky, 14 Nov 2026); the page is still there through the search bar.
 ];
@@ -1966,9 +1966,9 @@ function mainNavRender(){
     } catch(e){}
     return 0;
   };
-  box.innerHTML = MAIN_NAV.filter(sec => sec.pages.some(([p]) => mainPageOk(p))).map(sec => {
+  box.innerHTML = MAIN_NAV.filter(sec => !sec.offMenu && sec.pages.some(([p]) => mainPageOk(p))).map(sec => {
     const n = count(sec.key);
-    return `<button type="button" class="nav-item nav-main-item${sec.key === cur ? " active" : ""}" data-main="${sec.key}" title="${escapeHtml(sec.label)} (press ${MAIN_NAV.filter(x => x.pages.some(([p]) => mainPageOk(p))).indexOf(sec) + 1})">
+    return `<button type="button" class="nav-item nav-main-item${sec.key === cur ? " active" : ""}" data-main="${sec.key}" title="${escapeHtml(sec.label)} (press ${MAIN_NAV.filter(x => !x.offMenu && x.pages.some(([p]) => mainPageOk(p))).indexOf(sec) + 1})">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${sec.icon}</svg><span>${escapeHtml(sec.label)}</span>${n ? `<span class="nav-count${sec.key === "today" ? " hot" : ""}">${n}</span>` : ""}</button>`;
   }).join("");
   if (cur){ try { localStorage.setItem("mp_main_" + cur, state.page); } catch(e){} }
