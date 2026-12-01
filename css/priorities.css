@@ -177,3 +177,11 @@ textarea.pr-in{resize:vertical;}
   .pr-vs::before{top:50%;bottom:auto;left:0;right:0;width:auto;height:2px;transform:none;background:linear-gradient(90deg,rgba(232,196,104,0),#e8c468,rgba(232,196,104,0));}
   .pr-vs span{position:relative;top:auto;}
 }
+/* Beside "Your day" the lists have less room: stack them when their column is narrow. */
+.tdx-main{container-type:inline-size;}
+@container (max-width:620px){
+  .pr-versus{grid-template-columns:minmax(0,1fr);}
+  .pr-vs{padding:10px 0;align-self:center;}
+  .pr-vs::before{top:50%;bottom:auto;left:0;right:0;width:auto;height:2px;transform:none;background:linear-gradient(90deg,rgba(232,196,104,0),#e8c468,rgba(232,196,104,0));}
+  .pr-vs span{position:relative;top:auto;}
+}

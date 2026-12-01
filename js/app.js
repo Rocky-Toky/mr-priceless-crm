@@ -13489,7 +13489,7 @@ function renderToday(){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
       <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
         <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div></div>
-    </section><div id="pr-root" class="pr-in-today"></div><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
+    </section><div class="tdx-grid"><div class="tdx-main"><div id="pr-root" class="pr-in-today"></div><div class="tdx-list"></div></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
   }
   root.querySelector(".td-date").textContent = dateLine;
@@ -13502,7 +13502,7 @@ function renderToday(){
   ring.querySelector(".td-ring-num span").textContent = urgent ? "done today" : "all clear";
   // Folded to one line by default - it's low priority now (Rocky, 1 Dec 2026); the arrow opens it.
   const tdlOpen = (() => { try { return localStorage.getItem("mp_tdl_open") === "1"; } catch { return false; } })();
-  root.querySelector(".tdx-main").innerHTML = open.length || doneList.length ? `<section class="tdl${tdlOpen ? "" : " shut"}">
+  root.querySelector(".tdx-list").innerHTML = open.length || doneList.length ? `<section class="tdl${tdlOpen ? "" : " shut"}">
       <header class="tdl-head" data-tdl-toggle role="button" tabindex="0" aria-expanded="${tdlOpen}"><div><h3>Low priority tasks <span class="tdl-count">${open.length}</span></h3><p>${open.length ? "Tick each one off as you go." : "Everything's ticked off for today. Nice work."}</p></div>
         <button type="button" class="tdl-prog"${doneList.length ? ` data-td-showdone title="See what you've ticked off today - undo any by mistake"` : " disabled"}><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span>${doneList.length ? `<em>See done ›</em>` : ""}</button>
         <span class="tdl-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></header>

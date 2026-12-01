@@ -7988,3 +7988,6 @@ body.wl-locked{overflow:hidden;}
 .tdl.shut .tdl-head p{display:none;}
 .tdl.shut .tdl-head h3{font-size:17px;}
 .tdl.shut > .tdl-list,.tdl.shut > .tdl-done{display:none;}
+/* Your day sits at the top, beside the priority lists (Rocky, 1 Dec 2026) */
+.tdx-main > #pr-root.pr-in-today{margin-top:0;}
+@media (max-width:1100px){ .tdx-side{order:-1;} }
