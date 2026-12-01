@@ -5502,7 +5502,8 @@ function renderClientPortfolio(){
   const list = $("#clients-gallery");
   if (!list) return;
   const avg = clientAvgCPL();
-  const clients = state.clients.filter(c => !c.is_test && !inOnboardingSection(c) && c.stage !== "churned");
+  // Ad hoc clients never show here (Rocky, 1 Dec 2026); they still open from the search bar.
+  const clients = state.clients.filter(c => !c.is_test && !inOnboardingSection(c) && c.stage !== "churned" && !rcAdhoc(c));
   const q = (state.clientsGallerySearch || "").trim().toLowerCase();
   const rows = clients.filter(c => !q || [c.name, c.email, c.website, c.phone].some(v => String(v || "").toLowerCase().includes(q))).map(c => ({ c, h: pfHealth(c, avg) }));
   const leadsOf = (c) => state.clientLeads.filter(l => l.client_id === c.id && Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3).length;
@@ -13499,9 +13500,12 @@ function renderToday(){
   ring.classList.toggle("full", !urgent);
   ring.querySelector(".td-ring-num b").textContent = urgent ? `${done}/${total}` : "✓";
   ring.querySelector(".td-ring-num span").textContent = urgent ? "done today" : "all clear";
-  root.querySelector(".tdx-main").innerHTML = open.length || doneList.length ? `<section class="tdl">
-      <header class="tdl-head"><div><h3>Today's list</h3><p>${open.length ? "Tick each one off as you go - it all needs doing today." : "Everything's ticked off for today. Nice work."}</p></div>
-        <button type="button" class="tdl-prog"${doneList.length ? ` data-td-showdone title="See what you've ticked off today - undo any by mistake"` : " disabled"}><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span>${doneList.length ? `<em>See done ›</em>` : ""}</button></header>
+  // Folded to one line by default - it's low priority now (Rocky, 1 Dec 2026); the arrow opens it.
+  const tdlOpen = (() => { try { return localStorage.getItem("mp_tdl_open") === "1"; } catch { return false; } })();
+  root.querySelector(".tdx-main").innerHTML = open.length || doneList.length ? `<section class="tdl${tdlOpen ? "" : " shut"}">
+      <header class="tdl-head" data-tdl-toggle role="button" tabindex="0" aria-expanded="${tdlOpen}"><div><h3>Low priority tasks <span class="tdl-count">${open.length}</span></h3><p>${open.length ? "Tick each one off as you go." : "Everything's ticked off for today. Nice work."}</p></div>
+        <button type="button" class="tdl-prog"${doneList.length ? ` data-td-showdone title="See what you've ticked off today - undo any by mistake"` : " disabled"}><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span>${doneList.length ? `<em>See done ›</em>` : ""}</button>
+        <span class="tdl-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></header>
       ${open.length ? `<ol class="tdl-list">${open.map(x => tdRowHtml(x, false)).join("")}</ol>` : ""}
       ${doneList.length ? `<details class="tdl-done"${open.length && !wasOpen ? "" : " open"}><summary>Done today <span>${doneList.length}</span><small>Ticked one by mistake? Undo it here.</small></summary><ol class="tdl-list">${doneList.map(tdDoneRowHtml).join("")}</ol></details>` : ""}
     </section>`
@@ -14305,12 +14309,25 @@ function tdSpark(btn){
   document.body.appendChild(box);
   setTimeout(() => box.remove(), 700);
 }
+function tdlSetOpen(root, on){
+  const sec = root.querySelector(".tdl");
+  if (!sec) return;
+  sec.classList.toggle("shut", !on);
+  sec.querySelector(".tdl-head")?.setAttribute("aria-expanded", String(on));
+  try { localStorage.setItem("mp_tdl_open", on ? "1" : "0"); } catch {}
+}
 function setupToday(){
   const root = $("#today-root");
   if (!root || root.dataset.wired) return;
   root.dataset.wired = "1";
+  root.addEventListener("keydown", (e) => {
+    const h = e.target.closest?.("[data-tdl-toggle]");
+    if (h && e.target === h && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); h.click(); }
+  });
   root.addEventListener("click", async (e) => {
     const sd = e.target.closest("[data-td-showdone]");
+    if (sd) tdlSetOpen(root, true);
+    else if (e.target.closest("[data-tdl-toggle]")){ const sec = root.querySelector(".tdl"); return tdlSetOpen(root, sec && sec.classList.contains("shut")); }
     if (sd){ const d = root.querySelector(".tdl-done"); if (d){ d.open = true; d.scrollIntoView({ behavior: "smooth", block: "center" }); d.classList.remove("flash"); void d.offsetWidth; d.classList.add("flash"); } return; }
     const ud = e.target.closest("[data-td-undo]");
     if (ud){ ud.disabled = true; return tdUndo(ud.dataset.tdUndo); }
