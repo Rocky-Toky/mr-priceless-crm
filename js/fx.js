@@ -38,7 +38,7 @@
   }
   document.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
-    const b = e.target.closest && e.target.closest(".btn.gold, .btn-gold, .pr-tick, [data-pr-done], .tdl-tick, .tdx-join, .nav-main-item, .pr-add button");
+    const b = e.target.closest && e.target.closest(".btn.gold, .btn-gold, .pr-tick, [data-pr-done], .tdl-tick, .tdx-join, .pr-add button");
     if (b) burst(e.clientX, e.clientY);
   }, true);
 

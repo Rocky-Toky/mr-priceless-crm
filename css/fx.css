@@ -38,9 +38,6 @@ body.main-nav .page-header::after{content:"";position:absolute;inset:0;pointer-e
 .pr-vs span{animation:fxVs 3s ease-in-out infinite;}
 @keyframes fxVs{0%,100%{transform:scale(1);box-shadow:0 6px 18px rgba(184,134,42,.45),0 0 0 4px #fff;}50%{transform:scale(1.08);box-shadow:0 8px 28px rgba(184,134,42,.7),0 0 0 4px #fff,0 0 0 10px rgba(232,196,104,.18);}}
 
-/* Menu icons hop on hover */
-.nav-main-item svg{transition:transform .25s cubic-bezier(.3,1.6,.5,1);}
-.nav-main-item:hover svg{transform:translateY(-3px) scale(1.12);}
 
 /* Today greeting: a gold shimmer runs through the name */
 #today-root .td-hero h2{background:linear-gradient(100deg,#fff7e6 0%,#fff7e6 40%,#f6d77f 50%,#fff7e6 60%,#fff7e6 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:fxGreet 6s ease-in-out infinite;}
