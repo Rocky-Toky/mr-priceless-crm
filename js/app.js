@@ -31,6 +31,29 @@ const STAGES = [
   { key: "ghosted", label: "Ghosted" },
   { key: "churned", label: "Churned" },
 ];
+// Money boxes put in commas as you type (Rocky, 2 Dec 2026): <input type="text" data-money>.
+function moneyCommas(v){
+  if (v == null || v === "") return "";
+  const [i, d] = String(v).replace(/[^0-9.]/g, "").split(".");
+  const int = (i || "").replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return d != null ? `${int || "0"}.${d.slice(0, 2)}` : int;
+}
+function moneyParse(v){
+  const n = String(v ?? "").replace(/[^0-9.]/g, "");
+  return n === "" || isNaN(Number(n)) ? null : Math.max(0, Number(n));
+}
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (!el.matches || !el.matches("input[data-money]")) return;
+  const pos = el.selectionStart ?? el.value.length;
+  const digitsBefore = el.value.slice(0, pos).replace(/[^0-9.]/g, "").length;
+  const out = moneyCommas(el.value);
+  if (out === el.value) return;
+  el.value = out;
+  let i = 0, seen = 0;
+  while (i < out.length && seen < digitsBefore){ if (/[0-9.]/.test(out[i])) seen++; i++; }
+  try { el.setSelectionRange(i, i); } catch {}
+});
 const CLOSED_STAGES = new Set(["closed_won", "closed_won_adhoc", "closed_lost", "disqualified", "ghosted", "churned"]);
 // Leads before any meeting (Rocky, 30 Nov 2026): Mr Priceless's own Facebook /
 // Instagram lead-form enquiries land here as deals (sql/135, lead_source 'meta').
@@ -18026,11 +18049,11 @@ function plLeadHtml(l){
       ${facts.length ? `<dl class="pll-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>` : ""}
       <section class="pll-sec"><h4>Stage</h4><div class="pll-stages">${PL_STATUSES.map(([k, t]) => `<button type="button" class="${k === l.status ? "on " : ""}st-${k}" data-pll-stage="${k}">${t}</button>`).join("")}</div></section>
       <section class="pll-sec"><h4>Job value</h4>
-        <label class="pll-money${l.status === "won" && !l.job_value ? " need" : ""}"><span>$</span><input type="number" inputmode="decimal" min="0" step="10" data-pll-value value="${l.job_value ?? ""}" placeholder="${l.status === "won" ? "What did you win it for?" : "What's the job worth?"}"></label>
+        <label class="pll-money${l.status === "won" && !l.job_value ? " need" : ""}"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-money data-pll-value value="${moneyCommas(l.job_value)}" placeholder="${l.status === "won" ? "What did you win it for?" : "What's the job worth?"}"></label>
         <p class="pll-hint">Adds up on the board. Only Paid jobs count as money in.</p>
       </section>
       <section class="pll-sec"><h4>Margin</h4>
-        <label class="pll-money"><span>$</span><input type="number" inputmode="decimal" min="0" step="10" data-pll-margin value="${l.margin ?? ""}" placeholder="How much of it is margin?"></label>
+        <label class="pll-money"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-money data-pll-margin value="${moneyCommas(l.margin)}" placeholder="How much of it is margin?"></label>
         <p class="pll-hint">Counts toward profit once the job is Paid.</p>
       </section>
       <section class="pll-sec"><h4>Notes</h4><textarea data-pll-notes rows="4" placeholder="Site visit time, what you quoted, anything else">${escapeHtml(l.notes || "")}</textarea></section>
@@ -18412,8 +18435,8 @@ async function plDelete(id){
 async function plLeadChange(e){
   const lid = e.target.closest("[data-pll-id]")?.dataset.pllId;
   if (!lid) return;
-  if (e.target.matches("[data-pll-value]")){ const v = e.target.value.trim(); await plSave(lid, { job_value: v === "" ? null : Math.max(0, Number(v)) }); renderPlasteringLeads(); }
-  if (e.target.matches("[data-pll-margin]")){ const v = e.target.value.trim(); await plSave(lid, { margin: v === "" ? null : Math.max(0, Number(v)) }); renderPlasteringLeads(); plDrawerRender(); }
+  if (e.target.matches("[data-pll-value]")){ const v = moneyParse(e.target.value); await plSave(lid, { job_value: v }); renderPlasteringLeads(); }
+  if (e.target.matches("[data-pll-margin]")){ const v = moneyParse(e.target.value); await plSave(lid, { margin: v }); renderPlasteringLeads(); plDrawerRender(); }
   if (e.target.matches("[data-pll-notes]")){ await plSave(lid, { notes: e.target.value.trim() || null }); renderPlasteringLeads(); }
   if (e.target.matches("[data-pll-biz]")){ await plSave(lid, { business: e.target.value }); renderPlasteringLeads(); plDrawerRender(); }
 }
