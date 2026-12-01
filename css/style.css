@@ -8209,3 +8209,17 @@ body.wl-locked{overflow:hidden;}
 #kanban-board .deal-stage-pick select{height:28px;font-size:12px;}
 #kanban-board .deal-book-btn{margin-top:6px;padding:5px 8px;font-size:12px;border-radius:8px;}
 #kanban-board .kanban-more,#kanban-board .kanban-col > button:last-child{padding-top:6px;padding-bottom:6px;font-size:12.5px;}
+/* Pipeline cards: wide cards lay out in one clean row (Rocky, 2 Dec 2026: "words merge ... heaps of space") */
+#kanban-board .deal-card .deal-contact{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.35;margin:0;}
+#kanban-board .deal-card h5{line-height:1.3;}
+/* Name on the left, value + buttons on the right when there's room; they wrap underneath when there isn't. */
+#kanban-board .deal-card{display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;row-gap:3px;}
+#kanban-board .deal-card > .deal-main{flex:1 1 230px;min-width:0;}
+#kanban-board .deal-card > .deal-card-foot{flex:0 1 auto;margin:0;flex-wrap:nowrap;}
+#kanban-board .deal-card > .deal-book-btn,#kanban-board .deal-card > .deal-net-value{flex:1 0 100%;}
+#kanban-board .deal-card{position:relative;}
+#kanban-board .deal-card > .deal-main{flex-basis:200px;}
+#kanban-board .deal-card > .deal-card-foot{margin-left:auto;}
+#kanban-board .deal-card .deal-value{white-space:nowrap;}
+#kanban-board .deal-stage-pick{position:absolute;top:6px;right:8px;margin:0;z-index:2;}
+#kanban-board .deal-card:hover .deal-stage-pick,#kanban-board .deal-stage-pick:focus-within{opacity:1;}
