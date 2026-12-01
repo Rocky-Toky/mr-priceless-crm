@@ -14062,6 +14062,7 @@ const WL_CATS = [
   { k: "sales", l: "Sales follow-ups", c: "#b8862a" },
   { k: "clients", l: "Client work", c: "#2f7d4f" },
   { k: "ads", l: "Ads", c: "#7b4fb8" },
+  { k: "trade", l: "Trade business", c: "#0e7490" }, // Rocky's own trade businesses (Rocky, 2 Dec 2026)
   { k: "admin", l: "Admin", c: "#64748b" },
   { k: "break", l: "Break", c: "#a8a29e", easy: true },
   { k: "off", l: "Not working", c: "#d6d3d1", easy: true },
