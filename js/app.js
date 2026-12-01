@@ -436,7 +436,7 @@ const ONBOARDING_SECTIONS = [
     { key: "google_conversion", text: "Set up conversion tracking on their quote form, so Google knows which clicks become leads." },
   ]},
   { section: "Set Up Their App", items: [
-    { key: "app_login", text: "Give them their login (their client page → Client portal) and check they can sign in." },
+    { key: "app_login", text: "Give them their app login (Make their app login - it's under this checklist on their page) and check they can sign in." },
     { key: "app_home_screen", text: "Help them add the app to their phone's home screen, so their leads are one tap away." },
     { key: "app_mobile", text: "Check their mobile is saved, so they get a text the moment a new lead comes in (8am-6pm, plus a 9am and 3pm summary)." },
     { key: "app_calendar", text: "Connect their Google or Outlook calendar in the app (Account → Your calendar), so site visits they book land straight in it." },
@@ -6116,6 +6116,9 @@ function renderClientDetail(c){
   // While onboarding, the page is just the header and the checklist: the
   // money numbers and ads only mean something once they're live.
   $("#clients-detail-view")?.classList.toggle("cp-onb", isOnboardingClient(c));
+  // Their app is set up during onboarding (Rocky, 1 Dec 2026: "we need to be able to make the app for
+  // clients when they are sitting on the onboarding section"), so it shows under the checklist.
+  if (isOnboardingClient(c)) setCpTab("portal");
   renderClientOnboarding(c);
   const stageInfo = CLIENT_STAGE_MAP[c.stage] || CLIENT_STAGES[0];
   // Stage: a dropdown, not dragging cards around.
@@ -6274,7 +6277,7 @@ document.addEventListener("click", (e) => {
   const lead = e.target.closest("[data-cp-lead]");
   if (lead){ lqSel = lead.dataset.cpLead; lqPending = null; goPage("lead-queue"); renderLeadQueue(); return; }
   const tab = e.target.closest("[data-cp-goto]");
-  if (tab){ setCpTab(tab.dataset.cpGoto); $("#cp-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  if (tab){ setCpTab(tab.dataset.cpGoto); const onb = $("#clients-detail-view")?.classList.contains("cp-onb"); (onb ? $(`[data-cp-pane="${tab.dataset.cpGoto}"]`) : $("#cp-tabs"))?.scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
 // The parts of the client profile that pull from other areas: their results
 // from the reports, their workshops, and their reports and 90-day plan.
@@ -7518,7 +7521,8 @@ function onbChecklistHtml(c, inline = false){
     const steps = ph.steps.filter(s => s.section === name);
     if (!steps.length) return "";
     const d = steps.filter(s => onbStepDone(c, s)).length;
-    return `<section class="obc-sec${d === steps.length ? " complete" : ""}"><header><h4>${escapeHtml(name)}</h4><span>${d}/${steps.length}</span></header><ol class="ob-steps">${steps.map(stepRow).join("")}</ol></section>`;
+    const appBtn = name === "Set Up Their App" ? (inline ? `<button type="button" class="btn gold sm obc-app" data-cp-goto="portal">Make their app login ↓</button>` : `<button type="button" class="btn gold sm obc-app" data-action="onb-client-page" data-id="${c.id}">Make their app login ›</button>`) : "";
+    return `<section class="obc-sec${d === steps.length ? " complete" : ""}"><header><h4>${escapeHtml(name)}</h4>${appBtn}<span>${d}/${steps.length}</span></header><ol class="ob-steps">${steps.map(stepRow).join("")}</ol></section>`;
   }).join("");
   return `
     <div class="obc">
