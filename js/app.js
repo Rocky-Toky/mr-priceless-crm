@@ -13520,7 +13520,7 @@ const WL_PEOPLE = ["rocky", "max"];
 const WL_SLOT = 30 * 60e3;
 const WL_CHIPS = ["Calls", "Meetings", "Client work", "Ads", "Sales", "Admin", "Break", "Not working"];
 const WL_DEFAULT = { on_: true, start_min: 480, end_min: 1080, days: [1, 2, 3, 4, 5] };
-let wlLogs = null, wlSettings = {}, wlLoading = false, wlLive = false, wlLoadedAt = 0;
+let wlLogs = null, wlSettings = {}, wlPromise = null, wlLoadErr = false, wlLive = false, wlLoadedAt = 0;
 let wlDay = null, wlEdit = null, wlSaving = false, wlTimer = null, wlScrolled = "", wlSlotNow = 0;
 const wlKey = (who, ms) => `${who}|${ms}`;
 const wlMin = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -13554,13 +13554,17 @@ function wlDemo(){
   }));
   return rows;
 }
-async function wlLoad(){
+// One load at a time: callers share the load in flight (an instant "already loading" answer made
+// wlRender ask again straight away, round and round, and froze the CRM on 1 Dec 2026).
+function wlLoad(){
+  if (!wlPromise) wlPromise = wlLoadNow().finally(() => { wlPromise = null; });
+  return wlPromise;
+}
+async function wlLoadNow(){
   if (!IS_CONFIGURED){
     if (!wlLogs){ wlLogs = wlDemo(); wlSettings = { rocky: { ...WL_DEFAULT, since: new Date(Date.now() - 864e5).toISOString() }, max: { ...WL_DEFAULT } }; wlLoadedAt = Date.now(); }
     return;
   }
-  if (wlLoading) return;
-  wlLoading = true;
   try {
     const from = nzToDate(nzAddDays(nzDayStr(), -21), "00:00").toISOString();
     const [l, s] = await Promise.all([
@@ -13570,9 +13574,9 @@ async function wlLoad(){
     if (!l.error && !s.error){
       wlLogs = l.data || [];
       wlSettings = Object.fromEntries((s.data || []).map(r => [r.who, r]));
-      wlLoadedAt = Date.now();
-    }
-  } finally { wlLoading = false; }
+      wlLoadedAt = Date.now(); wlLoadErr = false;
+    } else if (wlLogs === null) wlLoadErr = true;
+  } catch(e){ if (wlLogs === null) wlLoadErr = true; }
   if (!wlLive){
     wlLive = true;
     const again = () => wlLoad().then(() => { wlRefresh(); wlCheck(); });
@@ -13589,7 +13593,11 @@ function wlRefresh(){
 // The calendar on Today: both of you, half hour by half hour.
 function wlRender(box){
   if (!box) return;
-  if (wlLogs === null){ box.innerHTML = `<section class="wl"><header class="wl-head"><div><h3>Every half hour</h3><p>Loading…</p></div></header></section>`; wlLoad().then(wlRefresh); return; }
+  if (wlLogs === null){
+    box.innerHTML = `<section class="wl"><header class="wl-head"><div><h3>Every half hour</h3><p>${wlLoadErr ? "Couldn't load the half-hour log." : "Loading…"}</p></div>${wlLoadErr ? `<button type="button" class="btn ghost sm" data-wl-retry>Try again</button>` : ""}</header></section>`;
+    if (!wlLoadErr && !wlPromise) wlLoad().then(() => { if (wlLogs !== null || wlLoadErr) wlRefresh(); });
+    return;
+  }
   const me = pmMe(), today = nzDayStr(), day = wlDay || today, now = Date.now();
   const people = WL_PEOPLE.slice().sort((a, b) => (b === me) - (a === me));
   const sets = people.map(wlSet);
@@ -13753,6 +13761,7 @@ function setupWorkLog(){
     const d = t.closest("[data-wl-day]");
     if (d){ const today = nzDayStr(); let day = nzAddDays(wlDay || today, +d.dataset.wlDay); if (day > today) day = today; wlDay = day === today ? null : day; wlEdit = null; wlScrolled = ""; wlRefresh(); return; }
     if (t.closest("[data-wl-hours]")) wlHoursOpen();
+    if (t.closest("[data-wl-retry]")){ wlLoadErr = false; wlRefresh(); }
   });
   document.addEventListener("keydown", (e) => {
     if (!e.target.matches?.("#today-root [data-wl-input]")) return;
