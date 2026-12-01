@@ -149,3 +149,7 @@ textarea.pr-in{resize:vertical;}
   .pr-hero::after,.pr-week i,.pr-crown,.pr-trophy{animation:none;}
   .pr-row.zap,.prt-row.zap{animation:none;opacity:.4;}
 }
+/* On Today, under the greeting */
+#pr-root.pr-in-today{padding-bottom:0;margin:16px 0;}
+#pr-root.pr-in-today .pr-hero{padding:18px 22px;}
+#pr-root.pr-in-today .pr-hero h2{font-size:28px;}

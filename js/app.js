@@ -1810,9 +1810,6 @@ const MAIN_NAV = [
   // them (Clients, Ads), call their leads (Lead calls, with Plastering as a tab), then money, how-tos and the team.
   { key: "today", label: "Today", icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     pages: [["today", "Today"]] }, // just the list for today (Rocky, 13 Nov 2026)
-  // The business priority list, with each of your own lists (Max, 1 Dec 2026).
-  { key: "priorities", label: "Priorities", icon: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
-    pages: [["priorities", "Priorities"]] },
   // Rocky's clear-out (25 Nov 2026): 6 sections. Ads this month + Reports are one "This month" page,
   // onboarding sits on the client board, and lead calling (leads now go to the clients' app)
   // folds under Clients > More. Off-menu pages still open from the search bar.
@@ -13483,11 +13480,11 @@ function renderToday(){
   const done = Math.max(tdDoneCount(), doneList.length), total = done + urgent, pct = total ? done / total : 1;
   const wasOpen = !!root.querySelector(".tdl-done[open]");
   // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
-  if (!root.querySelector(".td-hero") || !root.querySelector(".tdx-grid + .wl-wrap") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
+  if (!root.querySelector(".td-hero") || !root.querySelector(".tdx-grid + .wl-wrap") || !root.querySelector("#pr-root") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
       <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
         <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div></div>
-    </section><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
+    </section><div id="pr-root" class="pr-in-today"></div><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
   }
   root.querySelector(".td-date").textContent = dateLine;
@@ -13506,7 +13503,9 @@ function renderToday(){
     </section>`
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
-  root.querySelector(".tdx-side").innerHTML = prTodayHtml() + tdDayHtml() + tdSoonHtml();
+  root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
+  // The business priority list lives here, right under the greeting (Max, 1 Dec 2026).
+  if (!prDragging && !prEditId) renderPriorities();
   if (!wlEdit) wlRender(root.querySelector(".wl-wrap"));
   tdCalLoad();
   tdAdsLoad();
@@ -13589,8 +13588,7 @@ async function prLoadNow(){
   }
 }
 function prRefresh(){
-  if (state.page === "priorities") renderPriorities();
-  else if (state.page === "today") renderToday();
+  if (state.page === "today") renderPriorities();
 }
 async function prSave(id, patch){
   const it = (prItems || []).find(x => x.id === id);
@@ -13791,18 +13789,6 @@ function lqWhenWordsSafe(iso){
   const day = nzDayStr(new Date(iso)), t = nzDayStr();
   const clock = new Date(iso).toLocaleTimeString("en-NZ", { timeZone: NZ_TZ, hour: "numeric", minute: "2-digit" });
   return day === t ? `today ${clock}` : day === nzAddDays(t, -1) ? `yesterday ${clock}` : new Date(iso).toLocaleDateString("en-NZ", { timeZone: NZ_TZ, weekday: "short", day: "numeric", month: "short" });
-}
-// Your top 3 on Today.
-function prTodayHtml(){
-  const me = pmMe();
-  if (!PR_PEOPLE.includes(me)) return "";
-  if (prItems === null){ if (!prPromise && !prLoadErr) prLoad().then(() => { if (prItems !== null && state.page === "today") renderToday(); }); return ""; }
-  const mine = prMine(me), s = prStats(me);
-  return `<section class="prt">
-    <header><div><h3>Your priorities</h3><p>Lv ${s.level.lvl} ${escapeHtml(s.level.name)}${s.streak ? ` · 🔥 ${s.streak}-day streak` : ""}</p></div><button type="button" class="btn ghost sm" data-td-go="priorities">Open list ›</button></header>
-    ${mine.length ? `<ol>${mine.slice(0, 3).map((it, i) => `<li class="prt-row" data-id="${escapeHtml(it.id)}"><span class="pr-num">${i + 1}</span><b>${escapeHtml(it.title)}</b><button type="button" class="pr-check sm" data-pr-done aria-label="Tick it off"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`).join("")}</ol>${mine.length > 3 ? `<p class="prt-more">+${mine.length - 3} more on your list</p>` : ""}`
-      : `<p class="prt-more">Nothing on your list. Grab something from the business list.</p>`}
-  </section>`;
 }
 // Dragging a row (mouse or finger) to a new place.
 function prDragStart(e, row){
@@ -19972,7 +19958,6 @@ const RENDERERS = [
   [renderPortalUsage, ["portal-usage"]],
   [renderAdPilot, ["ad-pilot"]],
   [renderAdsMeta, ["ads-meta"]], [renderAdsGoogle, ["ads-google"]],
-  [renderPriorities, ["priorities"]],
 ];
 let renderBacklog = [], renderBacklogTimer = null;
 function runRenderer(fn){ try { fn(); } catch(err){ console.error(fn.name, err); } }
