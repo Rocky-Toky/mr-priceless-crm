@@ -153,3 +153,7 @@ textarea.pr-in{resize:vertical;}
 #pr-root.pr-in-today{padding-bottom:0;margin:16px 0;}
 #pr-root.pr-in-today .pr-hero{padding:18px 22px;}
 #pr-root.pr-in-today .pr-hero h2{font-size:28px;}
+/* Not on anyone's list yet (Rocky, 1 Dec 2026: two lists, one each) */
+.pr-loose li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.pr-loose li b{flex:1 1 200px;}
+.pr-loose .pr-who{display:inline-flex;gap:6px;}

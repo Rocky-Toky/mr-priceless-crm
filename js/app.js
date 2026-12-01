@@ -13527,7 +13527,10 @@ function renderToday(){
 const PR_PEOPLE = ["rocky", "max"];
 const PR_LEVELS = ["Rookie", "Grinder", "Operator", "Closer", "Machine", "Beast", "Legend", "Mythic", "Godmode"];
 let prItems = null, prPromise = null, prLoadErr = false, prLive = false, prEditId = null, prDragging = false, prPending = false;
-let prView = (() => { try { return localStorage.getItem("mp_pr_view") || "business"; } catch(e){ return "business"; } })();
+// Two lists, one each (Rocky, 1 Dec 2026: "this current list isn't really fair because sometimes my task will be the top
+// or Max's will - maybe make 2 lists, 1 for each, like we are competing against each other"). No business list any more:
+// points come from where it sits on its own person's list.
+let prView = (() => { try { const v = localStorage.getItem("mp_pr_view"); return PR_PEOPLE.includes(v) ? v : null; } catch(e){ return null; } })();
 let prCombo = { n: 0, at: 0 }, prAddTop = false;
 const prSoundOn = () => { try { return localStorage.getItem("mp_pr_sound") !== "0"; } catch(e){ return true; } };
 const prName = (who) => ASSIGNEES[who]?.label || who || "";
@@ -13535,7 +13538,8 @@ const prOpen = () => (prItems || []).filter(x => !x.done_at).sort((a, b) => a.ra
 const prMine = (who) => prOpen().filter(x => x.assignee === who);
 const prPos = (id) => prOpen().findIndex(x => x.id === id) + 1;
 const prViewList = (v = prView) => v === "business" ? prOpen() : prMine(v);
-// Points: the higher it sat in the business list, the more it's worth.
+const prOwnPos = (it) => it && it.assignee ? prMine(it.assignee).findIndex(x => x.id === it.id) + 1 : 0;
+// Points: the higher it sat on its person's own list, the more it's worth.
 const prXp = (r) => !r ? 10 : r === 1 ? 50 : r <= 3 ? 40 : r <= 5 ? 30 : r <= 10 ? 20 : 10;
 // Level n needs 100 + 200 + ... + 100(n-1) points.
 const prNeed = (lvl) => 50 * lvl * (lvl - 1);
@@ -13679,7 +13683,7 @@ async function prComplete(id, btn){
   const it = (prItems || []).find(x => x.id === id);
   if (!it || it.done_at) return;
   const me = pmMe() || it.assignee || "rocky";
-  const rank = prPos(id), xp = prXp(rank), before = prStats(me).level.lvl;
+  const rank = prOwnPos(it) || prPos(id), xp = prXp(rank), before = prStats(me).level.lvl;
   const now = Date.now();
   prCombo = now - prCombo.at < 3 * 60e3 ? { n: prCombo.n + 1, at: now } : { n: 1, at: now };
   const row = btn.closest(".pr-row, .prt-row");
@@ -13719,7 +13723,7 @@ function prPlayerHtml(who, lead){
     </div></div>`;
 }
 function prRowHtml(it, n){
-  const v = prView, bus = v === "business", pos = prPos(it.id);
+  const v = prView, bus = v === "business", pos = bus ? prPos(it.id) : n;
   if (prEditId === it.id) return `<li class="pr-row edit" data-id="${escapeHtml(it.id)}">
     <span class="pr-num">${n}</span>
     <div class="pr-edit"><input class="pr-in" data-pr-title maxlength="200" value="${escapeHtml(it.title)}" placeholder="What needs doing?">
@@ -13731,7 +13735,6 @@ function prRowHtml(it, n){
     <button type="button" class="pr-body" data-pr-edit title="Change it">
       <b>${escapeHtml(it.title)}</b>
       ${it.note ? `<small>${escapeHtml(it.note)}</small>` : ""}
-      ${!bus ? `<span class="pr-tag">#${pos} on the business list</span>` : ""}
     </button>
     <span class="pr-xp-tag" title="Points for ticking it off">+${prXp(pos)}</span>
     ${bus ? `<span class="pr-who">${PR_PEOPLE.map(w => `<button type="button" class="pr-assign${it.assignee === w ? " on " + (ASSIGNEES[w]?.cls || "") : ""}" data-pr-assign="${w}" aria-pressed="${it.assignee === w}" title="${it.assignee === w ? `Take it off ${prName(w)}` : `Give it to ${prName(w)}`}">${escapeHtml(prName(w))}</button>`).join("")}</span>` : ""}
@@ -13747,7 +13750,7 @@ function renderPriorities(){
     if (!prLoadErr && !prPromise) prLoad().then(() => { if (prItems !== null || prLoadErr) renderPriorities(); });
     return;
   }
-  if (!["business", ...PR_PEOPLE].includes(prView)) prView = "business";
+  if (!PR_PEOPLE.includes(prView)) prView = PR_PEOPLE.includes(pmMe()) ? pmMe() : PR_PEOPLE[0];
   const open = prOpen(), list = prViewList(), me = pmMe();
   const wk = prWeekStart();
   const doneWeek = (prItems || []).filter(x => x.done_at && Date.parse(x.done_at) >= wk).sort((a, b) => Date.parse(b.done_at) - Date.parse(a.done_at));
@@ -13755,11 +13758,12 @@ function renderPriorities(){
   const stats = PR_PEOPLE.map(w => [w, prStats(w).weekXp]);
   const leader = stats[0][1] === stats[1][1] ? null : stats.sort((a, b) => b[1] - a[1])[0][0];
   const pct = doneWeek.length + open.length ? doneWeek.length / (doneWeek.length + open.length) : 0;
-  const tabs = [["business", "Business list", open.length], ...PR_PEOPLE.map(w => [w, `${prName(w)}'s list`, prMine(w).length])]
+  const tabs = PR_PEOPLE.map(w => [w, `${prName(w)}'s list`, prMine(w).length])
     .map(([k, l, c]) => `<button type="button" class="pr-tab${prView === k ? " on" : ""}" data-pr-view="${k}">${k !== "business" ? prAvatar(k) : "🏢 "}${escapeHtml(l)}${k === me ? " <small>you</small>" : ""}<span>${c}</span></button>`).join("");
   const unassigned = open.filter(x => !x.assignee).length;
-  const title = prView === "business" ? "Everything, most important first" : `${prName(prView)}'s list, in business order`;
-  const sub = prView === "business" ? `Drag to reorder. Tap Rocky or Max to give it to them.${unassigned ? ` <b>${unassigned}</b> not given to anyone yet.` : ""}` : `Their numbers follow the business list. Move one here and it moves there too.`;
+  const title = `${prName(prView)}'s list, most important first`;
+  const loose = open.filter(x => !x.assignee);
+  const sub = `Drag to reorder. Points go by where it sits on ${prView === me ? "your" : `${escapeHtml(prName(prView))}'s`} own list - #1 is worth the most.`;
   const focus = document.activeElement?.matches?.("[data-pr-new]") ? document.activeElement.value : null;
   root.innerHTML = `
     <section class="pr-hero">
@@ -13781,6 +13785,8 @@ function renderPriorities(){
       </form>
       ${list.length ? `<ol class="pr-list" data-pr-list>${list.map((it, i) => prRowHtml(it, i + 1)).join("")}</ol>`
         : `<div class="pr-clear"><div class="pr-trophy">🏆</div><b>${prView === "business" ? "The list is empty" : `${escapeHtml(prName(prView))}'s list is clear!`}</b><span>${prView === "business" ? "Add the first thing that matters most." : "Nothing left. Legend."}</span></div>`}
+      ${loose.length ? `<details class="pr-done pr-loose"><summary>Not on anyone's list yet <span>${loose.length}</span><small>Give each one to Rocky or Max</small></summary>
+        <ol>${loose.map(x => `<li data-id="${escapeHtml(x.id)}"><b>${escapeHtml(x.title)}</b><span class="pr-who">${PR_PEOPLE.map(w => `<button type="button" class="pr-assign" data-pr-assign="${w}">${escapeHtml(prName(w))}</button>`).join("")}</span></li>`).join("")}</ol></details>` : ""}
       ${doneView.length ? `<details class="pr-done"><summary>Done this week <span>${doneView.length}</span><small>+${doneView.reduce((s, x) => s + prXp(x.done_rank), 0)} XP</small></summary>
         <ol>${doneView.map(x => `<li><span class="pr-done-tick">✓</span><b>${escapeHtml(x.title)}</b><small>${prAvatar(x.done_by)} ${escapeHtml(prName(x.done_by))} · ${escapeHtml(lqWhenWordsSafe(x.done_at))} · +${prXp(x.done_rank)} XP</small><button type="button" class="btn ghost sm" data-pr-undo="${escapeHtml(x.id)}">Undo</button></li>`).join("")}</ol></details>` : ""}
     </section>`;
@@ -13839,7 +13845,7 @@ function setupPriorities(){
     if (t.closest("[data-pr-sound]")){ try { localStorage.setItem("mp_pr_sound", prSoundOn() ? "0" : "1"); } catch(err){} if (prSoundOn()) prChime(); return renderPriorities(); }
     const un = t.closest("[data-pr-undo]");
     if (un){ un.disabled = true; return prUndo(un.dataset.prUndo); }
-    const row = t.closest(".pr-row"), id = row?.dataset.id;
+    const row = t.closest(".pr-row, .pr-loose li[data-id]"), id = row?.dataset.id;
     if (!id) return;
     const as = t.closest("[data-pr-assign]");
     if (as){
