@@ -13485,10 +13485,11 @@ function renderToday(){
   const done = Math.max(tdDoneCount(), doneList.length), total = done + urgent, pct = total ? done / total : 1;
   const wasOpen = !!root.querySelector(".tdl-done[open]");
   // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
-  if (!root.querySelector(".td-hero") || !root.querySelector(".tdx-grid + .wl-wrap") || !root.querySelector("#pr-root") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
+  if (!root.querySelector(".td-hero-day") || !root.querySelector(".tdx-grid + .wl-wrap") || !root.querySelector("#pr-root") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
       <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
-        <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div></div>
+        <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div>
+        <div class="td-hero-day"></div></div>
     </section><div class="tdx-grid"><div class="tdx-main"><div id="pr-root" class="pr-in-today"></div><div class="tdx-list"></div></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
   }
@@ -13511,7 +13512,11 @@ function renderToday(){
     </section>`
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
-  root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
+  // Your day lives inside the waves banner (Rocky, 1 Dec 2026); Coming up stays in the side column.
+  root.querySelector(".td-hero-day").innerHTML = tdDayHtml();
+  const soon = tdSoonHtml();
+  root.querySelector(".tdx-side").innerHTML = soon;
+  root.querySelector(".tdx-grid").classList.toggle("no-side", !soon);
   // The business priority list lives here, right under the greeting (Max, 1 Dec 2026).
   if (!prDragging && !prEditId) renderPriorities();
   if (!wlEdit) wlRender(root.querySelector(".wl-wrap"));
