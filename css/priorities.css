@@ -157,3 +157,23 @@ textarea.pr-in{resize:vertical;}
 .pr-loose li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .pr-loose li b{flex:1 1 200px;}
 .pr-loose .pr-who{display:inline-flex;gap:6px;}
+/* Rocky v Max side by side (Rocky, 1 Dec 2026: "on the same screen next to each other ... maybe add like a VS thing") */
+.pr-versus{display:grid;grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);gap:0;align-items:start;margin-bottom:16px;}
+.pr-col{margin:0;min-width:0;}
+.pr-col.lead{box-shadow:0 0 0 2px #e8c468,0 10px 30px rgba(184,134,42,.18);}
+.pr-col-head{display:flex;align-items:center;gap:12px;}
+.pr-col-head h3{margin:0;}
+.pr-col-head h3 small{font-size:11px;font-weight:700;color:#8a6414;background:#fff4d6;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:middle;}
+.pr-col-head p{margin:2px 0 0;}
+.pr-vs{align-self:stretch;display:flex;align-items:flex-start;justify-content:center;padding-top:26px;position:relative;}
+.pr-vs::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;transform:translateX(-50%);background:linear-gradient(#e8c468,rgba(232,196,104,0));}
+.pr-vs span{position:sticky;top:90px;z-index:1;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:15px;letter-spacing:.5px;color:#1a1307;background:linear-gradient(135deg,#f3d27a,#b8862a);box-shadow:0 6px 18px rgba(184,134,42,.45),0 0 0 4px #fff;}
+.pr-col .pr-add{flex-wrap:wrap;}
+.pr-col .pr-add .pr-in{flex:1 1 160px;min-width:0;}
+.pr-loose-card{margin-top:0;}
+@media (max-width:900px){
+  .pr-versus{grid-template-columns:minmax(0,1fr);}
+  .pr-vs{padding:10px 0;align-self:center;}
+  .pr-vs::before{top:50%;bottom:auto;left:0;right:0;width:auto;height:2px;transform:none;background:linear-gradient(90deg,rgba(232,196,104,0),#e8c468,rgba(232,196,104,0));}
+  .pr-vs span{position:relative;top:auto;}
+}

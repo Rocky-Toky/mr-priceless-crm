@@ -13758,13 +13758,33 @@ function renderPriorities(){
   const stats = PR_PEOPLE.map(w => [w, prStats(w).weekXp]);
   const leader = stats[0][1] === stats[1][1] ? null : stats.sort((a, b) => b[1] - a[1])[0][0];
   const pct = doneWeek.length + open.length ? doneWeek.length / (doneWeek.length + open.length) : 0;
-  const tabs = PR_PEOPLE.map(w => [w, `${prName(w)}'s list`, prMine(w).length])
-    .map(([k, l, c]) => `<button type="button" class="pr-tab${prView === k ? " on" : ""}" data-pr-view="${k}">${k !== "business" ? prAvatar(k) : "🏢 "}${escapeHtml(l)}${k === me ? " <small>you</small>" : ""}<span>${c}</span></button>`).join("");
-  const unassigned = open.filter(x => !x.assignee).length;
-  const title = `${prName(prView)}'s list, most important first`;
+  // Side by side, Rocky v Max (Rocky, 1 Dec 2026: "they should be on the same screen next to each other - you
+  // shouldn't have to click over - maybe add like a VS thing"). prView is set to the column you touch
+  // (capture listener in setupPriorities), so adding, moving and dragging work on that person's list.
   const loose = open.filter(x => !x.assignee);
-  const sub = `Drag to reorder. Points go by where it sits on ${prView === me ? "your" : `${escapeHtml(prName(prView))}'s`} own list - #1 is worth the most.`;
-  const focus = document.activeElement?.matches?.("[data-pr-new]") ? document.activeElement.value : null;
+  const fa = document.activeElement?.matches?.("[data-pr-new]") ? document.activeElement : null;
+  const focus = fa ? { who: fa.closest("[data-pr-col]")?.dataset.prCol, value: fa.value } : null;
+  const keepView = prView;
+  const col = (who) => {
+    prView = who;
+    const list = prMine(who), mine = who === me, st = prStats(who);
+    const done = doneWeek.filter(x => x.done_by === who || (!x.done_by && x.assignee === who));
+    const html = `<section class="pr-card pr-col${leader === who ? " lead" : ""}${mine ? " me" : ""}" data-pr-col="${who}">
+      <header class="pr-head pr-col-head">${prAvatar(who, "big")}<div><h3>${escapeHtml(prName(who))}'s list${mine ? " <small>you</small>" : ""}</h3><p><b>${st.weekXp}</b> XP this week · ${list.length} to do${leader === who ? " · 👑 ahead" : ""}</p></div></header>
+      <form class="pr-add" data-pr-addform>
+        <input class="pr-in" data-pr-new maxlength="200" placeholder="Add to ${escapeHtml(prName(who))}'s list…" autocomplete="off">
+        <label class="pr-top"><input type="checkbox" data-pr-addtop${prAddTop ? " checked" : ""}> #1</label>
+        <button type="submit" class="btn gold sm">Add</button>
+      </form>
+      ${list.length ? `<ol class="pr-list" data-pr-list>${list.map((it, i) => prRowHtml(it, i + 1)).join("")}</ol>`
+        : `<div class="pr-clear"><div class="pr-trophy">🏆</div><b>${escapeHtml(prName(who))}'s list is clear!</b><span>Nothing left. Legend.</span></div>`}
+      ${done.length ? `<details class="pr-done"><summary>Done this week <span>${done.length}</span><small>+${done.reduce((s, x) => s + prXp(x.done_rank), 0)} XP</small></summary>
+        <ol>${done.map(x => `<li><span class="pr-done-tick">✓</span><b>${escapeHtml(x.title)}</b><small>${escapeHtml(lqWhenWordsSafe(x.done_at))} · +${prXp(x.done_rank)} XP</small><button type="button" class="btn ghost sm" data-pr-undo="${escapeHtml(x.id)}">Undo</button></li>`).join("")}</ol></details>` : ""}
+    </section>`;
+    return html;
+  };
+  const cols = PR_PEOPLE.map(col);
+  prView = keepView;
   root.innerHTML = `
     <section class="pr-hero">
       <div class="pr-hero-l">
@@ -13775,22 +13795,10 @@ function renderPriorities(){
       </div>
       <div class="pr-players">${PR_PEOPLE.map(w => prPlayerHtml(w, leader === w)).join("")}</div>
     </section>
-    <nav class="pr-tabs" aria-label="Which list">${tabs}</nav>
-    <section class="pr-card">
-      <header class="pr-head"><div><h3>${escapeHtml(title)}</h3><p>${sub}</p></div></header>
-      <form class="pr-add" data-pr-addform>
-        <input class="pr-in" data-pr-new maxlength="200" placeholder="${prView === "business" ? "Add something to the business list…" : `Add something to ${escapeHtml(prName(prView))}'s list…`}" autocomplete="off">
-        <label class="pr-top"><input type="checkbox" data-pr-addtop${prAddTop ? " checked" : ""}> Make it #1</label>
-        <button type="submit" class="btn gold">Add</button>
-      </form>
-      ${list.length ? `<ol class="pr-list" data-pr-list>${list.map((it, i) => prRowHtml(it, i + 1)).join("")}</ol>`
-        : `<div class="pr-clear"><div class="pr-trophy">🏆</div><b>${prView === "business" ? "The list is empty" : `${escapeHtml(prName(prView))}'s list is clear!`}</b><span>${prView === "business" ? "Add the first thing that matters most." : "Nothing left. Legend."}</span></div>`}
-      ${loose.length ? `<details class="pr-done pr-loose"><summary>Not on anyone's list yet <span>${loose.length}</span><small>Give each one to Rocky or Max</small></summary>
-        <ol>${loose.map(x => `<li data-id="${escapeHtml(x.id)}"><b>${escapeHtml(x.title)}</b><span class="pr-who">${PR_PEOPLE.map(w => `<button type="button" class="pr-assign" data-pr-assign="${w}">${escapeHtml(prName(w))}</button>`).join("")}</span></li>`).join("")}</ol></details>` : ""}
-      ${doneView.length ? `<details class="pr-done"><summary>Done this week <span>${doneView.length}</span><small>+${doneView.reduce((s, x) => s + prXp(x.done_rank), 0)} XP</small></summary>
-        <ol>${doneView.map(x => `<li><span class="pr-done-tick">✓</span><b>${escapeHtml(x.title)}</b><small>${prAvatar(x.done_by)} ${escapeHtml(prName(x.done_by))} · ${escapeHtml(lqWhenWordsSafe(x.done_at))} · +${prXp(x.done_rank)} XP</small><button type="button" class="btn ghost sm" data-pr-undo="${escapeHtml(x.id)}">Undo</button></li>`).join("")}</ol></details>` : ""}
-    </section>`;
-  if (focus !== null){ const i = root.querySelector("[data-pr-new]"); i.value = focus; i.focus(); }
+    <div class="pr-versus">${cols[0]}<div class="pr-vs" aria-hidden="true"><span>VS</span></div>${cols[1]}</div>
+    ${loose.length ? `<section class="pr-card pr-loose-card"><details class="pr-done pr-loose"><summary>Not on anyone's list yet <span>${loose.length}</span><small>Give each one to Rocky or Max</small></summary>
+      <ol>${loose.map(x => `<li data-id="${escapeHtml(x.id)}"><b>${escapeHtml(x.title)}</b><span class="pr-who">${PR_PEOPLE.map(w => `<button type="button" class="pr-assign" data-pr-assign="${w}">${escapeHtml(prName(w))}</button>`).join("")}</span></li>`).join("")}</ol></details></section>` : ""}`;
+  if (focus){ const i = root.querySelector(`[data-pr-col="${focus.who}"] [data-pr-new]`); if (i){ i.value = focus.value; i.focus(); } }
   const ed = root.querySelector(".pr-row.edit [data-pr-title]");
   if (ed){ ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); }
 }
@@ -13833,6 +13841,8 @@ function prDragStart(e, row){
 function setupPriorities(){
   if (setupPriorities.done) return;
   setupPriorities.done = true;
+  const prColView = (e) => { const c = e.target.closest?.("#pr-root [data-pr-col]"); if (c) prView = c.dataset.prCol; };
+  ["pointerdown", "click", "submit", "focusin", "keydown"].forEach(ev => document.addEventListener(ev, prColView, true));
   document.addEventListener("click", async (e) => {
     const t = e.target;
     if (!t.closest) return;
