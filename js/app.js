@@ -13571,9 +13571,10 @@ function renderToday(){
     const left = [...tl.querySelectorAll("li:not(.past):not(.tdx-now)")];
     if (!left.length) tl.outerHTML = `<p class="tdx-empty">That's every meeting done for today.</p>`;
     else {
-      // One row that always fits: as many cards as the space allows (about 135px each), then "+N more".
-      const fit = Math.max(2, Math.floor((tl.clientWidth || heroDay.clientWidth || 600) / 135));
-      if (left.length > fit){ left.slice(fit - 1).forEach(li => li.remove()); tl.insertAdjacentHTML("beforeend", `<li class="tdx-more-li" data-td-go="meetings"><b>+${left.length - fit + 1} more</b><small>See them all</small></li>`); }
+      // Every meeting shows (Rocky, 2 Dec 2026: "you should never have to click view more"): the cards
+      // shrink to fit - normal size for a few, tighter and then tiny for a busy day; two rows only past that.
+      const per = (tl.clientWidth || heroDay.clientWidth || 600) / left.length;
+      tl.dataset.dense = per >= 135 ? "0" : per >= 100 ? "1" : per >= 72 ? "2" : "3";
     }
   }
   const soon = ""; // Coming up is off Today (Rocky, 1 Dec 2026) - the priority lists take the full width. tdSoonHtml stays for later.
@@ -14113,6 +14114,25 @@ function wlBarHtml(t){
   return `<div class="wl-bar">${order.map(c => `<i style="flex:${t[c.k]};background:${c.c}" title="${escapeHtml(c.l)}: ${wlHrs(t[c.k])}"></i>`).join("")}</div>
     <div class="wl-legend">${order.sort((a, b) => t[b.k] - t[a.k]).map(c => `<span><i style="background:${c.c}"></i>${escapeHtml(c.l)} <b>${wlHrs(t[c.k])}</b></span>`).join("")}</div>`;
 }
+// A clean breakdown per person (Rocky, 2 Dec 2026: "a super clean looking section that shows what we
+// are spending our time on"): total hours, a donut by category, and the categories ranked with thin bars.
+function wlBreakdownHtml(who, t, me, missing){
+  const name = ASSIGNEES[who]?.label || who;
+  const order = [...WL_CATS, WL_OTHER].filter(c => t[c.k]).sort((a, b) => t[b.k] - t[a.k]);
+  const n = order.reduce((a, c) => a + t[c.k], 0);
+  const work = order.filter(c => !["break", "off", "other"].includes(c.k));
+  const top = work[0];
+  const R = 42, C = 2 * Math.PI * R;
+  let acc = 0;
+  const arcs = order.map(c => { const len = C * t[c.k] / n, gap = order.length > 1 ? Math.min(3, len / 3) : 0; const el = `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${c.c}" stroke-width="11" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-acc}" transform="rotate(-90 50 50)"><title>${escapeHtml(c.l)}: ${wlHrs(t[c.k])}</title></circle>`; acc += len; return el; }).join("");
+  return `<article class="wlx-card">
+    <header class="wlx-who"><span class="wlx-av">${escapeHtml(name.slice(0, 1))}</span><div><b>${escapeHtml(name)}${who === me ? " <small>you</small>" : ""}</b><span>${n ? `${wlHrs(n)} logged${top ? ` · mostly ${escapeHtml(top.l.toLowerCase())}` : ""}` : "Nothing logged yet"}</span></div>${missing ? `<em>${missing} not logged</em>` : ""}</header>
+    ${n ? `<div class="wlx-body">
+      <div class="wlx-donut"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${R}" fill="none" stroke="#f1ede4" stroke-width="11"/>${arcs}</svg><div><b>${wlHrs(n)}</b><small>total</small></div></div>
+      <ol class="wlx-list">${order.map(c => { const pct = Math.round(100 * t[c.k] / n); return `<li${["break", "off", "other"].includes(c.k) ? ` class="soft"` : ""}><span class="wlx-dot" style="background:${c.c}"></span><span class="wlx-name">${escapeHtml(c.l)}</span><span class="wlx-track"><i style="width:${Math.max(4, Math.round(100 * t[c.k] / t[order[0].k]))}%;background:${c.c}"></i></span><b>${wlHrs(t[c.k])}</b><small>${pct}%</small></li>`; }).join("")}</ol>
+    </div>` : `<p class="wlx-empty">Log your half hours and this fills in.</p>`}
+  </article>`;
+}
 // At the very bottom of Today: time per category (day or week) for both of you, every half hour folded away.
 function wlRender(box){
   if (!box) return;
@@ -14154,13 +14174,13 @@ function wlRender(box){
   const wasOpen = box.querySelector(".wl-days")?.open ?? (wlStore("mp_wl_open") === "1");
   box.innerHTML = `<section class="wl">
     <header class="wl-head">
-      <div><h3>Every half hour</h3><p>Where the time went${span === "week" ? " this week" : ""}.</p></div>
+      <div><h3>Where the time goes</h3><p>From the half-hour log, ${span === "week" ? "this week" : label === "Today" ? "today" : label}.</p></div>
       <div class="wl-nav">
         <div class="wl-span" role="tablist"><button type="button" class="${span === "day" ? "on" : ""}" data-wl-span="day">Day</button><button type="button" class="${span === "week" ? "on" : ""}" data-wl-span="week">Week</button></div>
         <button type="button" class="wl-arrow" data-wl-day="-1" aria-label="Day before">‹</button><b>${escapeHtml(span === "week" ? `Week of ${new Date(mon + "T12:00:00Z").toLocaleDateString("en-NZ", { timeZone: "UTC", day: "numeric", month: "short" })}` : label)}</b><button type="button" class="wl-arrow" data-wl-day="1" aria-label="Next day"${day >= today ? " disabled" : ""}>›</button>
         ${WL_PEOPLE.includes(me) ? `<button type="button" class="btn ghost sm" data-wl-hours>Your hours</button>` : ""}</div>
     </header>
-    <div class="wl-sum">${people.map(w => { const m = miss(w); return `<div class="wl-who"><div class="wl-who-top"><b>${escapeHtml(ASSIGNEES[w]?.label || w)}${w === me ? " (you)" : ""}</b>${span === "day" && m ? `<em>${m} not logged</em>` : ""}</div>${wlBarHtml(wlTotals(w, from, to))}</div>`; }).join("")}</div>
+    <div class="wlx-grid">${people.map(w => wlBreakdownHtml(w, wlTotals(w, from, to), me, span === "day" ? miss(w) : 0)).join("")}</div>
     ${slots.length ? `<details class="wl-days"${wasOpen ? " open" : ""}><summary>Every half hour${span === "week" ? ` · ${escapeHtml(label)}` : ""} <span>${slots.length}</span></summary>
       <div class="wl-grid" style="--wl-cols:${people.length}"><div class="wl-row wl-heads"><div class="wl-time"></div>${people.map(w => `<b>${escapeHtml(ASSIGNEES[w]?.label || w)}</b>`).join("")}</div><div class="wl-body">${rows}</div></div>
     </details>` : ""}
