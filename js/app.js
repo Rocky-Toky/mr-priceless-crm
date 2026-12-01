@@ -18346,7 +18346,6 @@ function renderPlasteringLeads(){
   const lifeProfit = lifeGross - lifeSpend, lifeNoMargin = paidAll.filter(l => l.job_value && plMarginOf(l) == null).length;
   const kpis = [
     ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
-    ["green", "Paid this month", plMoney(sum(paidMonth)), `${paidMonth.length} job${paidMonth.length === 1 ? "" : "s"} paid`],
     ["ads", "Google ads this month", spend.synced ? plMoney(spend.cost) : "-", spend.synced ? `synced ${spend.ago}` : "not syncing yet - tap to set up"],
     [profit < 0 ? "red" : "green", "Profit this month", (profit < 0 ? "-" : "") + plMoney(Math.abs(profit)), noMargin ? `${noMargin} paid job${noMargin === 1 ? "" : "s"} need a margin` : `margin ${plMoney(grossProfit)} less ads`],
     [lifeProfit < 0 ? "red" : "green", "Total profit", (lifeProfit < 0 ? "-" : "") + plMoney(Math.abs(lifeProfit)), lifeNoMargin ? `${lifeNoMargin} paid job${lifeNoMargin === 1 ? "" : "s"} need a margin` : `all time · ${paidAll.length} job${paidAll.length === 1 ? "" : "s"} paid, less ${plMoney(lifeSpend)} ads`],
@@ -18381,7 +18380,6 @@ function renderPlasteringLeads(){
         </div>
       </div>
       <div class="plx-kpis">${kpis.map(([cls, label, big, small]) => cls === "ads" ? `<button type="button" class="plx-kpi plx-kpi-ads" data-pl-ads title="Google Ads sync"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></button>` : `<div class="plx-kpi ${cls}"><span>${label}</span><b>${escapeHtml(big)}</b><small>${escapeHtml(small)}</small></div>`).join("")}</div>
-      <div class="plx-flow" aria-label="Your pipeline">${PL_STATUSES.map(([k, t]) => { const n = of(k).length; return `<button type="button" data-plx-jump="${k}" style="--sc:${PL_STAGE_COLORS[k]};flex-grow:${Math.max(n, 0.7)}" title="${t}: ${n}"><b>${n}</b><span>${t}</span></button>`; }).join("")}</div>
     </header>
     ${board}`;
   const bd = root.querySelector(".plx-board"); if (bd) bd.scrollLeft = scroll;

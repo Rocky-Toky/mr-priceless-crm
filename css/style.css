@@ -8147,3 +8147,9 @@ body.wl-locked{overflow:hidden;}
 @media (min-width:821px) and (min-height:560px){
   body.main-nav .page.fit-page.active{height:calc(100vh - 78px - var(--inbox-bar, 0px));}
 }
+/* Priceless leads: four numbers, no stage bar (Rocky, 2 Dec 2026) */
+.plx-kpis{grid-template-columns:repeat(4,minmax(0,1fr));}
+@media (max-width:1100px) and (min-width:761px){ .plx-kpis{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media (max-width:760px){ .plx-kpis{grid-template-columns:repeat(2,minmax(0,1fr));} .plx-kpi:last-child{grid-column:auto;} }
+/* The dragged card follows the pointer (a later .plx-card position:relative was hiding it off-screen) */
+.pl-ghost{position:fixed !important;margin:0 !important;}
