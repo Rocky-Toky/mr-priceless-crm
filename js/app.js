@@ -3377,9 +3377,8 @@ function renderDealStageCol(stage, preview = KANBAN_PREVIEW_COUNT){
         const netValue = dealNetValue(d);
         return `
         <div class="deal-card" draggable="true" data-id="${d.id}" data-action="view-deal">
-          <h5>${isMetaDeal(d) ? `<span class="deal-meta" title="Facebook / Instagram lead form">${META_SVG}</span>` : ""}${escapeHtml(d.title)}</h5>
-          <div class="deal-contact">${escapeHtml(d.contact_name||"No contact")}${LEAD_STAGES.has(d.stage) ? ` · ${escapeHtml(timeAgo(d.created_at))}` : d.deal_date ? ` · ${escapeHtml(new Date(d.deal_date + "T00:00:00").toLocaleDateString("en-NZ", { month: "short", year: "numeric" }))}` : ""}</div>
-          ${extraContacts.length ? `<div class="deal-extra-contacts">${extraContacts.map(dc => `${escapeHtml(dc.role||"Contact")}: ${escapeHtml(dc.name)}`).join(", ")}</div>` : ""}
+          <div class="deal-main"><h5>${isMetaDeal(d) ? `<span class="deal-meta" title="Facebook / Instagram lead form">${META_SVG}</span>` : ""}${escapeHtml(d.title)}</h5>
+          <div class="deal-contact">${[...new Set([d.contact_name, ...extraContacts.map(dc => dc.name)].map(x => String(x || "").trim()).filter(Boolean))].map(escapeHtml).concat(LEAD_STAGES.has(d.stage) ? [escapeHtml(timeAgo(d.created_at))] : d.deal_date ? [escapeHtml(new Date(d.deal_date + "T00:00:00").toLocaleDateString("en-NZ", { month: "short", year: "numeric" }))] : []).join(" · ")}</div></div>
           <div class="deal-card-foot">
             <span class="deal-value">${dealValueLabel(d)}</span>
             ${d.assignee && ASSIGNEES[d.assignee] ? `<span class="badge ${ASSIGNEES[d.assignee].cls}">${ASSIGNEES[d.assignee].label}</span>` : ""}
