@@ -13478,11 +13478,11 @@ function renderToday(){
   const done = Math.max(tdDoneCount(), doneList.length), total = done + urgent, pct = total ? done / total : 1;
   const wasOpen = !!root.querySelector(".tdl-done[open]");
   // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
-  if (!root.querySelector(".td-hero") || !root.querySelector(".wl-wrap") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
+  if (!root.querySelector(".td-hero") || !root.querySelector(".tdx-grid + .wl-wrap") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
       <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
         <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div></div>
-    </section><div class="wl-wrap"></div><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div>`;
+    </section><div class="tdx-grid"><div class="tdx-main"></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
   }
   root.querySelector(".td-date").textContent = dateLine;
@@ -13511,31 +13511,47 @@ function renderToday(){
    Rocky, 1 Dec 2026: "me and my business partner are making an accountability system where we
    have to every 30 minutes log down what we did in those 30 minutes so a big pop up should also
    come up if we haven't logged down what we did that locks us from the CRM until we note it down".
-   work_log (sql/142): one row per person per half hour. work_log_settings: each person's working
-   hours / days (NZ time); the CRM only locks inside them, never for half hours before `since`.
-   Today shows both of you side by side (wlCalHtml); #wl-lock covers the CRM while a finished
-   half hour of yours is still blank (wlCheck, every 15 seconds). Waits while you're on a phone
+   Then: "you have to press the button but the button actually means something separate which is
+   the category - we still type out what we did separately - so we can see how much time is spent
+   on what", and the calendar "occupies way too much space ... put it at the very bottom".
+   work_log (sql/142): one row per person per half hour, a category (WL_CATS key) + a note.
+   work_log_settings: each person's working hours / days (NZ time); the CRM only locks inside
+   them, never for half hours before `since`. Today (very bottom) shows time per category for the
+   day or week per person, with every half hour folded away; #wl-lock covers the CRM while a
+   finished half hour of yours is blank (wlCheck, every 15 seconds). Waits while you're on a phone
    call or on the Meeting structure / Sit rate pages (live calls), and comes up straight after. */
 const WL_PEOPLE = ["rocky", "max"];
 const WL_SLOT = 30 * 60e3;
-const WL_CHIPS = ["Calls", "Meetings", "Client work", "Ads", "Sales", "Admin", "Break", "Not working"];
+const WL_CATS = [
+  { k: "calls", l: "Cold calls", c: "#c2410c" },
+  { k: "meetings", l: "Meetings", c: "#3d6b96" },
+  { k: "sales", l: "Sales follow-ups", c: "#b8862a" },
+  { k: "clients", l: "Client work", c: "#2f7d4f" },
+  { k: "ads", l: "Ads", c: "#7b4fb8" },
+  { k: "admin", l: "Admin", c: "#64748b" },
+  { k: "break", l: "Break", c: "#a8a29e", easy: true },
+  { k: "off", l: "Not working", c: "#d6d3d1", easy: true },
+];
+const WL_CAT = Object.fromEntries(WL_CATS.map(c => [c.k, c]));
+const WL_OTHER = { k: "other", l: "Not picked", c: "#e7e5e4" };
 const WL_DEFAULT = { on_: true, start_min: 480, end_min: 1080, days: [1, 2, 3, 4, 5] };
 let wlLogs = null, wlSettings = {}, wlPromise = null, wlLoadErr = false, wlLive = false, wlLoadedAt = 0;
-let wlDay = null, wlEdit = null, wlSaving = false, wlTimer = null, wlScrolled = "", wlSlotNow = 0;
-const wlKey = (who, ms) => `${who}|${ms}`;
+let wlDay = null, wlEdit = null, wlSaving = false, wlTimer = null, wlSlotNow = 0, wlLockCats = {};
+const wlCatOf = (r) => WL_CAT[r?.category] || WL_OTHER;
+const wlNoteOk = (cat, note) => !!cat && ((WL_CAT[cat]?.easy) || String(note || "").trim().length >= 2);
 const wlMin = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const wlAmPm = (m) => `${(Math.floor(m / 60) % 12) || 12}:${String(m % 60).padStart(2, "0")}${m < 720 ? "am" : "pm"}`;
 const wlSet = (who) => ({ ...WL_DEFAULT, ...(wlSettings[who] || {}) });
+const wlHrs = (n) => { const h = n / 2; return h >= 1 ? `${+h.toFixed(1)}h` : `${n * 30}m`; };
 function wlClock(ms){ const p = nzParts(new Date(ms)); return `${p.h % 12 || 12}:${String(p.mi).padStart(2, "0")}`; }
 function wlRange(ms){ const p = nzParts(new Date(ms + WL_SLOT)); return `${wlClock(ms)}–${wlClock(ms + WL_SLOT)}${p.h < 12 ? "am" : "pm"}`; }
 function wlLogFor(who, ms){ return (wlLogs || []).find(r => r.who === who && Date.parse(r.slot_start) === ms) || null; }
-// The half hours of one NZ day from `from` to `to` minutes.
 function wlSlots(day, from, to){
   const out = [];
   for (let m = from; m < to; m += 30) out.push(nzToDate(day, wlMin(m)).getTime());
   return out;
 }
-// Finished half hours of yours today that still need a note.
+// Finished half hours of yours today that still need logging.
 function wlMissed(who){
   const s = wlSet(who);
   if (!s.on_) return [];
@@ -13544,14 +13560,18 @@ function wlMissed(who){
   return wlSlots(day, s.start_min, s.end_min).filter(ms => ms + WL_SLOT <= now && ms >= since - WL_SLOT + 1 && !wlLogFor(who, ms));
 }
 function wlDemo(){
-  const day = nzDayStr(), now = Date.now(), rows = [];
-  const notes = { max: ["Inbox + client emails", "Closing call - Coastline Roofing", "Proposal for Kiwi Drainage", "Calls", "Team catch-up", "Lunch", "Follow-ups", "Client onboarding call"],
-    rocky: ["Cold calls - Waikato builders", "Ads - BB Build new videos", "Meta review all clients", "Booked 2 meetings", "Lunch"] };
-  WL_PEOPLE.forEach(who => wlSlots(day, 480, 1080).forEach((ms, i) => {
-    if (ms + WL_SLOT > now) return;
-    if (who === "rocky" && i % 4 === 3) return;
-    rows.push({ who, slot_start: new Date(ms).toISOString(), note: notes[who][i % notes[who].length], created_at: new Date(ms + WL_SLOT).toISOString() });
-  }));
+  const now = Date.now(), rows = [];
+  const plan = { max: [["admin", "Inbox + client emails"], ["meetings", "Closing call - Coastline Roofing"], ["sales", "Proposal for Kiwi Drainage"], ["calls", "Cold calls - Auckland roofers"], ["meetings", "Team catch-up"], ["break", "Lunch"], ["sales", "Follow-ups"], ["clients", "Onboarding call - Kiwi Drainage"]],
+    rocky: [["calls", "Cold calls - Waikato builders"], ["ads", "BB Build new videos"], ["ads", "Meta review all clients"], ["calls", "Booked 2 meetings"], ["break", "Lunch"], ["clients", "Report for Ritchie"]] };
+  for (let d = 6; d >= 0; d--){
+    const day = nzAddDays(nzDayStr(), -d);
+    if (![1, 2, 3, 4, 5].includes(nzDow(day))) continue;
+    WL_PEOPLE.forEach(who => wlSlots(day, 480, 1080).forEach((ms, i) => {
+      if (ms + WL_SLOT > now || (who === "rocky" && d === 0 && i % 4 === 3)) return;
+      const [category, note] = plan[who][(i + d) % plan[who].length];
+      rows.push({ who, slot_start: new Date(ms).toISOString(), category, note, created_at: new Date(ms + WL_SLOT).toISOString() });
+    }));
+  }
   return rows;
 }
 // One load at a time: callers share the load in flight (an instant "already loading" answer made
@@ -13566,9 +13586,9 @@ async function wlLoadNow(){
     return;
   }
   try {
-    const from = nzToDate(nzAddDays(nzDayStr(), -21), "00:00").toISOString();
+    const from = nzToDate(nzAddDays(nzDayStr(), -40), "00:00").toISOString();
     const [l, s] = await Promise.all([
-      supabase.from("work_log").select("id, who, slot_start, note, created_at, updated_at").gte("slot_start", from).order("slot_start").limit(5000),
+      supabase.from("work_log").select("id, who, slot_start, category, note, created_at, updated_at").gte("slot_start", from).order("slot_start").limit(8000),
       supabase.from("work_log_settings").select("*"),
     ]);
     if (!l.error && !s.error){
@@ -13590,7 +13610,21 @@ function wlRefresh(){
   const box = document.querySelector("#today-root .wl-wrap");
   if (box && state.page === "today") wlRender(box);
 }
-// The calendar on Today: both of you, half hour by half hour.
+const wlStore = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e){} return null; };
+// Time per category for one person over the half hours in [from, to).
+function wlTotals(who, from, to){
+  const t = {};
+  (wlLogs || []).forEach(r => { const ms = Date.parse(r.slot_start); if (r.who === who && ms >= from && ms < to){ const k = wlCatOf(r).k; t[k] = (t[k] || 0) + 1; } });
+  return t;
+}
+function wlBarHtml(t){
+  const order = [...WL_CATS, WL_OTHER].filter(c => t[c.k]);
+  const n = order.reduce((a, c) => a + t[c.k], 0);
+  if (!n) return `<p class="wl-none">Nothing logged yet.</p>`;
+  return `<div class="wl-bar">${order.map(c => `<i style="flex:${t[c.k]};background:${c.c}" title="${escapeHtml(c.l)}: ${wlHrs(t[c.k])}"></i>`).join("")}</div>
+    <div class="wl-legend">${order.sort((a, b) => t[b.k] - t[a.k]).map(c => `<span><i style="background:${c.c}"></i>${escapeHtml(c.l)} <b>${wlHrs(t[c.k])}</b></span>`).join("")}</div>`;
+}
+// At the very bottom of Today: time per category (day or week) for both of you, every half hour folded away.
 function wlRender(box){
   if (!box) return;
   if (wlLogs === null){
@@ -13599,78 +13633,79 @@ function wlRender(box){
     return;
   }
   const me = pmMe(), today = nzDayStr(), day = wlDay || today, now = Date.now();
+  const span = wlStore("mp_wl_span") === "week" ? "week" : "day";
   const people = WL_PEOPLE.slice().sort((a, b) => (b === me) - (a === me));
-  const sets = people.map(wlSet);
-  let from = Math.min(...sets.map(s => s.start_min)), to = Math.max(...sets.map(s => s.end_min));
   const dayStart = nzToDate(day, "00:00").getTime(), dayEnd = nzToDate(nzAddDays(day, 1), "00:00").getTime();
-  (wlLogs || []).forEach(r => { const t = Date.parse(r.slot_start); if (t >= dayStart && t < dayEnd){ const p = nzParts(new Date(t)), m = p.h * 60 + p.mi; from = Math.min(from, m); to = Math.max(to, m + 30); } });
-  const slots = wlSlots(day, from, to);
+  const mon = nzAddDays(day, -((nzDow(day) + 6) % 7));
+  const from = span === "week" ? nzToDate(mon, "00:00").getTime() : dayStart, to = span === "week" ? nzToDate(nzAddDays(mon, 7), "00:00").getTime() : dayEnd;
   const working = (who, ms) => { const s = wlSet(who), p = nzParts(new Date(ms)), m = p.h * 60 + p.mi; return (s.days || []).includes(nzDow(day)) && m >= s.start_min && m < s.end_min; };
-  const counts = people.map(who => { const due = slots.filter(ms => working(who, ms) && ms + WL_SLOT <= now); return { who, due: due.length, done: due.filter(ms => wlLogFor(who, ms)).length }; });
+  // The day's half hours: anything logged, plus working half hours that have started.
+  let fromM = 1440, toM = 0;
+  people.forEach(w => { const s = wlSet(w); fromM = Math.min(fromM, s.start_min); toM = Math.max(toM, s.end_min); });
+  (wlLogs || []).forEach(r => { const t = Date.parse(r.slot_start); if (t >= dayStart && t < dayEnd){ const p = nzParts(new Date(t)), m = p.h * 60 + p.mi; fromM = Math.min(fromM, m); toM = Math.max(toM, m + 30); } });
+  const slots = wlSlots(day, fromM, toM).filter(ms => ms <= now && people.some(w => wlLogFor(w, ms) || working(w, ms)));
+  const miss = (who) => slots.filter(ms => working(who, ms) && ms + WL_SLOT <= now && !wlLogFor(who, ms)).length;
   const cell = (who, ms) => {
-    const r = wlLogFor(who, ms), mine = who === me, past = ms + WL_SLOT <= now, cur = ms <= now && now < ms + WL_SLOT;
-    const editing = wlEdit && wlEdit.who === who && wlEdit.ms === ms;
-    if (editing) return `<div class="wl-cell edit"><textarea class="wl-in" data-wl-input rows="2" maxlength="300" placeholder="What did you do?">${escapeHtml(r?.note || "")}</textarea>
-      <div class="wl-ed-acts"><button type="button" class="btn gold sm" data-wl-save>Save</button><button type="button" class="btn ghost sm" data-wl-cancel>Cancel</button></div></div>`;
-    if (r) return `<${mine ? "button type=\"button\"" : "div"} class="wl-cell done"${mine ? ` data-wl-edit="${ms}" title="Change it"` : ""}><span>${escapeHtml(r.note)}</span></${mine ? "button" : "div"}>`;
-    if (!working(who, ms) || ms > now) return `<div class="wl-cell off"></div>`;
-    if (cur) return mine ? `<button type="button" class="wl-cell now" data-wl-edit="${ms}">＋ What are you doing now?</button>` : `<div class="wl-cell now"><span>Working on it…</span></div>`;
-    return mine ? `<button type="button" class="wl-cell miss" data-wl-edit="${ms}">Not logged - add it</button>` : `<div class="wl-cell miss"><span>Not logged</span></div>`;
+    const r = wlLogFor(who, ms), mine = who === me, cur = ms <= now && now < ms + WL_SLOT;
+    if (wlEdit && wlEdit.who === who && wlEdit.ms === ms){
+      const cat = wlEdit.cat ?? r?.category ?? "";
+      return `<div class="wl-cell edit"><div class="wl-cats sm">${WL_CATS.map(c => `<button type="button" class="wl-cat${cat === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-edcat="${c.k}">${escapeHtml(c.l)}</button>`).join("")}</div>
+        <input class="wl-in" data-wl-input maxlength="300" placeholder="What did you do?" value="${escapeHtml(wlEdit.note ?? r?.note ?? "")}">
+        <div class="wl-ed-acts"><button type="button" class="btn ghost sm" data-wl-cancel>Cancel</button><button type="button" class="btn gold sm" data-wl-save>Save</button></div></div>`;
+    }
+    const tag = mine ? `button type="button" data-wl-edit="${ms}"` : "div";
+    const end = mine ? "button" : "div";
+    if (r){ const c = wlCatOf(r); return `<${tag} class="wl-cell done"${mine ? ` title="Change it"` : ""}><i style="background:${c.c}" title="${escapeHtml(c.l)}"></i><span><b>${escapeHtml(c.l)}</b>${r.note ? ` · ${escapeHtml(r.note)}` : ""}</span></${end}>`; }
+    if (!working(who, ms)) return `<div class="wl-cell off"></div>`;
+    if (cur) return `<${tag} class="wl-cell now"><span>${mine ? "＋ What are you doing now?" : "Working on it…"}</span></${end}>`;
+    return `<${tag} class="wl-cell miss"><span>${mine ? "Not logged - add it" : "Not logged"}</span></${end}>`;
   };
-  const rows = slots.map(ms => {
-    const cur = ms <= now && now < ms + WL_SLOT, p = nzParts(new Date(ms));
-    return `<div class="wl-row${cur ? " cur" : ""}${p.mi === 0 ? " hour" : ""}" data-wl-row="${ms}"><div class="wl-time">${wlClock(ms)}<small>${p.h < 12 ? "am" : "pm"}</small>${cur ? `<em>Now</em>` : ""}</div>${people.map(w => cell(w, ms)).join("")}</div>`;
-  }).join("");
-  const oldBody = box.querySelector(".wl-body"), oldTop = oldBody ? oldBody.scrollTop : null;
+  const rows = slots.slice().reverse().map(ms => `<div class="wl-row${ms <= now && now < ms + WL_SLOT ? " cur" : ""}"><div class="wl-time">${escapeHtml(wlClock(ms))}<small>${nzParts(new Date(ms)).h < 12 ? "am" : "pm"}</small></div>${people.map(w => cell(w, ms)).join("")}</div>`).join("");
   const label = day === today ? "Today" : day === nzAddDays(today, -1) ? "Yesterday" : new Date(day + "T12:00:00Z").toLocaleDateString("en-NZ", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+  const wasOpen = box.querySelector(".wl-days")?.open ?? (wlStore("mp_wl_open") === "1");
   box.innerHTML = `<section class="wl">
     <header class="wl-head">
-      <div><h3>Every half hour</h3><p>Log what you did each half hour. Both of you can see it.</p></div>
-      <div class="wl-nav"><button type="button" class="wl-arrow" data-wl-day="-1" aria-label="Day before">‹</button><b>${escapeHtml(label)}</b><button type="button" class="wl-arrow" data-wl-day="1" aria-label="Next day"${day >= today ? " disabled" : ""}>›</button>
+      <div><h3>Every half hour</h3><p>Where the time went${span === "week" ? " this week" : ""}.</p></div>
+      <div class="wl-nav">
+        <div class="wl-span" role="tablist"><button type="button" class="${span === "day" ? "on" : ""}" data-wl-span="day">Day</button><button type="button" class="${span === "week" ? "on" : ""}" data-wl-span="week">Week</button></div>
+        <button type="button" class="wl-arrow" data-wl-day="-1" aria-label="Day before">‹</button><b>${escapeHtml(span === "week" ? `Week of ${new Date(mon + "T12:00:00Z").toLocaleDateString("en-NZ", { timeZone: "UTC", day: "numeric", month: "short" })}` : label)}</b><button type="button" class="wl-arrow" data-wl-day="1" aria-label="Next day"${day >= today ? " disabled" : ""}>›</button>
         ${WL_PEOPLE.includes(me) ? `<button type="button" class="btn ghost sm" data-wl-hours>Your hours</button>` : ""}</div>
     </header>
-    <div class="wl-grid" style="--wl-cols:${people.length}">
-      <div class="wl-row wl-who"><div class="wl-time"></div>${counts.map(c => `<div class="wl-person"><span class="wl-av ${ASSIGNEES[c.who]?.cls || ""}">${escapeHtml((ASSIGNEES[c.who]?.label || c.who)[0])}</span><b>${escapeHtml(ASSIGNEES[c.who]?.label || c.who)}${c.who === me ? " (you)" : ""}</b><small class="${c.due && c.done < c.due ? "bad" : ""}">${c.due ? `${c.done}/${c.due} logged` : "Nothing due yet"}</small></div>`).join("")}</div>
-      <div class="wl-body">${rows || `<p class="wl-empty">No working hours on this day.</p>`}</div>
-    </div>
+    <div class="wl-sum">${people.map(w => { const m = miss(w); return `<div class="wl-who"><div class="wl-who-top"><b>${escapeHtml(ASSIGNEES[w]?.label || w)}${w === me ? " (you)" : ""}</b>${span === "day" && m ? `<em>${m} not logged</em>` : ""}</div>${wlBarHtml(wlTotals(w, from, to))}</div>`; }).join("")}</div>
+    ${slots.length ? `<details class="wl-days"${wasOpen ? " open" : ""}><summary>Every half hour${span === "week" ? ` · ${escapeHtml(label)}` : ""} <span>${slots.length}</span></summary>
+      <div class="wl-grid" style="--wl-cols:${people.length}"><div class="wl-row wl-heads"><div class="wl-time"></div>${people.map(w => `<b>${escapeHtml(ASSIGNEES[w]?.label || w)}</b>`).join("")}</div><div class="wl-body">${rows}</div></div>
+    </details>` : ""}
   </section>`;
-  const body = box.querySelector(".wl-body"), curRow = body.querySelector(".wl-row.cur");
-  if (wlScrolled !== day && body.clientHeight){ wlScrolled = day; const to = curRow || body.querySelector(".wl-cell.miss")?.parentElement; if (to) body.scrollTop = Math.max(0, to.offsetTop - body.clientHeight / 2); }
-  else if (oldTop != null) body.scrollTop = oldTop;
+  box.querySelector(".wl-days")?.addEventListener("toggle", (e) => wlStore("mp_wl_open", e.target.open ? "1" : "0"));
   const inp = box.querySelector("[data-wl-input]");
-  if (inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  if (inp && document.activeElement?.tagName !== "INPUT"){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
 }
 async function wlSaveRows(rows){
   const now = new Date().toISOString(), who = pmMe();
-  const full = rows.map(r => ({ who, slot_start: new Date(r.ms).toISOString(), note: r.note.trim().slice(0, 300), created_by: state.user?.email || null, updated_at: now }));
-  if (!IS_CONFIGURED){
-    full.forEach(r => { wlLogs = wlLogs.filter(x => !(x.who === r.who && x.slot_start === r.slot_start)); wlLogs.push({ ...r, created_at: now }); });
-    return true;
+  const full = rows.map(r => ({ who, slot_start: new Date(r.ms).toISOString(), category: r.cat, note: String(r.note || "").trim().slice(0, 300) || WL_CAT[r.cat]?.l || "", created_by: state.user?.email || null, updated_at: now }));
+  if (IS_CONFIGURED){
+    const { error } = await supabase.from("work_log").upsert(full, { onConflict: "who,slot_start" });
+    if (error){ rcToast("Couldn't save that - try again."); return false; }
   }
-  const { error } = await supabase.from("work_log").upsert(full, { onConflict: "who,slot_start" });
-  if (error){ rcToast("Couldn't save that - try again."); return false; }
-  full.forEach(r => { wlLogs = (wlLogs || []).filter(x => !(x.who === r.who && x.slot_start === r.slot_start)); wlLogs.push({ ...r, created_at: now }); });
+  full.forEach(r => { wlLogs = (wlLogs || []).filter(x => !(x.who === r.who && Date.parse(x.slot_start) === Date.parse(r.slot_start))); wlLogs.push({ ...r, created_at: now }); });
   return true;
 }
-// The lock: a finished half hour of yours is blank, so the CRM waits until it's noted.
+// The lock: a finished half hour of yours is blank, so the CRM waits until it's logged.
 function wlLockable(){
   const me = pmMe();
   if (!WL_PEOPLE.includes(me) || !state.user || wlLogs === null || !wlLoadedAt) return false;
-  if (!IS_CONFIGURED){ try { if (localStorage.getItem("mp_wl_demo_lock") !== "1") return false; } catch(e){ return false; } }
-  if (isLeadsOnly?.()) return false;
+  if (!IS_CONFIGURED && wlStore("mp_wl_demo_lock") !== "1") return false;
+  if (isLeadsOnly()) return false;
   return true;
 }
 function wlCheck(){
   const lock = $("#wl-lock");
   if (!lock || wlSaving) return;
-  if (!wlLockable()){ lock.hidden = true; document.body.classList.remove("wl-locked"); return; }
-  const missed = wlMissed(pmMe());
-  if (!missed.length){ lock.hidden = true; document.body.classList.remove("wl-locked"); return; }
+  const missed = wlLockable() ? wlMissed(pmMe()) : [];
+  if (!missed.length){ lock.hidden = true; lock.dataset.slots = ""; document.body.classList.remove("wl-locked"); return; }
   // Not in the middle of a call or a live sales meeting - it comes up straight after.
-  if (crmOnCall() || ["meeting", "sit-rate"].includes(state.page)){ return; }
-  const shown = lock.dataset.slots || "";
-  const key = missed.join(",");
-  if (!lock.hidden && shown === key) return;
+  if (crmOnCall() || ["meeting", "sit-rate"].includes(state.page)) return;
+  if (!lock.hidden && lock.dataset.slots === missed.join(",")) return;
   wlLockRender(missed);
 }
 function wlLockRender(missed){
@@ -13681,16 +13716,19 @@ function wlLockRender(missed){
   const partner = ASSIGNEES[WL_PEOPLE.find(w => w !== pmMe())]?.label || "Your partner";
   const list = missed.slice(-20);
   lock.dataset.slots = missed.join(",");
+  const s = wlSet(pmMe());
   lock.innerHTML = `<div class="wl-lock-card" role="dialog" aria-modal="true" aria-labelledby="wl-lock-title">
       <div class="wl-lock-top"><span class="wl-lock-ico" aria-hidden="true">⏱</span>
         <div><h2 id="wl-lock-title">${list.length === 1 ? "What did you do this half hour?" : `Log your last ${list.length} half hours`}</h2>
-        <p>The CRM opens again once ${list.length === 1 ? "it's" : "they're"} noted. ${escapeHtml(partner)} can see it.</p></div></div>
-      ${list.length > 1 ? `<label class="wl-same"><input type="checkbox" id="wl-same"${same ? " checked" : ""}> Same note for all ${list.length}</label>` : ""}
-      <div class="wl-lock-list">${list.map((ms, i) => `<label class="wl-lock-row${same && i ? " hidden" : ""}"><span>${escapeHtml(wlRange(ms))}</span>
-        <input type="text" data-wl-lock-in="${ms}" maxlength="300" placeholder="${i === 0 && list.length > 1 && same ? "What you did" : "e.g. Calls - booked 1 meeting"}" value="${escapeHtml(keep[ms] || "")}" autocomplete="off"></label>`).join("")}</div>
-      <div class="wl-chips">${WL_CHIPS.map(c => `<button type="button" class="wl-chip" data-wl-chip="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}</div>
+        <p>Pick what kind of work it was, then write what you did. The CRM opens again once ${list.length === 1 ? "it's" : "they're"} logged. ${escapeHtml(partner)} can see it.</p></div></div>
+      ${list.length > 1 ? `<label class="wl-same"><input type="checkbox" id="wl-same"${same ? " checked" : ""}> Same for all ${list.length}</label>` : ""}
+      <div class="wl-lock-list">${list.map((ms, i) => `<div class="wl-lock-row${same && i ? " hidden" : ""}" data-wl-row="${ms}">
+        <span class="wl-lock-when">${escapeHtml(wlRange(ms))}</span>
+        <div class="wl-cats">${WL_CATS.map(c => `<button type="button" class="wl-cat${wlLockCats[ms] === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-cat="${c.k}" data-ms="${ms}">${escapeHtml(c.l)}</button>`).join("")}</div>
+        <input type="text" data-wl-lock-in="${ms}" maxlength="300" placeholder="What did you do? e.g. rang 20 builders, booked 1 meeting" value="${escapeHtml(keep[ms] || "")}" autocomplete="off">
+      </div>`).join("")}</div>
       <button type="button" class="btn gold wl-lock-save" data-wl-lock-save>Save and open the CRM</button>
-      <small class="wl-lock-note">Comes up every half hour in your working hours (${wlAmPm(wlSet(pmMe()).start_min)} to ${wlAmPm(wlSet(pmMe()).end_min)}). Change them under Today → Your hours.</small>
+      <small class="wl-lock-note">Comes up every half hour in your working hours (${wlAmPm(s.start_min)} to ${wlAmPm(s.end_min)}). Change them at the bottom of Today → Your hours.</small>
     </div>`;
   lock.hidden = false;
   document.body.classList.add("wl-locked");
@@ -13698,80 +13736,93 @@ function wlLockRender(missed){
   const first = [...lock.querySelectorAll("[data-wl-lock-in]")].find(i => !i.value && !i.closest(".hidden"));
   (first || lock.querySelector("[data-wl-lock-in]"))?.focus();
 }
-function wlLockSync(){
+function wlLockNeed(){
   const lock = $("#wl-lock");
   const same = lock.querySelector("#wl-same")?.checked;
-  const ins = [...lock.querySelectorAll("[data-wl-lock-in]")];
-  ins.forEach((i, n) => i.closest(".wl-lock-row").classList.toggle("hidden", !!same && n > 0));
-  const need = same ? ins.slice(0, 1) : ins;
-  const ok = need.every(i => i.value.trim().length >= 2);
-  const b = lock.querySelector("[data-wl-lock-save]");
-  if (b){ b.disabled = !ok; b.textContent = ok ? "Save and open the CRM" : `Fill in ${need.filter(i => i.value.trim().length < 2).length === 1 && need.length > 1 ? "the last one" : need.length > 1 ? "each half hour" : "what you did"} to open the CRM`; }
+  const rows = [...lock.querySelectorAll(".wl-lock-row")];
+  const need = same ? rows.slice(0, 1) : rows;
+  return { same, rows, need: need.map(r => { const ms = +r.dataset.wlRow; return { ms, cat: wlLockCats[ms] || "", note: r.querySelector("input").value }; }) };
 }
-let wlLastInput = null;
+function wlLockSync(){
+  const lock = $("#wl-lock");
+  const { same, rows, need } = wlLockNeed();
+  rows.forEach((r, n) => r.classList.toggle("hidden", !!same && n > 0));
+  const left = need.filter(x => !wlNoteOk(x.cat, x.note));
+  const b = lock.querySelector("[data-wl-lock-save]");
+  if (!b) return;
+  b.disabled = !!left.length;
+  const noCat = left.some(x => !x.cat);
+  b.textContent = !left.length ? "Save and open the CRM" : noCat ? (need.length > 1 ? "Pick a type for each half hour" : "Pick what kind of work it was") : (need.length > 1 ? "Write what you did in each one" : "Write what you did");
+}
 function setupWorkLog(){
   if (!$("#wl-lock")){ const d = document.createElement("div"); d.id = "wl-lock"; d.hidden = true; document.body.appendChild(d); }
   const lock = $("#wl-lock");
   lock.addEventListener("input", (e) => { if (e.target.matches("[data-wl-lock-in]")) wlLockSync(); });
   lock.addEventListener("change", (e) => { if (e.target.id === "wl-same") wlLockSync(); });
-  lock.addEventListener("focusin", (e) => { if (e.target.matches("[data-wl-lock-in]")) wlLastInput = e.target; });
   lock.addEventListener("keydown", (e) => {
     if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); return; }
     if (e.key === "Enter" && e.target.matches("[data-wl-lock-in]")){
       e.preventDefault();
       const ins = [...lock.querySelectorAll("[data-wl-lock-in]")].filter(i => !i.closest(".hidden"));
-      const next = ins.find(i => i.value.trim().length < 2);
+      const next = ins.find(i => !wlNoteOk(wlLockCats[i.dataset.wlLockIn], i.value));
       if (next) next.focus(); else lock.querySelector("[data-wl-lock-save]")?.click();
     }
   }, true);
   lock.addEventListener("click", async (e) => {
-    const chip = e.target.closest("[data-wl-chip]");
-    if (chip){
-      const ins = [...lock.querySelectorAll("[data-wl-lock-in]")].filter(i => !i.closest(".hidden"));
-      const inp = wlLastInput && !wlLastInput.closest(".hidden") ? wlLastInput : (ins.find(i => !i.value.trim()) || ins[0]);
-      if (!inp) return;
-      const v = inp.value.trim();
-      inp.value = v ? `${v}, ${chip.dataset.wlChip.toLowerCase()}` : chip.dataset.wlChip;
-      inp.focus(); wlLockSync(); return;
+    const cat = e.target.closest("[data-wl-cat]");
+    if (cat){
+      const ms = cat.dataset.ms;
+      wlLockCats[ms] = cat.dataset.wlCat;
+      cat.parentElement.querySelectorAll(".wl-cat").forEach(b => b.classList.toggle("on", b === cat));
+      const inp = lock.querySelector(`[data-wl-lock-in="${ms}"]`);
+      if (inp && !inp.value) inp.focus();
+      wlLockSync(); return;
     }
     const save = e.target.closest("[data-wl-lock-save]");
     if (save && !save.disabled){
-      const same = lock.querySelector("#wl-same")?.checked;
-      const ins = [...lock.querySelectorAll("[data-wl-lock-in]")];
-      const rows = ins.map(i => ({ ms: +i.dataset.wlLockIn, note: same ? ins[0].value : i.value }));
-      if (rows.some(r => r.note.trim().length < 2)) return;
+      const { same, rows, need } = wlLockNeed();
+      if (need.some(x => !wlNoteOk(x.cat, x.note))) return;
+      const out = same ? rows.map(r => ({ ms: +r.dataset.wlRow, cat: need[0].cat, note: need[0].note })) : need;
       save.disabled = true; save.textContent = "Saving…"; wlSaving = true;
-      const ok = await wlSaveRows(rows);
+      const ok = await wlSaveRows(out);
       wlSaving = false;
       if (!ok){ wlLockSync(); return; }
+      out.forEach(x => { delete wlLockCats[x.ms]; });
       lock.hidden = true; lock.dataset.slots = ""; document.body.classList.remove("wl-locked");
       wlRefresh(); wlCheck();
-      if (!lock.hidden) return;
-      rcToast("Logged. Back to it.");
+      if (lock.hidden) rcToast("Logged. Back to it.");
     }
   });
-  // The calendar on Today.
+  // The summary at the bottom of Today.
   document.addEventListener("click", async (e) => {
     const t = e.target;
     if (!t.closest || !t.closest("#today-root .wl")) return;
     const ed = t.closest("[data-wl-edit]");
     if (ed){ wlEdit = { who: pmMe(), ms: +ed.dataset.wlEdit }; wlRefresh(); return; }
+    const ec = t.closest("[data-wl-edcat]");
+    if (ec && wlEdit){ wlEdit.cat = ec.dataset.wlEdcat; wlEdit.note = document.querySelector("#today-root [data-wl-input]")?.value; wlRefresh(); return; }
     if (t.closest("[data-wl-cancel]")){ wlEdit = null; wlRefresh(); return; }
     if (t.closest("[data-wl-save]")){ await wlSaveEdit(); return; }
+    const sp = t.closest("[data-wl-span]");
+    if (sp){ wlStore("mp_wl_span", sp.dataset.wlSpan); wlRefresh(); return; }
     const d = t.closest("[data-wl-day]");
-    if (d){ const today = nzDayStr(); let day = nzAddDays(wlDay || today, +d.dataset.wlDay); if (day > today) day = today; wlDay = day === today ? null : day; wlEdit = null; wlScrolled = ""; wlRefresh(); return; }
-    if (t.closest("[data-wl-hours]")) wlHoursOpen();
+    if (d){
+      const today = nzDayStr(), step = wlStore("mp_wl_span") === "week" ? 7 : 1;
+      let day = nzAddDays(wlDay || today, +d.dataset.wlDay * step); if (day > today) day = today;
+      wlDay = day === today ? null : day; wlEdit = null; wlRefresh(); return;
+    }
+    if (t.closest("[data-wl-hours]")){ wlHoursOpen(); return; }
     if (t.closest("[data-wl-retry]")){ wlLoadErr = false; wlRefresh(); }
   });
   document.addEventListener("keydown", (e) => {
     if (!e.target.matches?.("#today-root [data-wl-input]")) return;
-    if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); wlSaveEdit(); }
+    if (e.key === "Enter"){ e.preventDefault(); wlSaveEdit(); }
     if (e.key === "Escape"){ e.preventDefault(); wlEdit = null; wlRefresh(); }
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden){ wlLoad().then(() => { wlRefresh(); wlCheck(); }); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) wlLoad().then(() => { wlRefresh(); wlCheck(); }); });
   clearInterval(wlTimer);
   wlTimer = setInterval(() => {
-    // Every 15 seconds: the lock, and the calendar's Now line when a half hour ticks over.
+    // Every 15 seconds: the lock, and the summary when a half hour ticks over.
     wlCheck();
     const cur = Math.floor(Date.now() / WL_SLOT);
     if (wlSlotNow !== cur){ wlSlotNow = cur; if (!wlEdit) wlRefresh(); }
@@ -13781,9 +13832,11 @@ function setupWorkLog(){
 async function wlSaveEdit(){
   const inp = document.querySelector("#today-root [data-wl-input]");
   if (!inp || !wlEdit) return;
-  const note = inp.value.trim();
-  if (note.length < 2){ inp.focus(); return; }
-  const ok = await wlSaveRows([{ ms: wlEdit.ms, note }]);
+  const r = wlLogFor(wlEdit.who, wlEdit.ms);
+  const cat = wlEdit.cat ?? r?.category ?? "", note = inp.value.trim();
+  if (!cat){ rcToast("Pick what kind of work it was."); return; }
+  if (!wlNoteOk(cat, note)){ inp.focus(); return; }
+  const ok = await wlSaveRows([{ ms: wlEdit.ms, cat, note }]);
   if (!ok) return;
   wlEdit = null; wlRefresh(); wlCheck();
 }
