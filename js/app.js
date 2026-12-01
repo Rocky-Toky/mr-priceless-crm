@@ -13513,7 +13513,11 @@ function renderToday(){
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
   // Your day lives inside the waves banner (Rocky, 1 Dec 2026); Coming up stays in the side column.
-  root.querySelector(".td-hero-day").innerHTML = tdDayHtml();
+  const heroDay = root.querySelector(".td-hero-day");
+  heroDay.innerHTML = tdDayHtml();
+  // The meetings run sideways (Rocky: "make the calendar wide rather than longer"); start at the next one.
+  const tl = heroDay.querySelector(".tdx-tl"), nx = tl && (tl.querySelector("li.next") || tl.querySelector("li.tdx-now"));
+  if (nx) tl.scrollLeft = Math.max(0, nx.getBoundingClientRect().left - tl.getBoundingClientRect().left + tl.scrollLeft - 8);
   const soon = tdSoonHtml();
   root.querySelector(".tdx-side").innerHTML = soon;
   root.querySelector(".tdx-grid").classList.toggle("no-side", !soon);
