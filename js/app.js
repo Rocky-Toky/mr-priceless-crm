@@ -7235,7 +7235,8 @@ const PRE_CLIENT_DEAL_STAGES = new Set(["qualified", "no_show", "proposal", "neg
 // so a client card made early (by hand, or before the deal moved back) stays off Onboarding and
 // Clients until the deal reaches Onboarding (Rocky, 2 Dec 2026: A Plus / Quality Concrete were
 // sitting on Onboarding while their deals were still being sold).
-const SELLING_DEAL_STAGES = new Set(["new_lead", "contacted", "qualified", "no_show", "proposal", "negotiation"]);
+// Also deals that were lost (sql/146 found two Onboarding cards whose deals are Closed Lost).
+const SELLING_DEAL_STAGES = new Set(["new_lead", "contacted", "qualified", "no_show", "proposal", "negotiation", "closed_lost", "disqualified", "ghosted"]);
 const bizKey = (s) => String(s || "").toLowerCase().replace(/&/g, " and ").replace(/\b(limited|ltd|nz|new zealand|services|service|group|co|company|the)\b/g, " ").replace(/[^a-z0-9]+/g, "");
 // The client's deal: the one it was made from, else an open deal for the same business name.
 function clientDeal(c){
