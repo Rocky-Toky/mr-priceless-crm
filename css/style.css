@@ -8212,14 +8212,19 @@ body.wl-locked{overflow:hidden;}
 /* Pipeline cards: wide cards lay out in one clean row (Rocky, 2 Dec 2026: "words merge ... heaps of space") */
 #kanban-board .deal-card .deal-contact{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.35;margin:0;}
 #kanban-board .deal-card h5{line-height:1.3;}
-/* Name on the left, value + buttons on the right when there's room; they wrap underneath when there isn't. */
-#kanban-board .deal-card{display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;row-gap:3px;}
-#kanban-board .deal-card > .deal-main{flex:1 1 230px;min-width:0;}
-#kanban-board .deal-card > .deal-card-foot{flex:0 1 auto;margin:0;flex-wrap:nowrap;}
-#kanban-board .deal-card > .deal-book-btn,#kanban-board .deal-card > .deal-net-value{flex:1 0 100%;}
 #kanban-board .deal-card{position:relative;}
-#kanban-board .deal-card > .deal-main{flex-basis:200px;}
-#kanban-board .deal-card > .deal-card-foot{margin-left:auto;}
 #kanban-board .deal-card .deal-value{white-space:nowrap;}
 #kanban-board .deal-stage-pick{position:absolute;top:6px;right:8px;margin:0;z-index:2;}
 #kanban-board .deal-card:hover .deal-stage-pick,#kanban-board .deal-stage-pick:focus-within{opacity:1;}
+/* Trade icon on pipeline cards (Rocky, 2 Dec 2026) - fills the spare space, cards keep their size */
+#kanban-board .deal-card{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:12px;align-items:start;padding:11px 12px;}
+#kanban-board .deal-card > :not(.deal-trade){grid-column:2;}
+#kanban-board .deal-card > .deal-book-btn,#kanban-board .deal-card > .deal-net-value{grid-column:1 / -1;}
+#kanban-board .deal-card .deal-card-foot{margin-top:6px;}
+.deal-trade{grid-column:1;grid-row:1 / span 2;align-self:center;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:var(--tc);background:var(--tb);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc) 18%,transparent);transition:transform .2s ease;}
+.deal-trade svg{width:22px;height:22px;}
+#kanban-board .deal-card:hover .deal-trade{transform:rotate(-6deg) scale(1.06);}
+@media (max-width:520px){ #kanban-board .deal-card{grid-template-columns:36px minmax(0,1fr);column-gap:10px;} .deal-trade{width:36px;height:36px;border-radius:10px;} .deal-trade svg{width:18px;height:18px;} }
+#kanban-board .deal-card .deal-card-foot{justify-content:flex-start;gap:8px;}
+#kanban-board .deal-card .deal-card-foot > .icon-btn:first-of-type{margin-left:auto;}
+#kanban-board .deal-card .deal-card-foot > .icon-btn ~ .icon-btn{margin-left:0;}
