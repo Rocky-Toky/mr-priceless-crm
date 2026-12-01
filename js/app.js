@@ -7368,7 +7368,7 @@ function renderOnboarding(){
   // The two client videos sit small in the dark header (Rocky, 1 Dec 2026: "in a day to day it just takes space").
   const hv = $("#onb-hvids");
   if (hv) hv.innerHTML = ["pre", "post"].map(k => { const v = ONB_VIDEOS[k];
-    return `<div class="obh-hv"><button type="button" class="obh-hv-thumb" data-action="onb-video" data-video="${k}" data-do="watch" style="background-image:url('${onbVideoThumb(v)}')" aria-label="Watch the ${escapeHtml(v.label.toLowerCase())}"><span>${ONB_PLAY_SVG}</span></button>
+    return `<div class="obh-hv"><button type="button" class="obh-hv-thumb" data-action="onb-video" data-video="${k}" data-do="watch" aria-label="Watch the ${escapeHtml(v.label.toLowerCase())}"><img src="${onbVideoThumb(v)}" alt="" loading="lazy"><span>${ONB_PLAY_SVG}</span></button>
       <div class="obh-hv-text"><small>${k === "pre" ? "Before kickoff" : "After kickoff"}</small><b>${escapeHtml(v.label)}</b><button type="button" class="obh-hv-copy" data-action="onb-video" data-video="${k}" data-do="copy">Copy link</button></div></div>`; }).join("");
   void vidCard;
   board.innerHTML = `${clients.length ? `<h3 class="obh-h">Where everyone's up to</h3><div class="obh-journey">${cols}</div>` : ""}`;
