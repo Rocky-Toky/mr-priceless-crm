@@ -8156,3 +8156,12 @@ body.wl-locked{overflow:hidden;}
 .td-hero-day .tdx-tl li[role=link]{cursor:pointer;}
 .td-hero-day .tdx-tl li[role=link]:focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px;}
 .td-hero-day .tdx-tl li{grid-template-columns:minmax(0,1fr);}
+/* Today banner: meetings to go / done today instead of the ring (Rocky, 2 Dec 2026) */
+.td-mtg{display:flex;align-items:center;gap:18px;padding:14px 20px;border-radius:18px;background:rgba(255,248,230,.06);border:1px solid rgba(232,196,104,.22);}
+.td-mtg > div{display:flex;flex-direction:column;align-items:center;min-width:56px;}
+.td-mtg b{font-family:var(--font-display);font-size:34px;font-weight:800;line-height:1;color:var(--gold-bright);}
+.td-mtg > div:last-child b{color:#fff7e6;}
+.td-mtg span{margin-top:5px;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,240,210,.6);white-space:nowrap;}
+.td-mtg i{width:1px;align-self:stretch;background:rgba(232,196,104,.25);}
+@media (max-width:640px){ #today-root .td-mtg{position:absolute;top:16px;right:14px;padding:8px 12px;gap:10px;} #today-root .td-mtg b{font-size:22px;} #today-root .td-mtg span{font-size:9px;} #today-root .td-mtg > div{min-width:40px;} }
+@media (max-width:640px){ #today-root .td-date{padding-right:150px;} }

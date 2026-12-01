@@ -8780,7 +8780,7 @@ function setupHowWeWork(){
    mpCelebrate: a gold burst + message for the big wins (a meeting booked).
    Page entrance: rows slide in once when a page opens (body.page-entering). */
 const mpSkel = (n = 3) => `<div class="mp-skel" aria-label="Loading">${Array.from({ length: n }, () => `<div class="mp-skel-row"><i></i><span><b></b><b></b></span></div>`).join("")}</div>`;
-const MP_COUNT_SEL = ".stat-value,.mb-counter-num,.mb-count-num,.pm-kpi b,.ib-stat b,.ob-summary b,.cl-stats b,.rc-hero-amount,.rc-big,.td-ring-num b,.pr-hero h2 b,.pr-player-stats b";
+const MP_COUNT_SEL = ".stat-value,.mb-counter-num,.mb-count-num,.pm-kpi b,.ib-stat b,.ob-summary b,.cl-stats b,.rc-hero-amount,.rc-big,.td-mtg b,.pr-hero h2 b,.pr-player-stats b";
 const mpReduced = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function mpCountUp(root){
   if (!root || mpReduced()) return;
@@ -13452,7 +13452,7 @@ function tdDayHtml(){
   const calNote = tdCal.ok ? `<p class="tdx-calnote">${TD_G_SVG}Includes your Google Calendar</p>`
     : tdCal.ok === false && tdCal.reason === "error" ? `<p class="tdx-calnote warn">Couldn't read your Google Calendar just now.</p>` : "";
   return `<section class="tdx-panel">
-    <header><b>Your day</b><span>${ms.length ? `${left} meeting${left === 1 ? "" : "s"} to go` : ""}</span></header>
+    <header><b>Your day</b></header>
     ${ms.length ? `<ol class="tdx-tl">${rows}</ol>` : `<p class="tdx-empty">${tdCal.loading && !tdCal.at ? "Checking your calendar…" : "No meetings today."}</p>`}
     ${calNote}
   </section>`;
@@ -13553,10 +13553,10 @@ function renderToday(){
   const done = Math.max(tdDoneCount(), doneList.length), total = done + urgent, pct = total ? done / total : 1;
   const wasOpen = !!root.querySelector(".tdl-done[open]");
   // The header (waves, greeting, ring) is built once so the waves keep flowing; the rest redraws.
-  if (!root.querySelector(".td-hero-day") || !root.querySelector(".tdx-grid + .wl-wrap") || !root.querySelector("#pr-root") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
+  if (!root.querySelector(".td-mtg") || !root.querySelector(".tdx-grid + .wl-wrap") || !root.querySelector("#pr-root") || root.querySelector(".td-quick") || root.querySelector(".tdx-chips")){
     root.innerHTML = `<section class="td-hero"><canvas class="td-waves" aria-hidden="true"></canvas>
       <div class="td-hero-in"><div class="td-hero-text"><p class="td-date"></p><h2></h2><p class="td-sum"></p></div>
-        <div class="td-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="td-ring-bg" cx="60" cy="60" r="52"/><circle class="td-ring-fg" cx="60" cy="60" r="52"/></svg><div class="td-ring-num"><b></b><span></span></div></div>
+        <div class="td-mtg" aria-label="Today's meetings"><div><b data-td-mtg-left>0</b><span>to go</span></div><i></i><div><b data-td-mtg-done>0</b><span>done today</span></div></div>
         <div class="td-hero-day"></div></div>
     </section><div class="tdx-grid"><div class="tdx-main"><div id="pr-root" class="pr-in-today"></div><div class="tdx-list"></div></div><aside class="tdx-side"></aside></div><div class="wl-wrap"></div>`;
     if (window.mpWaves) tdWaves = window.mpWaves(root.querySelector(".td-waves"), { dim: true });
@@ -13564,11 +13564,12 @@ function renderToday(){
   root.querySelector(".td-date").textContent = dateLine;
   root.querySelector(".td-hero h2").textContent = `${hello}${first ? `, ${first}` : ""}`;
   root.querySelector(".td-sum").innerHTML = urgent ? `<b>${urgent}</b> thing${urgent === 1 ? "" : "s"} left to tick off${done ? ` · <b>${done}</b> done` : ""}` : (done ? `All done - <b>${done}</b> ticked off today` : "You're all caught up.");
-  const C = 2 * Math.PI * 52, ring = root.querySelector(".td-ring");
-  ring.querySelector(".td-ring-fg").style.strokeDasharray = `${C * pct} ${C}`;
-  ring.classList.toggle("full", !urgent);
-  ring.querySelector(".td-ring-num b").textContent = urgent ? `${done}/${total}` : "✓";
-  ring.querySelector(".td-ring-num span").textContent = urgent ? "done today" : "all clear";
+  // Meetings, not tasks, in the banner (Rocky, 2 Dec 2026): to go, and done once a meeting's time has passed.
+  { const nowMs = Date.now(), todayStr = nzDayStr(new Date()), ms = tdSchedule().filter(x => nzDayStr(new Date(x.t)) === todayStr);
+    const mDone = ms.filter(x => x.t + 15 * 60e3 <= nowMs).length;
+    root.querySelector("[data-td-mtg-left]").textContent = ms.length - mDone;
+    root.querySelector("[data-td-mtg-done]").textContent = mDone; }
+  void pct;
   // Folded to one line by default - it's low priority now (Rocky, 1 Dec 2026); the arrow opens it.
   const tdlOpen = (() => { try { return localStorage.getItem("mp_tdl_open") === "1"; } catch { return false; } })();
   root.querySelector(".tdx-list").innerHTML = open.length || doneList.length ? `<section class="tdl${tdlOpen ? "" : " shut"}">
