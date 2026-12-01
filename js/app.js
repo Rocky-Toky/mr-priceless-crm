@@ -13079,6 +13079,22 @@ function stNamePop(payerKey){
     if (state.page === "today") renderToday();
   });
 }
+// Money fits the window (Rocky, 2 Dec 2026: "don't make the entire page scroll down - just make the
+// parts that need to"): on computers the Every client and Latest payments lists scroll inside themselves.
+function stFit(){
+  const pg = document.getElementById("page-receipts"), cols = pg?.querySelector(".st-cols");
+  if (!cols || !pg.classList.contains("active")) return;
+  const lists = [...cols.querySelectorAll(".st-list, .st-feed")];
+  lists.forEach(l => { l.style.maxHeight = ""; });
+  if (innerWidth <= 1000 || pg.classList.contains("st-manual") || !pg.classList.contains("st-on")) return;
+  const pad = parseFloat(getComputedStyle(document.querySelector(".main") || document.body).paddingBottom) || 24;
+  lists.forEach(l => {
+    const card = l.closest(".st-card"), r = l.getBoundingClientRect(), below = card ? card.getBoundingClientRect().bottom - r.bottom : 0;
+    const room = innerHeight - (r.top + window.scrollY) - below - pad - 4;
+    l.style.maxHeight = Math.max(220, Math.floor(room)) + "px";
+  });
+}
+window.addEventListener("resize", () => stFit());
 function stRenderPanel(){
   const el = $("#rc-stripe");
   if (!el) return;
@@ -13086,6 +13102,9 @@ function stRenderPanel(){
   el.innerHTML = stPanelHtml();
   // Stripe-first: once it's connected, the Stripe summary is the page and manual receipts fold away.
   document.getElementById("page-receipts")?.classList.toggle("st-on", !!stData?.status?.connected && !stErr);
+  requestAnimationFrame(stFit);
+  const pgR = document.getElementById("page-receipts");
+  if (pgR && !pgR.dataset.stFitObs){ pgR.dataset.stFitObs = "1"; new MutationObserver(() => requestAnimationFrame(stFit)).observe(pgR, { attributes: true, attributeFilter: ["class"] }); }
   if (el.dataset.stWired) return;
   el.dataset.stWired = "1";
   el.addEventListener("click", async (e) => {
