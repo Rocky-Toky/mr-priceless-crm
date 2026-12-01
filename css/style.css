@@ -6941,7 +6941,7 @@ body.main-nav .page .page-header .hw-edit-btn{flex-shrink:0;}
 .plx-c-foot > .plx-note,.plx-c-foot > .plx-val{flex:none;}
 /* the search bar sits above this page, so the board is that much shorter */
 @media (min-width:821px) and (min-height:560px){
-  body.main-nav #page-plastering-leads.fit-page.active{height:calc(100vh - 152px - var(--inbox-bar, 0px));}
+  body.main-nav #page-plastering-leads.fit-page.active{height:calc(100vh - 156px - var(--inbox-bar, 0px));}
 }
 .plx-board{grid-template-columns:repeat(5,minmax(210px,1fr));}
 .plx-c-foot > .plx-stale{flex:none;}
@@ -8061,3 +8061,28 @@ body.wl-locked{overflow:hidden;}
 @media (max-width:1100px){ #page-onboarding .page-header{flex-wrap:wrap;} .obh-hvids{order:3;flex-basis:100%;flex-wrap:wrap;} }
 @media (max-width:520px){ .obh-hv{flex:1 1 100%;} }
 #page-onboarding .page-header .obh-hv-copy{border:0 !important;background:none !important;box-shadow:none !important;padding:0 !important;min-height:0;height:auto;}
+/* Your day: clearer cards that wrap, never scroll sideways (Rocky, 1 Dec 2026) */
+.td-hero-day .tdx-tl{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;padding:0;}
+.td-hero-day .tdx-tl li.past,.td-hero-day .tdx-tl li.tdx-now{display:none;}
+.td-hero-day .tdx-tl li{flex:1 1 150px;max-width:230px;background:rgba(255,248,230,.13);border:1px solid rgba(232,196,104,.38);box-shadow:0 4px 14px rgba(0,0,0,.25);transition:transform .2s ease,box-shadow .2s ease;}
+.td-hero-day .tdx-tl li:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(0,0,0,.35),0 0 0 1px rgba(232,196,104,.5);}
+.td-hero-day .tdx-tl li time{color:var(--gold-bright);font-size:14px;font-weight:900;}
+.td-hero-day .tdx-tl li .tdx-tl-what b{color:#fff;}
+.td-hero-day .tdx-tl li .tdx-tl-what small{color:rgba(255,244,220,.82);}
+.td-hero-day .tdx-tl li.next{background:linear-gradient(135deg,#f6d77f,#d3a03a);border-color:#f6d77f;box-shadow:0 0 22px rgba(240,200,100,.45);animation:tdNextGlow 2.6s ease-in-out infinite;}
+.td-hero-day .tdx-tl li.next :is(time,.tdx-tl-what b){color:#17130a;}
+.td-hero-day .tdx-tl li.next .tdx-tl-what small{color:rgba(23,19,10,.72);}
+.td-hero-day .tdx-tl li.next .tdx-join{background:#17130a;color:var(--gold-bright);}
+.td-hero-day .tdx-tl li.next .tdx-open{border-color:rgba(23,19,10,.35);color:#17130a;}
+.td-hero-day .tdx-more-li{cursor:pointer;display:flex !important;flex-direction:column;justify-content:center;max-width:130px !important;flex:0 0 auto !important;}
+.td-hero-day .tdx-more-li b{color:var(--gold-bright);font-size:14px;}
+.td-hero-day .tdx-more-li small{color:rgba(255,244,220,.7);font-size:12px;}
+@keyframes tdNextGlow{0%,100%{box-shadow:0 0 14px rgba(240,200,100,.35);}50%{box-shadow:0 0 28px rgba(240,200,100,.7);}}
+@media (prefers-reduced-motion:reduce){ .td-hero-day .tdx-tl li.next{animation:none;} }
+/* Your day: one row, no scrollbar, bigger clearer text (Rocky, 2 Dec 2026) */
+.td-hero-day .tdx-tl{flex-wrap:nowrap;overflow:hidden;}
+.td-hero-day .tdx-tl li{flex:1 1 0;min-width:0;max-width:260px;padding:10px 12px;}
+.td-hero-day .tdx-tl li .tdx-tl-what b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14.5px;line-height:1.25;}
+.td-hero-day .tdx-tl li .tdx-tl-what b svg{vertical-align:-2px;}
+.td-hero-day .tdx-tl li .tdx-tl-what small{font-size:12px;}
+.td-hero-day .tdx-tl li time{font-size:15px;}
