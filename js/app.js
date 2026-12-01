@@ -17855,8 +17855,8 @@ async function plLoadSpend(){
     if (!plSpend.length){ const d = new Date(); plSpend = Array.from({ length: d.getDate() }, (_, i) => ({ business: "plastering", day: plDayKey(new Date(d.getFullYear(), d.getMonth(), i + 1)), cost: 18 + (i * 7) % 15, updated_at: new Date(Date.now() - 40 * 60e3).toISOString() })); }
     return;
   }
-  const since = new Date(); since.setMonth(since.getMonth() - 13);
-  const { data, error } = await supabase.from("trade_ad_spend").select("business,day,cost,updated_at").gte("day", plDayKey(since)).limit(5000);
+  // Every day ever (Total profit is lifetime) - one row per business per day, so this stays small.
+  const { data, error } = await supabase.from("trade_ad_spend").select("business,day,cost,updated_at").order("day", { ascending: false }).limit(20000);
   if (!error) plSpend = data || [];
 }
 const plDayKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
@@ -18195,12 +18195,18 @@ function renderPlasteringLeads(){
   const noMargin = paidMonth.filter(l => l.job_value && plMarginOf(l) == null).length;
   const grossProfit = paidMonth.reduce((n, l) => n + (plProfitOf(l) || 0), 0);
   const spend = plSpendMonth(month), profit = grossProfit - spend.cost;
+  // Total profit (Rocky, 1 Dec 2026: "change the open pipeline bit to say total profit which should be the
+  // lifetime profit ... put this right at the end"): every paid job's margin, less all Google ad spend.
+  const paidAll = of("paid");
+  const lifeGross = paidAll.reduce((n, l) => n + (plProfitOf(l) || 0), 0);
+  const lifeSpend = plSpend.filter(r => plBizPick === "all" || r.business === plBizPick).reduce((n, r) => n + (Number(r.cost) || 0), 0);
+  const lifeProfit = lifeGross - lifeSpend, lifeNoMargin = paidAll.filter(l => l.job_value && plMarginOf(l) == null).length;
   const kpis = [
     ["gold", "To call", String(toCall), toCall ? `new enquir${toCall === 1 ? "y" : "ies"} waiting` : "all caught up"],
-    ["", "Open pipeline", plMoney(sum(open)), `${open.length} lead${open.length === 1 ? "" : "s"} quoted or accepted`],
     ["green", "Paid this month", plMoney(sum(paidMonth)), `${paidMonth.length} job${paidMonth.length === 1 ? "" : "s"} paid`],
     ["ads", "Google ads this month", spend.synced ? plMoney(spend.cost) : "-", spend.synced ? `synced ${spend.ago}` : "not syncing yet - tap to set up"],
     [profit < 0 ? "red" : "green", "Profit this month", (profit < 0 ? "-" : "") + plMoney(Math.abs(profit)), noMargin ? `${noMargin} paid job${noMargin === 1 ? "" : "s"} need a margin` : `margin ${plMoney(grossProfit)} less ads`],
+    [lifeProfit < 0 ? "red" : "green", "Total profit", (lifeProfit < 0 ? "-" : "") + plMoney(Math.abs(lifeProfit)), lifeNoMargin ? `${lifeNoMargin} paid job${lifeNoMargin === 1 ? "" : "s"} need a margin` : `all time · ${paidAll.length} job${paidAll.length === 1 ? "" : "s"} paid, less ${plMoney(lifeSpend)} ads`],
   ];
   const gear = plSettings?.alert_phone ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>` : "Set up lead texts";
   const empty = (k) => `<p class="plx-empty">${q ? "No matches" : k === "new" ? "No new enquiries - nice." : "Drag a lead here"}</p>`;
