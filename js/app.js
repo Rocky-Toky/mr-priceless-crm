@@ -6430,30 +6430,25 @@ function renderClientPortal(c){
   if (users === undefined){ el.innerHTML = `<div class="cl-panel-head cp-panel-head"><h3>Client portal</h3></div>${mpSkel(2)}`; loadPortalUsers(c.id).then(() => { if ($("#cp-portal")?.dataset.id === c.id) renderClientPortal(c); }); return; }
   const mine = state.portalLink?.client_id === c.id ? state.portalLink : null;
   const seen = (u) => { if (!u.last_seen_at) return "hasn't signed in yet"; const a = lqAgo(Date.now() - new Date(u.last_seen_at)); return a === "just now" ? "last in just now" : `last in ${a} ago`; };
+  // Cleaned up (Rocky, 2 Dec 2026: "super ugly - remove what can be removed"): no explainer text, logins as
+  // simple rows, one tidy add-a-login form, and Activity only once there is some.
+  const biz = escapeHtml(lqBizName(c) || "this client");
   el.innerHTML = `
-    <div class="cl-panel-head cp-panel-head"><h3>Client portal</h3><a class="btn ghost sm" href="portal/?client=${escapeHtml(c.id)}" target="_blank" rel="noopener">See what they see</a></div>
-    <p class="cpp-p">Their own app: every lead with what they put on the form (best ones first), one tap to call or text, their ads and their account with us. They never see the CRM.</p>
-    <!-- Every lead goes to the client now (24 Nov 2026): no who-calls switch, no rules. -->
-    <div class="cpp-mode" hidden>
-      <label class="${c.lead_client_calls ? "" : "on"}"><input type="radio" name="cpp-mode" value="us"${c.lead_client_calls ? "" : " checked"}><b>Our team</b><span>Leads go in the Lead Follow Up call queue as soon as they come in.</span></label>
-      <label class="${c.lead_client_calls ? "on" : ""}"><input type="radio" name="cpp-mode" value="client"${c.lead_client_calls ? " checked" : ""}><b>${escapeHtml(lqBizName(c) || "They")} call them</b><span>Leads that pass the rules below go to their portal with a phone alert. Didn't answer? It comes back to them the next day, then a week later for a last try. Leads stay with them - nothing comes to our call queue unless they pass it to us.</span></label>
-    </div>
-    <p class="cpp-p">Every lead goes to their app to call. Didn't answer? It comes back the next day, then a week later, then moves to Nurture.</p>
+    <div class="cpp2-head"><div><h3>Their app</h3><span>${users.length ? `${users.length} login${users.length === 1 ? "" : "s"}` : "No login yet"}</span></div><a class="btn ghost sm" href="portal/?client=${escapeHtml(c.id)}" target="_blank" rel="noopener">Live Demo ↗</a></div>
     ${cppPipelineHtml(c)}
-    <h4 class="cpp-h">Logins</h4>
-    ${users.error ? `<p class="cpp-p cpp-err">${escapeHtml(users.error)}</p>` : users.length ? `<ul class="cpp-users">${users.map(u => `<li><div><b>${escapeHtml(u.name || u.email)}</b><span>${u.name ? escapeHtml(u.email) + " · " : ""}${escapeHtml(seen(u))}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""} · ${u.devices ? `phone alerts on ${u.devices} device${u.devices === 1 ? "" : "s"}` : "no phone alerts yet"}${u.notify_new_leads ? " · new lead emails" : ""}</span></div>
-      <button type="button" class="btn ghost sm" data-cpp="resend" data-email="${escapeHtml(u.email)}" data-name="${escapeHtml(u.name || "")}" data-phone="${escapeHtml(u.phone || "")}">Send a new link</button>
-      ${u.phone ? `<button type="button" class="btn ghost sm" data-cpp="test-text" data-uid="${escapeHtml(u.id)}">Send a test text</button>` : ""}
-      <button type="button" class="btn ghost sm cpp-x" data-cpp="remove" data-uid="${escapeHtml(u.id)}" data-email="${escapeHtml(u.email)}">Remove</button></li>`).join("")}</ul>` : `<p class="cpp-p">Nobody from ${escapeHtml(lqBizName(c) || "this client")} has a login yet.</p>`}
+    ${users.error ? `<p class="cpp2-err">${escapeHtml(users.error)}</p>` : users.length ? `<ul class="cpp2-users">${users.map(u => `<li><span class="cpp2-av">${escapeHtml((u.name || u.email || "?").slice(0, 1).toUpperCase())}</span><div><b>${escapeHtml(u.name || u.email)}</b><small>${u.name ? escapeHtml(u.email) + " · " : ""}${escapeHtml(seen(u))}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""}</small></div>
+      <details class="cpp2-more"><summary aria-label="Login options">•••</summary><div>
+        <button type="button" data-cpp="resend" data-email="${escapeHtml(u.email)}" data-name="${escapeHtml(u.name || "")}" data-phone="${escapeHtml(u.phone || "")}">Send a new link</button>
+        ${u.phone ? `<button type="button" data-cpp="test-text" data-uid="${escapeHtml(u.id)}">Send a test text</button>` : ""}
+        <button type="button" class="danger" data-cpp="remove" data-uid="${escapeHtml(u.id)}" data-email="${escapeHtml(u.email)}">Remove login</button></div></details></li>`).join("")}</ul>` : ""}
     ${mine ? `<div class="cpp-link"><b>The email didn't go${mine.why ? ` (${escapeHtml(mine.why)})` : ""}.</b> Text or email them this link instead - it lets them choose a password, works once, for an hour:
       <input type="text" readonly value="${escapeHtml(mine.link)}"><button type="button" class="btn gold sm" data-cpp="copy-link">Copy link</button></div>` : ""}
-    <form class="cpp-add" autocomplete="off">
-      <input type="text" name="name" placeholder="Their first name" aria-label="Their first name">
-      <input type="email" name="email" placeholder="Their email" aria-label="Their email" required>
-      <input type="tel" name="phone" placeholder="Their mobile (for texts)" aria-label="Their mobile">
-      <button type="submit" class="btn gold">Give them a login</button>
+    <form class="cpp-add cpp2-add" autocomplete="off" title="They get an email to choose a password">
+      <input type="text" name="name" placeholder="First name" aria-label="Their first name">
+      <input type="email" name="email" placeholder="Email" aria-label="Their email" required>
+      <input type="tel" name="phone" placeholder="Mobile (for texts)" aria-label="Their mobile">
+      <button type="submit" class="btn gold">${users.length ? "Add a login" : `Give ${biz} a login`}</button>
     </form>
-    <p class="cpp-p cpp-small">They get an email to choose a password, then sign in at <b>${escapeHtml(location.origin + location.pathname.replace(/[^/]*$/, ""))}portal/</b></p>
     ${cppActivityHtml(c)}`;
   if (state.portalActivity[c.id] === undefined) loadPortalActivity(c.id).then(() => { if ($("#cp-portal")?.dataset.id === c.id) renderClientPortal(c); });
 }
@@ -6519,7 +6514,7 @@ function cppActivityHtml(c){
   const head = `<h4 class="cpp-h cpp-act-h">Activity in their app <button type="button" class="btn ghost sm" data-cpp="act-refresh">Refresh</button></h4>`;
   if (list === undefined || list === null) return head + mpSkel(2);
   if (list.error) return head + `<p class="cpp-p cpp-err">${escapeHtml(list.error)}</p>`;
-  if (!list.length) return head + `<p class="cpp-p">Nothing yet. Every lead they open, call, move or add a note to will show here, with who did it.</p>`;
+  if (!list.length) return "";
   const people = [...new Set(list.map(a => cppActWho(a, biz)))];
   const pick = people.includes(state.cppActWho[c.id]) ? state.cppActWho[c.id] : "";
   const rows = list.filter(a => !pick || cppActWho(a, biz) === pick);
@@ -6535,7 +6530,7 @@ function cppActivityHtml(c){
   return head + `<div class="cpp-act-bar"><label>Show <select data-cpp-act="who"><option value="">Everyone</option>${people.map(p => `<option${p === pick ? " selected" : ""}>${escapeHtml(p)}</option>`).join("")}</select></label><span>${rows.length} action${rows.length === 1 ? "" : "s"}${list.length >= 500 ? " (latest 500)" : ""}</span></div>
     <ul class="cpp-act">${out}</ul>
     ${rows.length > more ? `<button type="button" class="btn ghost sm cpp-act-more" data-cpp="act-more">Show more</button>` : ""}
-    <p class="cpp-p cpp-small">Names show from 17 Nov 2026. Anything before that shows as "Someone at ${escapeHtml(biz)}".</p>`;
+    `;
 }
 // Their pipeline in the portal (client_leads.client_stage, sql/113), so we can see how they're getting on.
 const CPP_STAGES = [["new", "New"], ["no_answer", "Didn't answer"], ["nurture", "Nurture"], ["call_scheduled", "Call scheduled"], ["site_visit", "Site visit"], ["quote_to_send", "Quote to send"], ["quote_sent", "Quote sent"], ["won", "Won"], ["lost", "Lost"], ["not_qualified", "Not qualified"]];
@@ -7321,8 +7316,11 @@ function onbProgress(c){
   const phases = onbPhases(c);
   const done = phases.reduce((t, p) => t + p.done, 0), total = phases.reduce((t, p) => t + p.total, 0);
   const cur = phases.findIndex(p => !p.complete);
-  const current = cur === -1 ? phases.length - 1 : cur;
-  const next = cur === -1 ? null : phases[cur].steps.find(s => !onbStepDone(c, s));
+  // A stage they were dragged to on the Onboarding board wins (Rocky, 2 Dec 2026: "these should be drag and drop able").
+  const pick = Number((c.onboarding_progress || {}).onb_phase);
+  const current = Number.isInteger(pick) && pick >= 0 && pick < phases.length ? pick : cur === -1 ? phases.length - 1 : cur;
+  const nextStep = (i) => phases[i]?.steps.find(s => !onbStepDone(c, s));
+  const next = cur === -1 ? null : (nextStep(current) || nextStep(cur));
   return { phases, done, total, pct: total ? Math.round(done / total * 100) : 100, current, allDone: cur === -1, next };
 }
 const onbFirst = (c) => {
@@ -7380,14 +7378,37 @@ function renderOnboarding(){
   const sorted = clients.slice().sort((a, b) => rank(a) - rank(b) || st(b).ls.daysIn - st(a).ls.daysIn);
   const cols = ONB_PHASES.map((ph, i) => {
     const list = sorted.filter(c => st(c).op.current === i);
-    return `<section class="obh-col${list.length ? "" : " empty"}" style="--pc:${ONB_PHASE_COLORS[i]}">
+    return `<section class="obh-col${list.length ? "" : " empty"}" data-onb-col="${i}" style="--pc:${ONB_PHASE_COLORS[i]}">
       <header><span class="obh-num">${i + 1}</span><div><b>${escapeHtml(ph.label)}</b><small>${escapeHtml(ph.blurb)}</small></div><em>${list.length}</em></header>
       <div class="obh-cards">${list.map(c => obhCardHtml(c, st(c))).join("") || `<p class="obh-none">Nobody here</p>`}</div>
     </section>`;
-  }).join("") + `<section class="obh-col obh-live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}">
+  }).join("") + `<section class="obh-col obh-live" data-onb-col="live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}">
       <header><span class="obh-num">✓</span><div><b>Live</b><small>Ads on. Press Move to Live on their card and they leave Onboarding for the Clients board.</small></div></header>
     </section>`;
   board.className = "obh";
+  if (!board.dataset.dragWired){
+    board.dataset.dragWired = "1";
+    let dragId = null;
+    board.addEventListener("dragstart", (e) => { const card = e.target.closest?.("[data-onb-drag]"); if (!card) return; dragId = card.dataset.onbDrag; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragId); } catch {} requestAnimationFrame(() => card.classList.add("obh-dragging")); board.classList.add("obh-is-dragging"); });
+    board.addEventListener("dragend", () => { dragId = null; board.classList.remove("obh-is-dragging"); board.querySelectorAll(".obh-dragging,.obh-over").forEach(x => x.classList.remove("obh-dragging", "obh-over")); });
+    board.addEventListener("dragover", (e) => { const col = e.target.closest?.("[data-onb-col]"); if (!col || !dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; board.querySelectorAll(".obh-over").forEach(x => x !== col && x.classList.remove("obh-over")); col.classList.add("obh-over"); });
+    board.addEventListener("dragleave", (e) => { const col = e.target.closest?.("[data-onb-col]"); if (col && !col.contains(e.relatedTarget)) col.classList.remove("obh-over"); });
+    board.addEventListener("drop", async (e) => {
+      const col = e.target.closest?.("[data-onb-col]"); if (!col || !dragId) return;
+      e.preventDefault();
+      const c = state.clients.find(x => x.id === dragId); dragId = null;
+      board.querySelectorAll(".obh-over").forEach(x => x.classList.remove("obh-over"));
+      if (!c) return;
+      if (col.dataset.onbCol === "live") return finishOnboarding(c);
+      const i = Number(col.dataset.onbCol);
+      if (onbProgress(c).current === i) return;
+      const now = new Date().toISOString();
+      const op = { ...(c.onboarding_progress || {}), onb_phase: i, touched_at: now };
+      c.onboarding_progress = op;
+      renderOnboarding();
+      await DataLayer.update("clients", c.id, { onboarding_progress: op, updated_at: now });
+    });
+  }
   // The two client videos sit small in the dark header (Rocky, 1 Dec 2026: "in a day to day it just takes space").
   const hv = $("#onb-hvids");
   if (hv) hv.innerHTML = ["pre", "post"].map(k => { const v = ONB_VIDEOS[k];
@@ -7405,7 +7426,7 @@ function obhCardHtml(c, { ls, op }){
   const ready = op.allDone || ls.launched;
   const vchip = (k) => { const v = ONB_VIDEOS[k], sent = !!p[v.key];
     return `<span class="obh-vchip${sent ? " sent" : ""}" title="${escapeHtml(v.label)}${sent ? " sent" : " not sent yet"}">${ONB_PLAY_SVG}${k === "pre" ? "Pre" : "Post"}${sent ? " ✓" : ""}</span>`; };
-  return `<article class="obh-card ${tone}" role="button" tabindex="0" data-action="view-client" data-id="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
+  return `<article class="obh-card ${tone}" role="button" tabindex="0" draggable="true" data-onb-drag="${c.id}" data-action="view-client" data-id="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
     <div class="obh-card-top">
       <div class="obh-ringwrap">${onbRingSvg(op.pct, 46, 5)}<b>${op.pct}%</b></div>
       <div class="obh-id"><b>${escapeHtml(c.name)}</b><small>Day ${ls.daysIn + 1}${a ? ` · ${escapeHtml(a.label)}` : ""}</small></div>
@@ -7573,13 +7594,8 @@ function onbChecklistHtml(c, inline = false){
         <div class="obc-ring">${onbRingSvg(op.pct, 92, 8)}<div><b>${op.pct}%</b><small>${op.done} of ${op.total}</small></div></div>
         <div class="obc-head">
           <span class="obc-eyebrow">Onboarding · day ${launchState(c).daysIn + 1}</span>
-          <h3>${op.allDone ? "All set - ready to go live" : `Up to: ${escapeHtml(op.phases[op.current].label)}`}</h3>
-          <p>${op.allDone ? "Every step's ticked off. Move them to Live and they'll come off Onboarding." : op.next ? `Next: ${escapeHtml(op.next.label)}` : ""}</p>
-          <div class="obc-acts">
-            <button type="button" class="btn ${op.allDone ? "gold" : "ghost"} sm" data-action="onb-finish" data-id="${c.id}">Move to Live →</button>
-            <button type="button" class="btn ghost sm" data-action="onb-pack" data-id="${c.id}">Welcome pack</button>
-            ${inline ? "" : `<button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button>`}
-          </div>
+          <h3>${escapeHtml(c.name || "")}</h3>
+          ${inline ? "" : `<div class="obc-acts"><button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button></div>`}
         </div>
       </section>
       <nav class="obc-steps" aria-label="Onboarding phases">${stepper}</nav>
