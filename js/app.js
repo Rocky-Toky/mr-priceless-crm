@@ -13009,7 +13009,8 @@ function stPanelHtml(){
   // Who paid: their client, else the name / email on the payment, else what it was for.
   const payerOf = (p) => payers.find(y => y.pays.includes(p));
   const payerName = (p) => { const x = payerOf(p); return x ? stPayerLabel(x) : (p.customer_name || p.customer_email || (p.description ? `Card payment - ${p.description}` : "Card payment (no name on it)")); };
-  const nameBtn = (x) => x ? `<button type="button" class="st-name-btn${x.alias || x.client ? "" : " ask"}" data-st-name="${escapeHtml(x.key)}" title="Who's this? Name them once and every payment from them shows it">${x.alias || x.client ? "✎" : "Name them"}</button>` : "";
+  // Only payers with no name get the Name them button (Rocky, 2 Dec 2026).
+  const nameBtn = (x) => x && !(x.alias || x.client || (x.name && String(x.name).trim())) ? `<button type="button" class="st-name-btn${x.alias || x.client ? "" : " ask"}" data-st-name="${escapeHtml(x.key)}" title="Who's this? Name them once and every payment from them shows it">${x.alias || x.client ? "✎" : "Name them"}</button>` : "";
   return `<div class="st-hero">
       <div class="st-hero-main">
         <div class="st-eyebrow">Stripe · synced ${escapeHtml(stAgo(s.last_ok_at))}${s.last_error ? ` · <em class="st-err">${escapeHtml(s.last_error)}</em>` : ""}</div>
@@ -13103,12 +13104,17 @@ function stFit(){
   const lists = [...cols.querySelectorAll(".st-list, .st-feed")];
   lists.forEach(l => { l.style.maxHeight = ""; });
   if (innerWidth <= 1000 || pg.classList.contains("st-manual") || !pg.classList.contains("st-on")) return;
-  const pad = parseFloat(getComputedStyle(document.querySelector(".main") || document.body).paddingBottom) || 24;
+  // Fit inside the page box itself (a no-scroll page), so neither the window nor the page scrolls.
+  const pr = pg.getBoundingClientRect(), padB = parseFloat(getComputedStyle(pg).paddingBottom) || 0;
+  const bottom = pg.scrollHeight > pg.clientHeight + 1 || getComputedStyle(pg).overflowY !== "visible" ? pr.top + pg.clientHeight - padB : innerHeight - (parseFloat(getComputedStyle(document.querySelector(".main") || document.body).paddingBottom) || 24);
   lists.forEach(l => {
     const card = l.closest(".st-card"), r = l.getBoundingClientRect(), below = card ? card.getBoundingClientRect().bottom - r.bottom : 0;
-    const room = innerHeight - (r.top + window.scrollY) - below - pad - 4;
-    l.style.maxHeight = Math.max(220, Math.floor(room)) + "px";
+    l.style.maxHeight = Math.max(110, Math.floor(bottom - r.top + pg.scrollTop - below - 2)) + "px";
   });
+  // Anything still sticking out (margins under the cards) comes off the lists too.
+  const over = pg.scrollHeight - pg.clientHeight;
+  if (over > 0) lists.forEach(l => { l.style.maxHeight = Math.max(110, parseFloat(l.style.maxHeight) - over) + "px"; });
+  pg.scrollTop = 0;
 }
 window.addEventListener("resize", () => stFit());
 function stRenderPanel(){
