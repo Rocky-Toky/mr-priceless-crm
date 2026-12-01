@@ -8142,3 +8142,8 @@ body.wl-locked{overflow:hidden;}
   .wlx-list{width:100%;}
   .wlx-list li{grid-template-columns:10px minmax(70px,110px) minmax(0,1fr) 46px 34px;gap:8px;font-size:13px;}
 }
+.st-cols .st-list,.st-cols .st-feed{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+/* No-scroll pages fit exactly in the one menu (main padding is 30 + 48), so the page itself never scrolls a couple of pixels */
+@media (min-width:821px) and (min-height:560px){
+  body.main-nav .page.fit-page.active{height:calc(100vh - 78px - var(--inbox-bar, 0px));}
+}
