@@ -1810,6 +1810,9 @@ const MAIN_NAV = [
   // them (Clients, Ads), call their leads (Lead calls, with Plastering as a tab), then money, how-tos and the team.
   { key: "today", label: "Today", icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     pages: [["today", "Today"]] }, // just the list for today (Rocky, 13 Nov 2026)
+  // The business priority list, with each of your own lists (Max, 1 Dec 2026).
+  { key: "priorities", label: "Priorities", icon: '<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+    pages: [["priorities", "Priorities"]] },
   // Rocky's clear-out (25 Nov 2026): 6 sections. Ads this month + Reports are one "This month" page,
   // onboarding sits on the client board, and lead calling (leads now go to the clients' app)
   // folds under Clients > More. Off-menu pages still open from the search bar.
@@ -8724,7 +8727,7 @@ function setupHowWeWork(){
    mpCelebrate: a gold burst + message for the big wins (a meeting booked).
    Page entrance: rows slide in once when a page opens (body.page-entering). */
 const mpSkel = (n = 3) => `<div class="mp-skel" aria-label="Loading">${Array.from({ length: n }, () => `<div class="mp-skel-row"><i></i><span><b></b><b></b></span></div>`).join("")}</div>`;
-const MP_COUNT_SEL = ".stat-value,.mb-counter-num,.mb-count-num,.pm-kpi b,.ib-stat b,.ob-summary b,.cl-stats b,.rc-hero-amount,.rc-big,.td-ring-num b";
+const MP_COUNT_SEL = ".stat-value,.mb-counter-num,.mb-count-num,.pm-kpi b,.ib-stat b,.ob-summary b,.cl-stats b,.rc-hero-amount,.rc-big,.td-ring-num b,.pr-hero h2 b,.pr-player-stats b";
 const mpReduced = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function mpCountUp(root){
   if (!root || mpReduced()) return;
@@ -13501,10 +13504,417 @@ function renderToday(){
     </section>`
     : `<div class="td-clear"><div class="td-trophy" aria-hidden="true">★</div><b>All clear</b><span>Nothing's due right now. New things land here the moment they're due.</span></div>`;
   // tdDashSync(root); - the dashboard row is off for now (Rocky, 26 Nov 2026); the code stays for later.
-  root.querySelector(".tdx-side").innerHTML = tdDayHtml() + tdSoonHtml();
+  root.querySelector(".tdx-side").innerHTML = prTodayHtml() + tdDayHtml() + tdSoonHtml();
   if (!wlEdit) wlRender(root.querySelector(".wl-wrap"));
   tdCalLoad();
   tdAdsLoad();
+}
+
+/* ───────── Priorities: the business list (Max, 1 Dec 2026) ─────────
+   "add tasks in order of priority for the whole business to a list, and can change the position
+   of tasks priority wise ... click rocky or max to assign it ... we each have our own lists in order
+   of the priority of those items ... make it super duper extremely dopamine maxxed".
+   priorities (sql/143): `rank` orders the business list (lower = higher); each person's list is the
+   open items assigned to them in that same order, so moving one in your own list moves it in the
+   business list too (prPlace). Ticking off sets done_at / done_by / done_rank. Points (prXp) are
+   worth more the higher it sat; levels, streaks, combos, a weekly Rocky v Max race, confetti and a
+   chime make it fun. Your top 3 also sit on Today (prTodayHtml). Live via its own channel (pr-live). */
+const PR_PEOPLE = ["rocky", "max"];
+const PR_LEVELS = ["Rookie", "Grinder", "Operator", "Closer", "Machine", "Beast", "Legend", "Mythic", "Godmode"];
+let prItems = null, prPromise = null, prLoadErr = false, prLive = false, prEditId = null, prDragging = false, prPending = false;
+let prView = (() => { try { return localStorage.getItem("mp_pr_view") || "business"; } catch(e){ return "business"; } })();
+let prCombo = { n: 0, at: 0 }, prAddTop = false;
+const prSoundOn = () => { try { return localStorage.getItem("mp_pr_sound") !== "0"; } catch(e){ return true; } };
+const prName = (who) => ASSIGNEES[who]?.label || who || "";
+const prOpen = () => (prItems || []).filter(x => !x.done_at).sort((a, b) => a.rank - b.rank);
+const prMine = (who) => prOpen().filter(x => x.assignee === who);
+const prPos = (id) => prOpen().findIndex(x => x.id === id) + 1;
+const prViewList = (v = prView) => v === "business" ? prOpen() : prMine(v);
+// Points: the higher it sat in the business list, the more it's worth.
+const prXp = (r) => !r ? 10 : r === 1 ? 50 : r <= 3 ? 40 : r <= 5 ? 30 : r <= 10 ? 20 : 10;
+// Level n needs 100 + 200 + ... + 100(n-1) points.
+const prNeed = (lvl) => 50 * lvl * (lvl - 1);
+function prLevel(xp){
+  let lvl = 1; while (xp >= prNeed(lvl + 1)) lvl++;
+  const a = prNeed(lvl), b = prNeed(lvl + 1);
+  return { lvl, name: PR_LEVELS[Math.min(lvl - 1, PR_LEVELS.length - 1)], pct: (xp - a) / (b - a), toNext: b - xp };
+}
+function prWeekStart(){ const t = nzDayStr(); return nzToDate(nzAddDays(t, -((nzDow(t) + 6) % 7)), "00:00").getTime(); }
+function prStats(who){
+  const done = (prItems || []).filter(x => x.done_at && x.done_by === who);
+  const wk = prWeekStart(), today = nzDayStr();
+  const xp = done.reduce((s, x) => s + prXp(x.done_rank), 0);
+  const week = done.filter(x => Date.parse(x.done_at) >= wk);
+  const days = new Set(done.map(x => nzDayStr(new Date(x.done_at))));
+  let d = days.has(today) ? today : nzAddDays(today, -1), streak = 0;
+  while (days.has(d)){ streak++; d = nzAddDays(d, -1); }
+  return { xp, weekXp: week.reduce((s, x) => s + prXp(x.done_rank), 0), weekDone: week.length, today: done.filter(x => nzDayStr(new Date(x.done_at)) === today).length, streak, level: prLevel(xp) };
+}
+function prDemo(){
+  const now = Date.now(), h = 3600e3;
+  const open = [
+    ["Fix the onboarding form so it saves the GHL key", "max", "It drops the key if you tab away"],
+    ["Hire a second appointment setter", "rocky", "Job ad + 3 interviews booked"],
+    ["Case study video with Brett from BB Build", "max", ""],
+    ["New Meta ads for every concreter", "rocky", "3 hooks each"],
+    ["Sort out the Stripe failed payments", null, ""],
+    ["Write the sales script v3", "max", "Use the best calls from this month"],
+    ["Price rise for new clients from January", null, ""],
+    ["Get 5 Google reviews from happy clients", "rocky", ""],
+  ];
+  const rows = open.map(([title, assignee, note], i) => ({ id: "demo-pr-" + i, title, assignee, note, rank: i + 1, created_at: new Date(now - (20 - i) * h).toISOString() }));
+  [["Launch the client app to all clients", "max", 1, 30], ["Set up the half-hour work log", "rocky", 2, 50], ["Clean out old pipeline deals", "max", 3, 75], ["Call every At Risk client", "rocky", 1, 98]]
+    .forEach(([title, who, r, ago], i) => rows.push({ id: "demo-prd-" + i, title, assignee: who, rank: 100 + i, done_at: new Date(now - ago * h).toISOString(), done_by: who, done_rank: r, created_at: new Date(now - 200 * h).toISOString() }));
+  return rows;
+}
+function prLoad(){
+  if (!prPromise) prPromise = prLoadNow().finally(() => { prPromise = null; });
+  return prPromise;
+}
+async function prLoadNow(){
+  if (!IS_CONFIGURED){ if (!prItems) prItems = prDemo(); return; }
+  try {
+    const since = new Date(Date.now() - 400 * 864e5).toISOString();
+    const { data, error } = await supabase.from("priorities").select("*").or(`done_at.is.null,done_at.gte.${since}`).order("rank").limit(3000);
+    if (!error){ prItems = data || []; prLoadErr = false; } else if (prItems === null) prLoadErr = true;
+  } catch(e){ if (prItems === null) prLoadErr = true; }
+  if (!prLive && IS_CONFIGURED){
+    prLive = true;
+    supabase.channel("pr-live").on("postgres_changes", { event: "*", schema: "public", table: "priorities" }, () => {
+      if (prDragging || prEditId){ prPending = true; return; }
+      prLoad().then(prRefresh);
+    }).subscribe();
+  }
+}
+function prRefresh(){
+  if (state.page === "priorities") renderPriorities();
+  else if (state.page === "today") renderToday();
+}
+async function prSave(id, patch){
+  const it = (prItems || []).find(x => x.id === id);
+  if (it) Object.assign(it, patch);
+  if (!IS_CONFIGURED || String(id).startsWith("tmp-")) return true;
+  const { error } = await supabase.from("priorities").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error){ rcToast("Couldn't save that - try again."); prLoad().then(prRefresh); return false; }
+  return true;
+}
+async function prAdd(title, top){
+  const open = prOpen();
+  const rank = !open.length ? 1 : top ? open[0].rank - 1 : open[open.length - 1].rank + 1;
+  const row = { title: title.slice(0, 200), rank, assignee: prView === "business" ? null : prView, created_by: state.user?.email || null };
+  const tmp = { ...row, id: "tmp-" + Date.now(), created_at: new Date().toISOString() };
+  prItems = [...(prItems || []), tmp];
+  if (!IS_CONFIGURED){ tmp.id = "demo-pr-" + Date.now(); return; }
+  const { data, error } = await supabase.from("priorities").insert(row).select().single();
+  if (error){ prItems = prItems.filter(x => x !== tmp); rcToast("Couldn't add that - try again."); return; }
+  Object.assign(tmp, data);
+}
+// Move `id` so it sits just before `beforeId` in the business list (null = the very bottom).
+async function prMove(id, beforeId){
+  const list = prOpen().filter(x => x.id !== id);
+  const i = beforeId ? list.findIndex(x => x.id === beforeId) : list.length;
+  if (i < 0) return;
+  const prev = list[i - 1], next = list[i];
+  let rank = !prev && !next ? 1 : !prev ? next.rank - 1 : !next ? prev.rank + 1 : (prev.rank + next.rank) / 2;
+  if (prev && next && Math.abs(next.rank - prev.rank) < 1e-6){
+    // Ranks got too close: number them all again, 1, 2, 3...
+    const all = [...list]; all.splice(i, 0, prItems.find(x => x.id === id));
+    await Promise.all(all.map((x, n) => x.rank === n + 1 ? null : prSave(x.id, { rank: n + 1 })));
+    return;
+  }
+  await prSave(id, { rank });
+}
+// Put `id` at place `idx` of the list you're looking at (business or your own).
+function prPlace(id, idx, v = prView){
+  const view = prViewList(v).filter(x => x.id !== id);
+  idx = Math.max(0, Math.min(idx, view.length));
+  if (idx < view.length) return prMove(id, view[idx].id);
+  if (v === "business" || !view.length) return prMove(id, null);
+  // After the last one on your list: just after it in the business list.
+  const bus = prOpen().filter(x => x.id !== id), last = view[view.length - 1];
+  const after = bus[bus.findIndex(x => x.id === last.id) + 1];
+  return prMove(id, after ? after.id : null);
+}
+// The dopamine: chime, confetti, floating points, combos, level-ups.
+function prChime(step = 0){
+  if (!prSoundOn()) return;
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const base = 523.25 * Math.pow(2, Math.min(step, 7) / 12);
+    [0, 4, 7, 12].forEach((semi, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * 0.07;
+      o.type = i === 3 ? "triangle" : "sine"; o.frequency.value = base * Math.pow(2, semi / 12);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + (i === 3 ? 0.7 : 0.3));
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.75);
+    });
+    setTimeout(() => ac.close(), 1300);
+  } catch(e){}
+}
+function prConfetti(el, big){
+  if (mpReduced()) return;
+  const r = el.getBoundingClientRect(), box = document.createElement("div");
+  box.className = "pr-confetti" + (big ? " big" : "");
+  box.style.left = `${r.left + r.width / 2}px`; box.style.top = `${r.top + r.height / 2}px`;
+  const cols = ["#d4a843", "#f3d27a", "#2fbf71", "#fff6dc", "#ff9f43", "#7bdcb5"], n = big ? 60 : 30;
+  box.innerHTML = Array.from({ length: n }, (_, i) => {
+    const a = Math.random() * Math.PI * 2, d = (big ? 160 : 70) + Math.random() * (big ? 220 : 110);
+    return `<i style="--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d - (big ? 120 : 60)}px;--r:${Math.random() * 720 - 360}deg;--c:${cols[i % cols.length]};--w:${4 + Math.random() * 6}px;--t:${0.7 + Math.random() * 0.6}s"></i>`;
+  }).join("");
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 1500);
+}
+function prFloat(el, text, cls = ""){
+  if (mpReduced()) return;
+  const r = el.getBoundingClientRect(), f = document.createElement("div");
+  f.className = "pr-float " + cls; f.textContent = text;
+  f.style.left = `${r.left + r.width / 2}px`; f.style.top = `${r.top}px`;
+  document.body.appendChild(f);
+  setTimeout(() => f.remove(), 1400);
+}
+async function prComplete(id, btn){
+  const it = (prItems || []).find(x => x.id === id);
+  if (!it || it.done_at) return;
+  const me = pmMe() || it.assignee || "rocky";
+  const rank = prPos(id), xp = prXp(rank), before = prStats(me).level.lvl;
+  const now = Date.now();
+  prCombo = now - prCombo.at < 3 * 60e3 ? { n: prCombo.n + 1, at: now } : { n: 1, at: now };
+  const row = btn.closest(".pr-row, .prt-row");
+  if (row) row.classList.add("zap");
+  prConfetti(btn, rank === 1);
+  prChime(prCombo.n - 1);
+  prFloat(btn, `+${xp} XP`);
+  if (prCombo.n > 1) setTimeout(() => prFloat(btn, `COMBO ×${prCombo.n}!`, "combo"), 260);
+  if (navigator.vibrate) try { navigator.vibrate(30); } catch(e){}
+  const ok = await prSave(id, { done_at: new Date().toISOString(), done_by: me, done_rank: rank });
+  if (!ok) return;
+  const st = prStats(me), leftMine = it.assignee ? prMine(it.assignee).length : null;
+  setTimeout(() => {
+    prRefresh();
+    if (st.level.lvl > before) mpCelebrate(`Level ${st.level.lvl}: ${st.level.name}!`, `${prName(me)} levelled up`);
+    else if (leftMine === 0) mpCelebrate("List cleared!", `Every one of ${prName(it.assignee)}'s priorities is done`);
+    else if (rank === 1) mpCelebrate("Top priority smashed!", `+${xp} XP`);
+    else if (prCombo.n >= 3) mpCelebrate(`${prCombo.n} in a row!`, "You're on fire");
+  }, row ? 650 : 0);
+}
+async function prUndo(id){
+  await prSave(id, { done_at: null, done_by: null, done_rank: null });
+  prRefresh();
+}
+function prAvatar(who, extra = ""){
+  return `<span class="pr-av ${ASSIGNEES[who]?.cls || ""} ${extra}">${escapeHtml(prName(who)[0] || "?")}</span>`;
+}
+function prPlayerHtml(who, lead){
+  const s = prStats(who), me = pmMe() === who;
+  return `<div class="pr-player${lead ? " lead" : ""}${me ? " me" : ""}">
+    ${lead ? `<span class="pr-crown" title="Ahead this week">👑</span>` : ""}
+    ${prAvatar(who, "big")}
+    <div class="pr-player-in">
+      <div class="pr-player-top"><b>${escapeHtml(prName(who))}${me ? " <small>(you)</small>" : ""}</b><span class="pr-lvl">Lv ${s.level.lvl} · ${escapeHtml(s.level.name)}</span></div>
+      <div class="pr-xpbar" title="${s.level.toNext} XP to level ${s.level.lvl + 1}"><i style="width:${Math.round(s.level.pct * 100)}%"></i></div>
+      <div class="pr-player-stats"><span><b data-count>${s.weekXp}</b> XP this week</span><span class="${s.streak ? "hot" : ""}">${s.streak ? `🔥 <b>${s.streak}</b>-day streak` : "No streak yet"}</span><span><b>${s.today}</b> today</span></div>
+    </div></div>`;
+}
+function prRowHtml(it, n){
+  const v = prView, bus = v === "business", pos = prPos(it.id);
+  if (prEditId === it.id) return `<li class="pr-row edit" data-id="${escapeHtml(it.id)}">
+    <span class="pr-num">${n}</span>
+    <div class="pr-edit"><input class="pr-in" data-pr-title maxlength="200" value="${escapeHtml(it.title)}" placeholder="What needs doing?">
+      <textarea class="pr-in" data-pr-note rows="2" maxlength="1000" placeholder="Any notes (optional)">${escapeHtml(it.note || "")}</textarea>
+      <div class="pr-edit-acts"><button type="button" class="btn gold sm" data-pr-save>Save</button><button type="button" class="btn ghost sm" data-pr-cancel>Cancel</button><button type="button" class="btn ghost sm pr-del" data-pr-del>Delete</button></div></div></li>`;
+  return `<li class="pr-row${n === 1 ? " top" : n <= 3 ? " high" : ""}" data-id="${escapeHtml(it.id)}">
+    <button type="button" class="pr-grip" data-pr-drag aria-label="Drag to move" title="Drag to move">⋮⋮</button>
+    <span class="pr-num">${n === 1 ? `<em>👑</em>` : ""}${n}</span>
+    <button type="button" class="pr-body" data-pr-edit title="Change it">
+      <b>${escapeHtml(it.title)}</b>
+      ${it.note ? `<small>${escapeHtml(it.note)}</small>` : ""}
+      ${!bus ? `<span class="pr-tag">#${pos} on the business list</span>` : ""}
+    </button>
+    <span class="pr-xp-tag" title="Points for ticking it off">+${prXp(pos)}</span>
+    ${bus ? `<span class="pr-who">${PR_PEOPLE.map(w => `<button type="button" class="pr-assign${it.assignee === w ? " on " + (ASSIGNEES[w]?.cls || "") : ""}" data-pr-assign="${w}" aria-pressed="${it.assignee === w}" title="${it.assignee === w ? `Take it off ${prName(w)}` : `Give it to ${prName(w)}`}">${escapeHtml(prName(w))}</button>`).join("")}</span>` : ""}
+    <span class="pr-arrows"><button type="button" data-pr-up aria-label="Move up" ${n === 1 ? "disabled" : ""}>▲</button><button type="button" data-pr-down aria-label="Move down">▼</button></span>
+    <button type="button" class="pr-check" data-pr-done aria-label="Tick it off"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+  </li>`;
+}
+function renderPriorities(){
+  const root = $("#pr-root");
+  if (!root) return;
+  if (prItems === null){
+    root.innerHTML = prLoadErr ? `<div class="pr-empty"><b>Couldn't load the list.</b><button type="button" class="btn ghost sm" data-pr-retry>Try again</button></div>` : mpSkelSafe();
+    if (!prLoadErr && !prPromise) prLoad().then(() => { if (prItems !== null || prLoadErr) renderPriorities(); });
+    return;
+  }
+  if (!["business", ...PR_PEOPLE].includes(prView)) prView = "business";
+  const open = prOpen(), list = prViewList(), me = pmMe();
+  const wk = prWeekStart();
+  const doneWeek = (prItems || []).filter(x => x.done_at && Date.parse(x.done_at) >= wk).sort((a, b) => Date.parse(b.done_at) - Date.parse(a.done_at));
+  const doneView = prView === "business" ? doneWeek : doneWeek.filter(x => x.assignee === prView || x.done_by === prView);
+  const stats = PR_PEOPLE.map(w => [w, prStats(w).weekXp]);
+  const leader = stats[0][1] === stats[1][1] ? null : stats.sort((a, b) => b[1] - a[1])[0][0];
+  const pct = doneWeek.length + open.length ? doneWeek.length / (doneWeek.length + open.length) : 0;
+  const tabs = [["business", "Business list", open.length], ...PR_PEOPLE.map(w => [w, `${prName(w)}'s list`, prMine(w).length])]
+    .map(([k, l, c]) => `<button type="button" class="pr-tab${prView === k ? " on" : ""}" data-pr-view="${k}">${k !== "business" ? prAvatar(k) : "🏢 "}${escapeHtml(l)}${k === me ? " <small>you</small>" : ""}<span>${c}</span></button>`).join("");
+  const unassigned = open.filter(x => !x.assignee).length;
+  const title = prView === "business" ? "Everything, most important first" : `${prName(prView)}'s list, in business order`;
+  const sub = prView === "business" ? `Drag to reorder. Tap Rocky or Max to give it to them.${unassigned ? ` <b>${unassigned}</b> not given to anyone yet.` : ""}` : `Their numbers follow the business list. Move one here and it moves there too.`;
+  const focus = document.activeElement?.matches?.("[data-pr-new]") ? document.activeElement.value : null;
+  root.innerHTML = `
+    <section class="pr-hero">
+      <div class="pr-hero-l">
+        <p class="pr-kicker">This week</p>
+        <h2><b data-count>${doneWeek.length}</b> done <span>· ${open.length} to go</span></h2>
+        <div class="pr-week"><i style="width:${Math.round(pct * 100)}%"></i><span>${Math.round(pct * 100)}%</span></div>
+        <button type="button" class="pr-sound" data-pr-sound title="Sound on / off">${prSoundOn() ? "🔊 Sound on" : "🔈 Sound off"}</button>
+      </div>
+      <div class="pr-players">${PR_PEOPLE.map(w => prPlayerHtml(w, leader === w)).join("")}</div>
+    </section>
+    <nav class="pr-tabs" aria-label="Which list">${tabs}</nav>
+    <section class="pr-card">
+      <header class="pr-head"><div><h3>${escapeHtml(title)}</h3><p>${sub}</p></div></header>
+      <form class="pr-add" data-pr-addform>
+        <input class="pr-in" data-pr-new maxlength="200" placeholder="${prView === "business" ? "Add something to the business list…" : `Add something to ${escapeHtml(prName(prView))}'s list…`}" autocomplete="off">
+        <label class="pr-top"><input type="checkbox" data-pr-addtop${prAddTop ? " checked" : ""}> Make it #1</label>
+        <button type="submit" class="btn gold">Add</button>
+      </form>
+      ${list.length ? `<ol class="pr-list" data-pr-list>${list.map((it, i) => prRowHtml(it, i + 1)).join("")}</ol>`
+        : `<div class="pr-clear"><div class="pr-trophy">🏆</div><b>${prView === "business" ? "The list is empty" : `${escapeHtml(prName(prView))}'s list is clear!`}</b><span>${prView === "business" ? "Add the first thing that matters most." : "Nothing left. Legend."}</span></div>`}
+      ${doneView.length ? `<details class="pr-done"><summary>Done this week <span>${doneView.length}</span><small>+${doneView.reduce((s, x) => s + prXp(x.done_rank), 0)} XP</small></summary>
+        <ol>${doneView.map(x => `<li><span class="pr-done-tick">✓</span><b>${escapeHtml(x.title)}</b><small>${prAvatar(x.done_by)} ${escapeHtml(prName(x.done_by))} · ${escapeHtml(lqWhenWordsSafe(x.done_at))} · +${prXp(x.done_rank)} XP</small><button type="button" class="btn ghost sm" data-pr-undo="${escapeHtml(x.id)}">Undo</button></li>`).join("")}</ol></details>` : ""}
+    </section>`;
+  if (focus !== null){ const i = root.querySelector("[data-pr-new]"); i.value = focus; i.focus(); }
+  const ed = root.querySelector(".pr-row.edit [data-pr-title]");
+  if (ed){ ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); }
+}
+const mpSkelSafe = () => mpSkel(4);
+function lqWhenWordsSafe(iso){
+  const day = nzDayStr(new Date(iso)), t = nzDayStr();
+  const clock = new Date(iso).toLocaleTimeString("en-NZ", { timeZone: NZ_TZ, hour: "numeric", minute: "2-digit" });
+  return day === t ? `today ${clock}` : day === nzAddDays(t, -1) ? `yesterday ${clock}` : new Date(iso).toLocaleDateString("en-NZ", { timeZone: NZ_TZ, weekday: "short", day: "numeric", month: "short" });
+}
+// Your top 3 on Today.
+function prTodayHtml(){
+  const me = pmMe();
+  if (!PR_PEOPLE.includes(me)) return "";
+  if (prItems === null){ if (!prPromise && !prLoadErr) prLoad().then(() => { if (prItems !== null && state.page === "today") renderToday(); }); return ""; }
+  const mine = prMine(me), s = prStats(me);
+  return `<section class="prt">
+    <header><div><h3>Your priorities</h3><p>Lv ${s.level.lvl} ${escapeHtml(s.level.name)}${s.streak ? ` · 🔥 ${s.streak}-day streak` : ""}</p></div><button type="button" class="btn ghost sm" data-td-go="priorities">Open list ›</button></header>
+    ${mine.length ? `<ol>${mine.slice(0, 3).map((it, i) => `<li class="prt-row" data-id="${escapeHtml(it.id)}"><span class="pr-num">${i + 1}</span><b>${escapeHtml(it.title)}</b><button type="button" class="pr-check sm" data-pr-done aria-label="Tick it off"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></li>`).join("")}</ol>${mine.length > 3 ? `<p class="prt-more">+${mine.length - 3} more on your list</p>` : ""}`
+      : `<p class="prt-more">Nothing on your list. Grab something from the business list.</p>`}
+  </section>`;
+}
+// Dragging a row (mouse or finger) to a new place.
+function prDragStart(e, row){
+  const list = row.parentElement, id = row.dataset.id;
+  const r = row.getBoundingClientRect(), dy = e.clientY - r.top;
+  const ph = document.createElement("li"); ph.className = "pr-ph"; ph.style.height = r.height + "px";
+  row.after(ph);
+  row.classList.add("dragging");
+  Object.assign(row.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", zIndex: 1000, pointerEvents: "none" });
+  prDragging = true;
+  const move = (ev) => {
+    row.style.top = (ev.clientY - dy) + "px";
+    const rows = [...list.querySelectorAll(".pr-row:not(.dragging)")];
+    const over = rows.find(x => { const b = x.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+    if (over) over.before(ph); else list.appendChild(ph);
+    if (ev.clientY < 70) scrollBy(0, -12); else if (ev.clientY > innerHeight - 70) scrollBy(0, 12);
+  };
+  const up = async () => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+    const idx = [...list.children].filter(x => x === ph || (x.classList.contains("pr-row") && x !== row)).indexOf(ph);
+    ph.remove(); row.removeAttribute("style"); row.classList.remove("dragging");
+    const was = prViewList().findIndex(x => x.id === id);
+    if (idx !== was && idx >= 0){ await prPlace(id, idx); if (!mpReduced()) prChime(-5); }
+    prDragging = false;
+    if (prPending){ prPending = false; await prLoad(); }
+    renderPriorities();
+    const moved = $(`#pr-root .pr-row[data-id="${CSS.escape(id)}"]`);
+    if (moved){ moved.classList.add("landed"); setTimeout(() => moved.classList.remove("landed"), 700); }
+  };
+  addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+}
+function setupPriorities(){
+  if (setupPriorities.done) return;
+  setupPriorities.done = true;
+  document.addEventListener("click", async (e) => {
+    const t = e.target;
+    if (!t.closest) return;
+    const done = t.closest("#pr-root [data-pr-done], #today-root [data-pr-done]");
+    if (done){ done.disabled = true; return prComplete(done.closest("[data-id]").dataset.id, done); }
+    if (!t.closest("#pr-root")) return;
+    const v = t.closest("[data-pr-view]");
+    if (v){ prView = v.dataset.prView; prEditId = null; try { localStorage.setItem("mp_pr_view", prView); } catch(err){} return renderPriorities(); }
+    if (t.closest("[data-pr-retry]")){ prLoadErr = false; return renderPriorities(); }
+    if (t.closest("[data-pr-sound]")){ try { localStorage.setItem("mp_pr_sound", prSoundOn() ? "0" : "1"); } catch(err){} if (prSoundOn()) prChime(); return renderPriorities(); }
+    const un = t.closest("[data-pr-undo]");
+    if (un){ un.disabled = true; return prUndo(un.dataset.prUndo); }
+    const row = t.closest(".pr-row"), id = row?.dataset.id;
+    if (!id) return;
+    const as = t.closest("[data-pr-assign]");
+    if (as){
+      const it = prItems.find(x => x.id === id), who = as.dataset.prAssign;
+      const to = it.assignee === who ? null : who;
+      await prSave(id, { assignee: to });
+      if (to){ prFloat(as, `→ ${prName(to)}`, "assign"); if (prSoundOn()) prChime(-12); }
+      return renderPriorities();
+    }
+    if (t.closest("[data-pr-up]") || t.closest("[data-pr-down]")){
+      const i = prViewList().findIndex(x => x.id === id);
+      await prPlace(id, i + (t.closest("[data-pr-up]") ? -1 : 1));
+      renderPriorities();
+      const moved = $(`#pr-root .pr-row[data-id="${CSS.escape(id)}"]`);
+      if (moved){ moved.classList.add("landed"); setTimeout(() => moved.classList.remove("landed"), 700); }
+      return;
+    }
+    if (t.closest("[data-pr-edit]")){ prEditId = id; return renderPriorities(); }
+    if (t.closest("[data-pr-cancel]")){ prEditId = null; return renderPriorities(); }
+    if (t.closest("[data-pr-save]")) return prSaveEdit();
+    if (t.closest("[data-pr-del]")){
+      const it = prItems.find(x => x.id === id);
+      if (!confirm(`Delete "${it.title}" from the list?`)) return;
+      prEditId = null;
+      prItems = prItems.filter(x => x.id !== id);
+      if (IS_CONFIGURED){ const { error } = await supabase.from("priorities").delete().eq("id", id); if (error){ rcToast("Couldn't delete that - try again."); await prLoad(); } }
+      return renderPriorities();
+    }
+  });
+  document.addEventListener("submit", async (e) => {
+    const f = e.target.closest?.("#pr-root [data-pr-addform]");
+    if (!f) return;
+    e.preventDefault();
+    const inp = f.querySelector("[data-pr-new]"), title = inp.value.trim();
+    if (title.length < 2){ inp.focus(); return; }
+    prAddTop = !!f.querySelector("[data-pr-addtop]")?.checked;
+    inp.value = "";
+    await prAdd(title, prAddTop);
+    renderPriorities();
+    const i = $("#pr-root [data-pr-new]"); if (i) i.focus();
+    const rows = $$("#pr-root .pr-row"), added = prAddTop ? rows[0] : rows[rows.length - 1];
+    if (added){ added.classList.add("landed"); setTimeout(() => added.classList.remove("landed"), 700); }
+  });
+  document.addEventListener("change", (e) => { if (e.target.matches?.("#pr-root [data-pr-addtop]")) prAddTop = e.target.checked; });
+  document.addEventListener("keydown", (e) => {
+    if (!e.target.matches?.("#pr-root .pr-row.edit .pr-in")) return;
+    if (e.key === "Enter" && !e.shiftKey && e.target.matches("[data-pr-title]")){ e.preventDefault(); prSaveEdit(); }
+    if (e.key === "Escape"){ e.preventDefault(); prEditId = null; renderPriorities(); }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest?.("#pr-root [data-pr-drag]");
+    if (!g || e.button > 0) return;
+    e.preventDefault();
+    prDragStart(e, g.closest(".pr-row"));
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && prItems !== null && !prDragging && !prEditId) prLoad().then(prRefresh); });
+}
+async function prSaveEdit(){
+  const row = $("#pr-root .pr-row.edit");
+  if (!row) return;
+  const title = row.querySelector("[data-pr-title]").value.trim(), note = row.querySelector("[data-pr-note]").value.trim();
+  if (title.length < 2){ row.querySelector("[data-pr-title]").focus(); return; }
+  const id = row.dataset.id;
+  prEditId = null;
+  await prSave(id, { title: title.slice(0, 200), note: note || null });
+  if (prPending){ prPending = false; await prLoad(); }
+  renderPriorities();
 }
 
 /* ───────── Every half hour: the work log ─────────
@@ -19507,6 +19917,7 @@ const RENDERERS = [
   [renderPortalUsage, ["portal-usage"]],
   [renderAdPilot, ["ad-pilot"]],
   [renderAdsMeta, ["ads-meta"]], [renderAdsGoogle, ["ads-google"]],
+  [renderPriorities, ["priorities"]],
 ];
 let renderBacklog = [], renderBacklogTimer = null;
 function runRenderer(fn){ try { fn(); } catch(err){ console.error(fn.name, err); } }
@@ -22941,6 +23352,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupNurture();
   setupJarvis();
   setupWorkLog();
+  setupPriorities();
   setupPlans();
   setupWorkshops();
   populateRegionIndustrySelects();
