@@ -7977,3 +7977,14 @@ body.wl-locked{overflow:hidden;}
 .obc-sec header .obc-app{margin-left:auto;margin-right:8px;}
 #clients-detail-view.cp-onb [data-cp-pane="portal"]{margin-top:18px;}
 .cpp-mode[hidden]{display:none !important;}
+/* Low priority tasks: folded to one line by default (Rocky, 1 Dec 2026) */
+.tdl-head[data-tdl-toggle]{cursor:pointer;user-select:none;}
+.tdl-head[data-tdl-toggle] > div{flex:1;min-width:0;}
+.tdl-count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 7px;margin-left:6px;border-radius:999px;background:var(--gold-soft,#f6ecd2);color:var(--black);font-size:13px;font-weight:800;vertical-align:middle;}
+.tdl-chev{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#f4f1ea;color:var(--text2);flex:none;transition:transform .2s ease,background .2s;}
+.tdl-head[data-tdl-toggle]:hover .tdl-chev{background:var(--gold-soft,#f6ecd2);color:var(--black);}
+.tdl:not(.shut) .tdl-chev{transform:rotate(180deg);}
+.tdl.shut .tdl-head{border-bottom:0;padding:14px 22px;}
+.tdl.shut .tdl-head p{display:none;}
+.tdl.shut .tdl-head h3{font-size:17px;}
+.tdl.shut > .tdl-list,.tdl.shut > .tdl-done{display:none;}
