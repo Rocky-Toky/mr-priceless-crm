@@ -18,6 +18,10 @@ create table if not exists work_log (
   unique (who, slot_start)
 );
 create index if not exists work_log_recent on work_log (slot_start desc);
+-- What kind of work each half hour was (Rocky, 1 Dec 2026: "so we can track the data on the
+-- categories and see how much time is spent on what"): calls | meetings | sales | clients | ads |
+-- admin | break | off (WL_CATS in app.js). Older rows have none.
+alter table work_log add column if not exists category text;
 
 create table if not exists work_log_settings (
   who text primary key,
