@@ -7317,8 +7317,10 @@ function renderOnboarding(){
   const nudge = clients.filter(c => ["late", "stalled"].includes(st(c).ls.status.key)).length;
   const waiting = clients.filter(c => st(c).ls.waitingOnClient).length;
   const ready = clients.filter(c => st(c).op.allDone || st(c).ls.launched).length;
+  // The five number tiles are off (Rocky, 1 Dec 2026: "This menu is not needed").
   const kpis = $("#onb-kpis");
-  if (kpis){
+  if (kpis){ kpis.hidden = true; kpis.innerHTML = ""; }
+  if (false){
     kpis.className = "obh-kpis";
     const tile = (cls, label, big, small) => `<div class="obh-kpi ${cls}"><span>${label}</span><b>${big}</b><small>${small}</small></div>`;
     kpis.innerHTML = [
