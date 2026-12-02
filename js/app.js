@@ -13019,6 +13019,7 @@ function stPaidSince(c, since){
 }
 // Clients whose monthly payment Stripe takes care of (the hand-kept due dates don't nag for them).
 function stCoversClient(c){
+  if (sbOn(c)) return true;   // billed through the CRM's monthly Stripe invoices (sql/149)
   return !!stData && stPayers().some(x => x.client?.id === c.id && x.sub && ["active", "trialing", "past_due", "unpaid"].includes(x.sub.status));
 }
 function stProblemWords(x){
@@ -13067,7 +13068,7 @@ function stPanelHtml(){
   if (stErr) return `<div class="st-card"><div class="st-head"><b>Stripe</b></div><p class="st-note">${escapeHtml(stErr)}</p></div>`;
   if (!stData) return `<div class="st-card"><div class="st-head"><b>Stripe</b><span>Loading…</span></div></div>`;
   const s = stData.status || {};
-  if (!s.connected) return `<div class="st-card"><div class="st-head"><b>Stripe</b><span class="st-chip">Not connected yet</span></div><p class="st-note">Once the Stripe key is added, every payment shows here by itself - who's paid, who's overdue and whose card failed - and anything wrong goes on Today.</p></div>`;
+  if (!s.connected) return `<div class="st-card"><div class="st-head"><b>Stripe</b><span class="st-chip">Not connected yet</span></div><p class="st-note">Once the Stripe key is added, every payment shows here by itself - who's paid, who's overdue and whose card failed - and anything wrong goes on Today.</p>${sbBarHtml()}</div>`;
   const payers = stPayers();
   const order = { bad: 0, ending: 1, ok: 2, paid: 3, cancelled: 4, none: 5 };
   const nameOf = (x) => x.client ? inboxShortName(x.client.name) : x.name || x.email || "";
@@ -13103,6 +13104,7 @@ function stPanelHtml(){
         <div class="st-big" data-count>${stMoney(Math.round(month.net))}</div>
         <div class="st-sub">${stMoney(Math.round(month.gross))} in${month.fees ? ` · ${stMoney(Math.round(month.fees))} Stripe fees` : ""}${month.refunds ? ` · ${stMoney(Math.round(month.refunds))} refunded` : ""} · ${month.paid.length} payment${month.paid.length === 1 ? "" : "s"} · ${stMoney(Math.round(last.net))} in ${escapeHtml(lastName)}</div>
         <div class="st-hero-actions"><button type="button" class="btn gold sm" data-st-sync>Check Stripe now</button><button type="button" class="btn sm rc-ghost" data-st-manual>${document.getElementById("page-receipts")?.classList.contains("st-manual") ? "Hide manual receipts" : "Manual receipts &amp; billing"}</button></div>
+        ${sbBarHtml()}
       </div>
       <div class="st-hero-stats">
         <div><span>Monthly recurring</span><b>${stMoney(Math.round(mrr))}</b><small>${subsOn.length} client${subsOn.length === 1 ? "" : "s"} on a monthly payment</small></div>
@@ -13245,6 +13247,330 @@ function stRenderPanel(){
   });
 }
 
+/* ───────── Monthly invoices through Stripe (2 Dec 2026; sql/149, stripe-billing) ─────────
+   Clients switched on here get a real Stripe invoice every month. The CRM drafts it a few
+   days before it's due; until auto is on, each one waits here for Approve. Approved: Stripe
+   takes it from their saved card / bank on the due date, or (no saved one yet) we email
+   Stripe's pay link plus a link to save their card / bank for next time. Unpaid ones get
+   reminder emails (3 days before, on the day, 3 and 7 days late), approved here too until
+   reminders are automatic. Money page → "Monthly invoices" opens it; Today shows what's waiting. */
+let sbData = null, sbLoading = false, sbErr = "", sbTab = "todo", sbEdit = null;
+const SB_STEP_WORDS = { before3: "3 days before it's due", due: "On the day it's due", late3: "3 days late", late7: "A week late" };
+const sbSaveLink = (b) => b?.save_token && SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/stripe-billing?save=${b.save_token}` : "";
+function sbDemo(){
+  const day = 86400e3, now = Date.now(), cl = state.clients.filter(c => !c.is_test && !inOnboardingSection(c)).slice(0, 3);
+  const d = (n) => localDayStr(new Date(now + n * day));
+  const billing = cl.map((c, i) => ({ client_id: c.id, on_stripe: true, amount: [1500, 2000, 1800][i], add_gst: true, currency: "nzd", email: c.email || "", bill_name: c.name, next_date: d(28 + i), save_token: "demo" + i, saved_method: i === 1 ? "Visa 4242" : null }));
+  const inv = (i, o) => ({ id: "sbi" + i, client_id: cl[o.c]?.id, due_date: o.due, period_label: new Date(o.due + "T12:00:00").toLocaleDateString("en-NZ", { month: "long", year: "numeric" }), amount: billing[o.c]?.amount || 1500, gst: (billing[o.c]?.amount || 1500) * 0.15, total: (billing[o.c]?.amount || 1500) * 1.15, currency: "nzd", email: billing[o.c]?.email, status: o.status, how: o.how || null, method: o.method || null, stripe_url: o.status === "waiting" || o.how === "auto_charge" ? null : "https://invoice.stripe.com/demo", sent_at: o.sent ? new Date(now - o.sent * day).toISOString() : null, paid_at: o.status === "paid" ? new Date(now - day).toISOString() : null, error: o.error || null, created_at: new Date(now - day).toISOString() });
+  const invoices = cl.length ? [
+    inv(1, { c: 0, due: d(4), status: "waiting" }),
+    inv(2, { c: 1, due: d(3), status: "approved", how: "auto_charge", method: "Visa 4242" }),
+    inv(3, { c: 2, due: d(-3), status: "sent", how: "pay_link", sent: 8 }),
+    inv(4, { c: 0, due: d(-27), status: "paid", how: "pay_link", sent: 32 }),
+  ].filter(x => x.client_id) : [];
+  const reminders = invoices.some(x => x.id === "sbi3") ? [{ id: "sbr1", invoice_id: "sbi3", step: "late3", status: "waiting", created_at: new Date(now - 3600e3).toISOString() }] : [];
+  return { billing, invoices, reminders, settings: { auto_send: false, auto_remind: false, days_before: 5, gst_number: "", last_run_at: new Date(now - 20 * 60e3).toISOString(), last_error: null } };
+}
+async function sbLoad(){
+  if (!IS_CONFIGURED){ if (!sbData || (!sbData.billing.length && state.clients.length)) sbData = sbDemo(); return; }
+  if (sbLoading) return;
+  sbLoading = true;
+  try {
+    const since = new Date(Date.now() - 400 * 86400e3).toISOString().slice(0, 10);
+    const [b, i, r, s] = await Promise.all([
+      supabase.from("stripe_billing").select("*").limit(2000),
+      supabase.from("stripe_invoices_out").select("*").gte("due_date", since).order("due_date", { ascending: false }).limit(2000),
+      supabase.from("stripe_invoice_reminders").select("*").order("created_at", { ascending: false }).limit(2000),
+      supabase.from("stripe_billing_settings").select("*").eq("id", 1).maybeSingle(),
+    ]);
+    const err = b.error || i.error || r.error;
+    if (err){ sbErr = /relation|does not exist/i.test(err.message || "") ? "Monthly invoicing is still being set up. Refresh in a few minutes." : "Couldn't load the invoices. Refresh to try again."; }
+    else { sbErr = ""; sbData = { billing: b.data || [], invoices: i.data || [], reminders: r.data || [], settings: s.data || { auto_send: false, auto_remind: false, days_before: 5 } }; }
+  } finally { sbLoading = false; }
+}
+function sbEnsure(){
+  if (!IS_CONFIGURED && sbData && !sbData.billing.length && state.clients.length) sbData = sbDemo();
+  if (sbData || sbLoading || sbErr) return;
+  sbLoad().then(() => { if (state.page === "today") renderToday(); if (state.page === "receipts") stRenderPanel(); sbRender(); });
+}
+const sbBilling = (c) => sbData?.billing.find(b => b.client_id === c.id) || null;
+const sbOn = (c) => !!sbBilling(c)?.on_stripe;
+const sbClient = (id) => state.clients.find(c => c.id === id) || null;
+const sbName = (id) => inboxShortName(sbClient(id)?.name || "") || "A client";
+const sbDay = (day) => day ? new Date(day + "T12:00:00").toLocaleDateString("en-NZ", { weekday: "short", day: "numeric", month: "short" }) : "-";
+const sbMoney = (n) => "$" + Number(n || 0).toLocaleString("en-NZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function sbCounts(){
+  if (!sbData) return { invoices: 0, reminders: 0, failed: 0 };
+  const open = new Set(sbData.invoices.filter(x => ["sent", "failed"].includes(x.status)).map(x => x.id));
+  return {
+    invoices: sbData.invoices.filter(x => x.status === "waiting").length,
+    reminders: sbData.reminders.filter(r => r.status === "waiting" && open.has(r.invoice_id)).length,
+    failed: sbData.invoices.filter(x => x.status === "failed" && !x.stripe_url).length,
+  };
+}
+function sbTodayItems(){
+  sbEnsure();
+  const n = sbCounts(), out = [];
+  if (n.invoices || n.reminders || n.failed){
+    const words = [n.invoices ? `${n.invoices} invoice${n.invoices === 1 ? "" : "s"}` : "", n.reminders ? `${n.reminders} payment reminder${n.reminders === 1 ? "" : "s"}` : "", n.failed ? `${n.failed} invoice${n.failed === 1 ? "" : "s"} that didn't send` : ""].filter(Boolean).join(" and ");
+    const who = [...new Set(sbData.invoices.filter(x => x.status === "waiting").map(x => sbName(x.client_id)))];
+    out.push({ area: "money", owner: null, tone: n.failed ? "bad" : "warn", at: Date.now(), title: `${words} waiting for you`,
+      sub: who.length ? who.slice(0, 5).join(" · ") + (who.length > 5 ? ` · +${who.length - 5} more` : "") : "Monthly invoices through Stripe",
+      actions: `<button type="button" class="td-btn gold" data-sb-open="todo">Review</button>` });
+  }
+  return out;
+}
+// The status of an invoice in plain words.
+function sbStatus(x){
+  const today = localDayStr();
+  if (x.status === "waiting") return { cls: "warn", label: "Needs your OK" };
+  if (x.status === "approved") return { cls: "", label: x.how === "auto_charge" || x.method ? `Comes out ${sbDay(x.due_date)}` : "Going to Stripe…" };
+  if (x.status === "sending") return { cls: "", label: "Going to Stripe…" };
+  if (x.status === "paid") return { cls: "ok", label: "Paid" };
+  if (x.status === "failed") return { cls: "bad", label: x.stripe_url ? "Payment failed" : "Didn't send" };
+  if (x.status === "skipped") return { cls: "", label: "Skipped" };
+  if (x.status === "void") return { cls: "", label: "Cancelled in Stripe" };
+  if (x.status === "sent") return x.due_date < today ? { cls: "bad", label: `${Math.round((Date.parse(today) - Date.parse(x.due_date)) / 86400e3)} days overdue` } : { cls: "", label: x.how === "auto_charge" ? "Coming out" : "Waiting to be paid" };
+  return { cls: "", label: x.status };
+}
+function sbHow(x){
+  const b = sbData.billing.find(y => y.client_id === x.client_id);
+  if (x.how === "auto_charge" || (!x.how && b?.saved_method)) return `Comes out of their ${escapeHtml(x.method || b?.saved_method || "saved card")}`;
+  const to = x.email || b?.email;
+  return to ? `Emailed to ${escapeHtml(to)} with a Stripe pay link` : `<em class="sb-err">No email set - add one in the Clients tab</em>`;
+}
+function sbInvRow(x){
+  const st = sbStatus(x);
+  const btns = [];
+  if (x.status === "waiting") btns.push(`<button type="button" class="btn gold sm" data-sb-act="approve" data-id="${x.id}">Approve</button>`, `<button type="button" class="btn ghost sm" data-sb-act="skip" data-id="${x.id}">Skip</button>`);
+  if (x.status === "failed" && !x.stripe_url) btns.push(`<button type="button" class="btn gold sm" data-sb-act="retry" data-id="${x.id}">Try again</button>`);
+  if (x.status === "skipped") btns.push(`<button type="button" class="btn ghost sm" data-sb-act="unskip" data-id="${x.id}">Undo</button>`);
+  if (x.stripe_url) btns.push(`<a class="btn ghost sm" href="${escapeHtml(x.stripe_url)}" target="_blank" rel="noopener">Open</a>`);
+  return `<div class="sb-row ${st.cls}">
+    <div class="sb-who"><b>${escapeHtml(sbName(x.client_id))}</b><span>${escapeHtml(x.period_label || "")} · due ${sbDay(x.due_date)}</span><small>${sbHow(x)}${x.error ? ` · <em class="sb-err">${escapeHtml(x.error)}</em>` : ""}</small></div>
+    <div class="sb-amt"><b>${sbMoney(x.total)}</b><span>${Number(x.gst) ? "incl. GST" : "no GST"}</span></div>
+    <span class="st-chip ${st.cls}">${escapeHtml(st.label)}</span>
+    <div class="sb-btns">${btns.join("")}</div>
+  </div>`;
+}
+function sbTodoHtml(){
+  const waiting = sbData.invoices.filter(x => x.status === "waiting").sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const failed = sbData.invoices.filter(x => x.status === "failed" && !x.stripe_url);
+  const open = new Map(sbData.invoices.filter(x => ["sent", "failed"].includes(x.status)).map(x => [x.id, x]));
+  const rems = sbData.reminders.filter(r => r.status === "waiting" && open.has(r.invoice_id));
+  if (!waiting.length && !rems.length && !failed.length){
+    const next = sbData.billing.filter(b => b.on_stripe && b.next_date).sort((a, b) => a.next_date.localeCompare(b.next_date))[0];
+    return `<div class="sb-empty"><b>Nothing waiting for you</b><span>${next ? `Next up: ${escapeHtml(sbName(next.client_id))}'s invoice, drafted ${Number(sbData.settings.days_before ?? 5)} days before ${sbDay(next.next_date)}.` : `Switch clients on in the Clients tab and their invoices will show up here before they're due.`}</span></div>`;
+  }
+  return `${waiting.length ? `<div class="sb-group"><div class="sb-group-head"><b>Invoices to approve</b>${waiting.length > 1 ? `<button type="button" class="btn gold sm" data-sb-act="approve_all">Approve all ${waiting.length}</button>` : ""}</div>
+      <p class="sb-hint">Approve = it goes to Stripe. Clients with a saved card / bank are charged on the due date; everyone else gets Stripe's pay link by email straight away.</p>
+      ${waiting.map(x => sbInvRow(x)).join("")}</div>` : ""}
+    ${failed.length ? `<div class="sb-group"><div class="sb-group-head"><b>Didn't send</b></div>${failed.map(x => sbInvRow(x)).join("")}</div>` : ""}
+    ${rems.length ? `<div class="sb-group"><div class="sb-group-head"><b>Payment reminders to send</b></div>
+      ${rems.map(r => { const x = open.get(r.invoice_id); return `<div class="sb-row warn">
+        <div class="sb-who"><b>${escapeHtml(sbName(x.client_id))}</b><span>${escapeHtml(SB_STEP_WORDS[r.step] || r.step)} · ${sbMoney(x.total)} due ${sbDay(x.due_date)}</span><small>Email to ${escapeHtml(x.email || "their billing email")} with the pay link${x.status === "failed" ? " (their card / bank didn't go through)" : ""}</small></div>
+        <div class="sb-btns"><button type="button" class="btn gold sm" data-sb-act="remind" data-id="${r.id}">Send it</button><button type="button" class="btn ghost sm" data-sb-act="skip_reminder" data-id="${r.id}">Skip</button></div>
+      </div>`; }).join("")}</div>` : ""}`;
+}
+function sbSentHtml(){
+  const list = sbData.invoices.filter(x => x.status !== "waiting").sort((a, b) => b.due_date.localeCompare(a.due_date)).slice(0, 120);
+  if (!list.length) return `<div class="sb-empty"><b>No invoices yet</b><span>Once you approve one, it shows here with whether it's been paid.</span></div>`;
+  return list.map(x => sbInvRow(x)).join("");
+}
+function sbClientsHtml(){
+  const clients = state.clients.filter(c => !c.is_test && c.stage !== "churned" && (rcIsBillable(c) || sbBilling(c))).sort((a, b) => (sbOn(b) - sbOn(a)) || (a.name || "").localeCompare(b.name || ""));
+  if (!clients.length) return `<div class="sb-empty"><b>No clients to bill yet</b></div>`;
+  return `<p class="sb-hint">Switch a client on to bill them through Stripe each month. Clients already paying by a Stripe payment link subscription don't need this.</p>` + clients.map(c => {
+    const b = sbBilling(c), on = !!b?.on_stripe, subs = !on && stCoversClient(c);
+    if (sbEdit === c.id) return sbEditHtml(c, b);
+    return `<div class="sb-row ${on ? "" : "off"}">
+      <div class="sb-who"><b>${escapeHtml(c.name)}</b><span>${on ? `${sbMoney(b.amount)}/month${b.add_gst ? " + GST" : ""} · next due ${sbDay(b.next_date)}` : subs ? "Already pays by Stripe subscription" : "Not billed through Stripe"}</span>
+        ${on ? `<small>${b.saved_method ? `Card / bank saved: ${escapeHtml(b.saved_method)} - comes out by itself` : `No card / bank saved yet - they get a pay link each month`} · ${escapeHtml(b.email || "no email!")}</small>` : ""}</div>
+      <div class="sb-btns">
+        ${on && !b.saved_method ? `<button type="button" class="btn ghost sm" data-sb-act="copy_save" data-client="${c.id}" title="Send them this so their card / bank is saved and each month comes out by itself">Copy auto-pay link</button><button type="button" class="btn ghost sm" data-sb-act="check" data-client="${c.id}">Check</button>` : ""}
+        <button type="button" class="btn ${on ? "ghost" : "gold"} sm" data-sb-act="edit" data-client="${c.id}">${on ? "Edit" : "Set up"}</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+function sbEditHtml(c, b){
+  const ct = rcContact(c), next = rcNextDue(c);
+  const v = {
+    amount: b?.amount ?? (rcFee(c) || ""), add_gst: b ? b.add_gst !== false : true, email: b?.email || ct.email || "",
+    bill_name: b?.bill_name || c.name || "", next_date: b?.next_date || (next?.date && next.date >= localDayStr() ? next.date : rcAddDays(localDayStr(), 7)), on: b ? b.on_stripe : true,
+  };
+  return `<form class="sb-edit" data-sb-form="${c.id}">
+    <h4>${escapeHtml(c.name)}</h4>
+    <div class="sb-grid">
+      <label>Each month (before GST)<input name="amount" type="text" inputmode="decimal" data-money value="${escapeHtml(String(v.amount))}" required></label>
+      <label>Next invoice due<input name="next_date" type="date" value="${escapeHtml(v.next_date)}" required></label>
+      <label>Send invoices to<input name="email" type="email" value="${escapeHtml(v.email)}" placeholder="their accounts email" required></label>
+      <label>Name on the invoice<input name="bill_name" value="${escapeHtml(v.bill_name)}"></label>
+    </div>
+    <label class="sb-check"><input type="checkbox" name="add_gst" ${v.add_gst ? "checked" : ""}> Add GST (15%)</label>
+    <label class="sb-check"><input type="checkbox" name="on" ${v.on ? "checked" : ""}> Bill them through Stripe every month</label>
+    <p class="sb-hint">The invoice is drafted ${Number(sbData.settings.days_before ?? 5)} days before each due date, then the same day each month.</p>
+    <div class="sb-btns"><button type="button" class="btn ghost sm" data-sb-act="edit_cancel">Cancel</button><button type="submit" class="btn gold sm">Save</button></div>
+  </form>`;
+}
+function sbSettingsHtml(){
+  const s = sbData.settings || {};
+  const opt = (name, val, cur, title, sub) => `<label class="sb-opt ${String(cur) === String(val) ? "on" : ""}"><input type="radio" name="${name}" value="${val}" ${String(cur) === String(val) ? "checked" : ""}><b>${title}</b><span>${sub}</span></label>`;
+  return `<form class="sb-settings" data-sb-settings>
+    <h4>Invoices</h4>
+    <div class="sb-opts">${opt("auto_send", "false", !!s.auto_send, "I approve each one", "Each month's invoice waits here until you tap Approve.")}${opt("auto_send", "true", !!s.auto_send, "Send them by themselves", "Fully automatic: invoices go to Stripe as soon as they're drafted.")}</div>
+    <h4>Payment reminders</h4>
+    <div class="sb-opts">${opt("auto_remind", "false", !!s.auto_remind, "I approve each one", "Reminders wait here until you tap Send.")}${opt("auto_remind", "true", !!s.auto_remind, "Send them by themselves", "3 days before, on the day, then 3 and 7 days late - only while it's unpaid.")}</div>
+    <div class="sb-grid">
+      <label>Draft each invoice<select name="days_before">${[3, 5, 7, 10, 14].map(n => `<option value="${n}" ${Number(s.days_before ?? 5) === n ? "selected" : ""}>${n} days before it's due</option>`).join("")}</select></label>
+      <label>Our GST number (shown on invoices)<input name="gst_number" value="${escapeHtml(s.gst_number || "")}" placeholder="123-456-789"></label>
+    </div>
+    <div class="sb-btns"><button type="submit" class="btn gold sm">Save settings</button></div>
+  </form>`;
+}
+function sbHtml(){
+  const head = (sub) => `<div class="sb-head"><div><h3>Monthly invoices</h3><p>${sub}</p></div><button type="button" class="sb-x" data-sb-close aria-label="Close">×</button></div>`;
+  if (sbErr) return head(escapeHtml(sbErr));
+  if (!sbData) return head("Loading…");
+  const n = sbCounts(), s = sbData.settings || {};
+  const on = sbData.billing.filter(b => b.on_stripe).length, todo = n.invoices + n.reminders + n.failed;
+  const tabs = [["todo", `To approve${todo ? ` <i>${todo}</i>` : ""}`], ["sent", "Sent"], ["clients", `Clients${on ? ` <i class="soft">${on}</i>` : ""}`], ["settings", "Settings"]];
+  const body = sbTab === "sent" ? sbSentHtml() : sbTab === "clients" ? sbClientsHtml() : sbTab === "settings" ? sbSettingsHtml() : sbTodoHtml();
+  return `${head(`${s.auto_send ? "Fully automatic" : "You approve each invoice"} · ${s.auto_remind ? "reminders automatic" : "you approve reminders"}${s.last_run_at ? ` · checked ${escapeHtml(stAgo(s.last_run_at))}` : ""}${s.last_error ? ` · <em class="sb-err">${escapeHtml(s.last_error)}</em>` : ""}`)}
+    ${stData && !stData.status?.connected ? `<p class="sb-warn">Stripe isn't connected yet, so nothing can go out. You can still set clients up.</p>` : ""}
+    <div class="sb-tabs">${tabs.map(([k, l]) => `<button type="button" class="${sbTab === k ? "on" : ""}" data-sb-tab="${k}">${l}</button>`).join("")}<button type="button" class="sb-run" data-sb-act="run" title="Check for new drafts and payments now">Check now</button></div>
+    <div class="sb-body">${body}</div>`;
+}
+function sbRender(){
+  const el = document.getElementById("sb-modal");
+  if (el && !el.hidden) el.querySelector(".sb-box").innerHTML = sbHtml();
+}
+function sbOpen(tab){
+  if (tab) sbTab = tab;
+  let el = document.getElementById("sb-modal");
+  if (!el){
+    el = document.createElement("div"); el.id = "sb-modal"; el.className = "sb"; el.hidden = true;
+    el.innerHTML = `<div class="sb-box" role="dialog" aria-modal="true" aria-label="Monthly invoices"></div>`;
+    document.body.appendChild(el);
+    el.addEventListener("click", sbClick);
+    el.addEventListener("submit", sbSubmit);
+    el.addEventListener("change", (e) => { const r = e.target.closest(".sb-opt input"); if (r) r.closest(".sb-opts").querySelectorAll(".sb-opt").forEach(o => o.classList.toggle("on", o.contains(r))); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.hidden) el.hidden = true; });
+  }
+  el.hidden = false;
+  sbEnsure();
+  sbRender();
+}
+async function sbCall(body){
+  if (!IS_CONFIGURED) return { ok: true, demo: true };
+  const { data, error } = await supabase.functions.invoke("stripe-billing", { body });
+  if (error || data?.error) throw new Error(data?.error || "Couldn't reach the invoicing just now. Try again.");
+  return data || {};
+}
+function sbDemoAct(act, id){
+  const x = sbData.invoices.find(y => y.id === id);
+  const b = x && sbData.billing.find(y => y.client_id === x.client_id);
+  if (act === "approve" && x){ x.status = b?.saved_method ? "approved" : "sent"; x.how = b?.saved_method ? "auto_charge" : "pay_link"; x.method = b?.saved_method || null; x.stripe_url = b?.saved_method ? null : "https://invoice.stripe.com/demo"; x.sent_at = new Date().toISOString(); }
+  if (act === "skip" && x) x.status = "skipped";
+  if (act === "unskip" && x) x.status = "waiting";
+  if (act === "retry" && x){ x.status = "sent"; x.error = null; }
+  const r = sbData.reminders.find(y => y.id === id);
+  if (act === "remind" && r) r.status = "sent";
+  if (act === "skip_reminder" && r) r.status = "skipped";
+}
+async function sbClick(e){
+  const el = e.currentTarget;
+  if (e.target === el || e.target.closest("[data-sb-close]")){ el.hidden = true; return; }
+  const tab = e.target.closest("[data-sb-tab]");
+  if (tab){ sbTab = tab.dataset.sbTab; sbEdit = null; return sbRender(); }
+  const b = e.target.closest("[data-sb-act]");
+  if (!b) return;
+  const act = b.dataset.sbAct, id = b.dataset.id, clientId = b.dataset.client;
+  if (act === "edit"){ sbEdit = clientId; return sbRender(); }
+  if (act === "edit_cancel"){ sbEdit = null; return sbRender(); }
+  if (act === "copy_save"){
+    const link = sbSaveLink(sbBilling(sbClient(clientId)));
+    if (!link) return rcToast(IS_CONFIGURED ? "Save their billing first." : "Demo: the link only works on the live CRM.");
+    try { await navigator.clipboard.writeText(link); rcToast("Copied - text or email it to them. Once they've saved a card / bank, each month comes out by itself."); }
+    catch(_){ prompt("Copy this link and send it to them:", link); }
+    return;
+  }
+  if (act === "approve_all" && !confirm(`Approve all ${sbCounts().invoices} invoices? They go to Stripe now.`)) return;
+  const label = b.textContent;
+  b.disabled = true; b.textContent = "…";
+  try {
+    if (act === "approve_all" || act === "approve"){
+      const ids = act === "approve" ? [id] : sbData.invoices.filter(x => x.status === "waiting").map(x => x.id);
+      const r = await sbCall({ action: "approve", ids });
+      if (!IS_CONFIGURED) ids.forEach(i => sbDemoAct("approve", i));
+      const one = ids.length === 1 ? `${sbName(sbData.invoices.find(y => y.id === ids[0])?.client_id)}'s invoice is on its way` : `Approved ${ids.length} invoices`;
+      rcToast(r.note || (r.failed ? `${r.failed} didn't go - see the reason in the list.` : one));
+    } else if (act === "check"){
+      const r = await sbCall({ action: "check", client_id: clientId });
+      rcToast(r.saved_method ? `They've saved ${r.saved_method} - it'll come out by itself from now on` : "Nothing saved yet");
+    } else if (act === "run"){
+      const r = await sbCall({ action: "run" });
+      rcToast(r.error ? r.error : `Checked${r.drafted ? ` - ${r.drafted} new invoice${r.drafted === 1 ? "" : "s"} to approve` : ""}${r.paid ? ` - ${r.paid} paid` : ""}`);
+    } else {
+      await sbCall({ action: act, id });
+      if (!IS_CONFIGURED) sbDemoAct(act, id);
+      rcToast({ skip: "Skipped - it won't go out", unskip: "Back in your list", retry: "Sent again", remind: "Reminder on its way", skip_reminder: "Skipped that reminder" }[act] || "Done");
+    }
+  } catch(err){ rcToast(err.message); }
+  finally {
+    b.disabled = false; b.textContent = label;
+    await sbLoad(); sbRender(); stRenderPanel();
+    if (state.page === "today") renderToday();
+    mainNavRender();
+  }
+}
+async function sbSubmit(e){
+  e.preventDefault();
+  const f = e.target;
+  const btn = f.querySelector("[type=submit]"), label = btn.textContent;
+  if (f.dataset.sbSettings !== undefined){
+    const fd = new FormData(f);
+    const patch = { auto_send: fd.get("auto_send") === "true", auto_remind: fd.get("auto_remind") === "true", days_before: Number(fd.get("days_before")) || 5, gst_number: String(fd.get("gst_number") || "").trim() || null, updated_at: new Date().toISOString() };
+    if (patch.auto_send && !sbData.settings.auto_send && !confirm("Send invoices by themselves? From now on each one goes to Stripe as soon as it's drafted, without asking you.")) return;
+    btn.disabled = true; btn.textContent = "Saving…";
+    if (IS_CONFIGURED){ const { error } = await supabase.from("stripe_billing_settings").update(patch).eq("id", 1); if (error){ btn.disabled = false; btn.textContent = label; return rcToast("Couldn't save. Try again."); } }
+    Object.assign(sbData.settings, patch);
+    rcToast("Saved"); sbRender(); return;
+  }
+  const clientId = f.dataset.sbForm;
+  const fd = new FormData(f);
+  const amount = moneyParse(String(fd.get("amount") || ""));
+  const email = String(fd.get("email") || "").trim();
+  if (!(amount > 0)) return rcToast("Put in how much they pay each month.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return rcToast("That email doesn't look right.");
+  const row = { client_id: clientId, on_stripe: fd.get("on") === "on", amount, add_gst: fd.get("add_gst") === "on", email, bill_name: String(fd.get("bill_name") || "").trim() || null, next_date: String(fd.get("next_date") || "") || null, updated_by: state.user?.email || null, updated_at: new Date().toISOString() };
+  btn.disabled = true; btn.textContent = "Saving…";
+  if (IS_CONFIGURED){
+    const { data, error } = await supabase.from("stripe_billing").upsert(row, { onConflict: "client_id" }).select("*").maybeSingle();
+    if (error){ btn.disabled = false; btn.textContent = label; return rcToast("Couldn't save. Try again."); }
+    Object.assign(row, data || {});
+  }
+  const old = sbData.billing.find(b => b.client_id === clientId);
+  sbData.billing = [...sbData.billing.filter(b => b.client_id !== clientId), { save_token: "demo" + clientId.slice(0, 4), saved_method: null, ...old, ...row }];
+  sbEdit = null;
+  rcToast(row.on_stripe ? `${sbName(clientId)} is set up - their first invoice shows up here ${Number(sbData.settings.days_before ?? 5)} days before ${sbDay(row.next_date)}` : "Saved");
+  sbRender(); stRenderPanel();
+  if (state.page === "today") renderToday();
+}
+document.addEventListener("click", (e) => {
+  const o = e.target.closest("[data-sb-open]");
+  if (!o) return;
+  e.preventDefault();
+  sbOpen(o.dataset.sbOpen || "todo");
+});
+// A bar on the Money page that opens it.
+function sbBarHtml(){
+  sbEnsure();
+  const n = sbCounts(), on = sbData ? sbData.billing.filter(b => b.on_stripe).length : 0, todo = n.invoices + n.reminders + n.failed;
+  return `<button type="button" class="sb-bar ${todo ? "has" : ""}" data-sb-open="${todo ? "todo" : on ? "sent" : "clients"}">
+    <span class="sb-bar-ico">$</span><span class="sb-bar-txt"><b>Monthly invoices</b><small>${todo ? `${todo} waiting for you` : on ? `${on} client${on === 1 ? "" : "s"} billed through Stripe` : "Bill clients through Stripe every month"}</small></span><span class="sb-bar-go">${todo ? "Review" : "Open"} ›</span></button>`;
+}
+
 function todayItems(){
   const items = [], now = Date.now(), today = localDayStr();
   const btn = (label, attrs, cls = "ghost") => `<button type="button" class="td-btn ${cls}" ${attrs}>${escapeHtml(label)}</button>`;
@@ -13321,6 +13647,7 @@ function todayItems(){
     // Onboarding clients stay on the Onboarding page only, never on Today (Rocky, 26 Nov 2026).
     // Stripe: failed / overdue payments (one red row each).
     stTodayItems().forEach(x => items.push({ prio: 1, ...x }));
+    sbTodayItems().forEach(x => items.push({ prio: 1, ...x }));
     // Monthly invoices (Rocky, 27 Nov 2026): one row per client whose invoice is due in the
     // next 2 days or overdue, and one row for clients with no invoice date set. Clients
     // Stripe charges every month (a live subscription) don't need either.
