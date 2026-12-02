@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mr Priceless - payment details</title>
+<style>
+  :root { --bg:#0d0c0a; --ink:#f3ead7; --gold:#d8b25a; --muted:#b9ad94; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px 16px; background:radial-gradient(1200px 600px at 50% -10%, #2a2214, var(--bg)); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif; text-align:center; }
+  .card { max-width:440px; width:100%; }
+  .mark { width:64px; height:64px; border-radius:50%; margin:0 auto 18px; display:grid; place-items:center; background:var(--gold); color:#1a1408; font-size:32px; font-weight:800; }
+  h1 { font-size:26px; margin:0 0 10px; }
+  p { color:var(--muted); font-size:17px; line-height:1.55; margin:0 0 10px; }
+  .brand { margin-top:28px; color:var(--gold); font-weight:700; letter-spacing:.04em; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="mark" id="mark">✓</div>
+    <h1 id="title">You're all set</h1>
+    <p id="msg">Your payment details are saved. Each month's invoice will now come out automatically - you'll get a receipt by email each time.</p>
+    <p>You can close this page.</p>
+    <div class="brand">Mr Priceless</div>
+  </div>
+  <script>
+    if (/[?&]cancelled=1/.test(location.search)) {
+      document.getElementById("mark").textContent = "!";
+      document.getElementById("title").textContent = "Nothing was saved";
+      document.getElementById("msg").textContent = "No worries - you can use the link in our email again whenever you're ready, or just pay each invoice from the link.";
+    }
+  </script>
+</body>
+</html>

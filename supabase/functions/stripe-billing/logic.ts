@@ -1,0 +1,132 @@
+// Pure pieces of the monthly Stripe invoicing (no network), tested by logic_test.ts.
+
+export const GST_RATE = 0.15;
+export const SITE = "https://rocky-toky.github.io/mr-priceless-crm/";
+
+// Today's date in New Zealand (YYYY-MM-DD) and the NZ hour.
+export function nzDay(d = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Auckland", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+export function nzHour(d = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Pacific/Auckland", hour: "2-digit", hour12: false }).format(d)) % 24;
+}
+export function addDays(day: string, n: number) {
+  const d = new Date(day + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+// A month on, same day of the month (the 31st becomes the month's last day).
+// `dom` is the day they're billed on, so Jan 31 -> Feb 28 -> Mar 31.
+export function addMonth(day: string, dom?: number) {
+  const [y, m] = day.split("-").map(Number);
+  const want = dom || Number(day.slice(8, 10));
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(want, last)).padStart(2, "0")}`;
+}
+export function dayDiff(a: string, b: string) {
+  return Math.round((Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 86400e3);
+}
+export const longDay = (day: string) =>
+  new Date(day + "T12:00:00Z").toLocaleDateString("en-NZ", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+export const monthYear = (day: string) =>
+  new Date(day + "T12:00:00Z").toLocaleDateString("en-NZ", { timeZone: "UTC", month: "long", year: "numeric" });
+export const cents = (dollars: number) => Math.round(Number(dollars) * 100);
+export const fmt = (n: number) =>
+  "$" + Number(n || 0).toLocaleString("en-NZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function totals(amount: number, addGst: boolean) {
+  const a = Math.round(Number(amount) * 100) / 100;
+  const gst = addGst ? Math.round(a * GST_RATE * 100) / 100 : 0;
+  return { amount: a, gst, total: Math.round((a + gst) * 100) / 100 };
+}
+
+// The invoices a client should have drafted by `today`: every due date from
+// next_date that's within `daysBefore` days. Returns the drafts and the new next_date.
+export function plan(b: { next_date: string | null; amount: number | null; add_gst?: boolean }, today: string, daysBefore: number, dom?: number) {
+  const out: { due_date: string; period_label: string; amount: number; gst: number; total: number }[] = [];
+  if (!b.next_date || !(Number(b.amount) > 0)) return { drafts: out, next_date: b.next_date };
+  let next = b.next_date;
+  const day = dom || Number(b.next_date.slice(8, 10));
+  for (let i = 0; i < 24 && dayDiff(next, today) <= daysBefore; i++) {
+    out.push({ due_date: next, period_label: `${monthYear(next)}`, ...totals(Number(b.amount), b.add_gst !== false) });
+    next = addMonth(next, day);
+  }
+  return { drafts: out, next_date: next };
+}
+
+// Reminder emails for an unpaid invoice: which step is due today, if any.
+// Skips "3 days before" when the invoice only went out a day or two ago.
+export const STEPS = [
+  { step: "before3", at: -3 },
+  { step: "due", at: 0 },
+  { step: "late3", at: 3 },
+  { step: "late7", at: 7 },
+] as const;
+export function dueSteps(inv: { due_date: string; sent_at?: string | null }, today: string) {
+  const sentDay = inv.sent_at ? nzDay(new Date(inv.sent_at)) : null;
+  return STEPS.filter(s => {
+    const day = addDays(inv.due_date, s.at);
+    if (day > today) return false;
+    if (dayDiff(today, day) > 2) return false;           // missed by more than 2 days: let the next one go instead
+    if (s.step === "before3" && sentDay && dayDiff(inv.due_date, sentDay) <= 4) return false;
+    return true;
+  }).map(s => s.step);
+}
+
+export function firstName(name?: string | null) {
+  const f = String(name || "").trim().split(/\s+/)[0] || "";
+  return f && !/@/.test(f) ? f : "there";
+}
+
+// The email that carries a new invoice (pay-link invoices only; saved-card ones just come out).
+export function invoiceEmail(o: { name?: string | null; business: string; total: number; due: string; period: string; payUrl: string; saveUrl?: string | null }) {
+  const lines = [
+    `Hi ${firstName(o.name)},`,
+    "",
+    `Here's your Mr Priceless invoice for ${o.period}: ${fmt(o.total)} incl. GST, due ${longDay(o.due)}.`,
+    "",
+    `Pay it here (card or bank, through Stripe):`,
+    o.payUrl,
+  ];
+  if (o.saveUrl) lines.push("", "Want it to come out automatically each month so you don't have to think about it? Save your card or bank details here - takes a minute:", o.saveUrl);
+  lines.push("", "Any questions, just reply to this email.", "", "Thanks,", "The Mr Priceless team");
+  return { subject: `Mr Priceless invoice - ${o.period} - ${fmt(o.total)}`, body: lines.join("\n") };
+}
+
+export function reminderEmail(step: string, o: { name?: string | null; total: number; due: string; period: string; payUrl: string; saveUrl?: string | null; failed?: boolean }) {
+  const amt = fmt(o.total);
+  const head: Record<string, [string, string]> = {
+    before3: [`Reminder: invoice due ${longDay(o.due)} - ${amt}`, `Just a heads up - your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is due on ${longDay(o.due)}.`],
+    due: [`Invoice due today - ${amt}`, `Your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is due today.`],
+    late3: [`Overdue invoice - ${amt}`, `Your Mr Priceless invoice for ${o.period} (${amt} incl. GST) was due on ${longDay(o.due)} and hasn't come through yet.`],
+    late7: [`Overdue invoice - ${amt} (a week late)`, `Your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is now a week overdue. Could you sort it today, or reply and let us know what's happening?`],
+  };
+  const [subject, opener] = head[step] || head.due;
+  const lines = [`Hi ${firstName(o.name)},`, "", opener];
+  if (o.failed) lines.push("", "We tried to take it from your saved card / bank but it didn't go through.");
+  lines.push("", "Pay it here:", o.payUrl);
+  if (o.saveUrl) lines.push("", "To have it come out automatically each month from now on, save your card or bank details here:", o.saveUrl);
+  lines.push("", "If you've already paid, thanks - ignore this one.", "", "Thanks,", "The Mr Priceless team");
+  return { subject, body: lines.join("\n") };
+}
+
+// A saved card / bank in words.
+export function methodLabel(pm: any) {
+  if (!pm || typeof pm !== "object") return null;
+  if (pm.card) return `${pm.card.brand ? pm.card.brand[0].toUpperCase() + pm.card.brand.slice(1) : "Card"} ${pm.card.last4 || ""}`.trim();
+  const bank = pm.au_becs_debit || pm.nz_bank_account || pm.us_bank_account || pm.bacs_debit || pm.sepa_debit;
+  if (bank) return `Bank account ••${bank.last4 || ""}`;
+  return pm.type ? String(pm.type).replace(/_/g, " ") : "Saved payment method";
+}
+
+// Stripe invoice -> our status.
+export function statusFromStripe(inv: any) {
+  if (!inv) return null;
+  if (inv.status === "paid") return "paid";
+  if (inv.status === "void" || inv.status === "uncollectible") return "void";
+  const pi = typeof inv.payment_intent === "object" ? inv.payment_intent : null;
+  if (pi && ["processing", "succeeded"].includes(pi.status)) return "sent";   // bank debits take a few days
+  if (inv.status === "open" && Number(inv.attempt_count) > 0 && !inv.paid) return "failed";
+  return "sent";
+}
