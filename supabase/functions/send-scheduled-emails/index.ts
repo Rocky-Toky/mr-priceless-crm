@@ -30,13 +30,26 @@ const configured = () => Boolean(RESEND_API_KEY && EMAIL_FROM);
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
+// Links in the body: "[Label](https://...)" becomes a gold button (the plain-text copy gets
+// "Label: https://..."), and any bare https:// address becomes a clickable link.
+const LABELLED = /\[([^\]\n]{1,80})\]\((https?:\/\/[^\s)]+)\)/g;
+const BUTTON = "display:inline-block;background:#d8b25a;color:#15130f;font-weight:bold;text-decoration:none;padding:11px 20px;border-radius:8px;margin:4px 0;";
+function bodyHtml(body: string) {
+  const h = escapeHtml(body)
+    .replace(LABELLED, (_, label, url) => `<a href="${url}" style="${BUTTON}">${label}</a>`)
+    .replace(/(^|[\s(])(https?:\/\/[^\s<]+)/g, (_, pre, url) => `${pre}<a href="${url}" style="color:#9a7420;">${url}</a>`)
+    .replace(/\n/g, "<br>");
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#15130f;">${h}</div>`;
+}
+const bodyText = (body: string) => body.replace(LABELLED, (_, label, url) => `${label}: ${url}`);
+
 async function sendOne(admin: any, row: any) {
   const payload: any = {
     from: EMAIL_FROM,
     to: row.to_email.split(/[,;]\s*/).filter(Boolean),
     subject: row.subject,
-    text: row.body,
-    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#15130f;">${escapeHtml(row.body).replace(/\n/g, "<br>")}</div>`,
+    text: bodyText(row.body),
+    html: bodyHtml(row.body),
   };
   if (row.cc_email) payload.cc = row.cc_email.split(/[,;]\s*/).filter(Boolean);
   if (EMAIL_REPLY_TO) payload.reply_to = EMAIL_REPLY_TO;

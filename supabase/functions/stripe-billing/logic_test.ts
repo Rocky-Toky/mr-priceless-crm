@@ -34,18 +34,22 @@ Deno.test("reminder steps", () => {
   const inv = { due_date: "2026-12-10", sent_at: "2026-12-01T20:00:00Z" };
   eq(dueSteps(inv, "2026-12-06"), []);
   eq(dueSteps(inv, "2026-12-07"), ["before3"]);
+  eq(dueSteps(inv, "2026-12-08"), ["before3"]);
   eq(dueSteps(inv, "2026-12-10"), ["due"]);
+  eq(dueSteps(inv, "2026-12-11"), ["late1"]);
   eq(dueSteps(inv, "2026-12-13"), ["late3"]);
-  eq(dueSteps(inv, "2026-12-17"), ["late7"]);
-  eq(dueSteps(inv, "2026-12-30"), []);
+  eq(dueSteps(inv, "2026-12-24"), ["late14"]);
+  eq(dueSteps(inv, "2026-12-26"), ["late14"]);
+  eq(dueSteps(inv, "2026-12-27"), []);
   // Sent 2 days before it's due: no "3 days before" reminder.
   eq(dueSteps({ due_date: "2026-12-10", sent_at: "2026-12-07T20:00:00Z" }, "2026-12-08"), []);
 });
 
 Deno.test("emails", () => {
-  const e = invoiceEmail({ name: "Brett Smith", business: "BB Build", total: 1725, due: "2026-12-10", period: "December 2026", payUrl: "https://pay" });
+  const e = invoiceEmail({ name: "Brett Smith", business: "BB Build", total: 1725, due: "2026-12-10", period: "December 2026", payUrl: "https://pay", pdfUrl: "https://pdf", attached: true });
   if (!e.body.startsWith("Hi Brett,")) throw new Error(e.body);
-  if (!e.body.includes("https://pay") || e.body.split("https://").length !== 2) throw new Error("one link expected");
+  if (!e.body.includes("[Pay $1,725.00](https://pay)") || !e.body.includes("(https://pdf)") || !e.body.includes("attached")) throw new Error(e.body);
+  if (!reminderEmail("late14", { total: 1, due: "2026-12-10", period: "x", payUrl: "https://pay" }).subject.startsWith("Final")) throw new Error("late14");
   if (!e.subject.includes("$1,725.00")) throw new Error(e.subject);
   const r = reminderEmail("late7", { name: "", total: 100, due: "2026-12-10", period: "December 2026", payUrl: "https://pay", failed: true });
   if (!r.body.startsWith("Hi there,") || !r.body.includes("didn't go through")) throw new Error(r.body);

@@ -13257,7 +13257,8 @@ function stRenderPanel(){
    reminder emails (3 days before, on the day, 3 and 7 days late), approved here too until
    reminders are automatic. Money page → "Monthly invoices" opens it; Today shows what's waiting. */
 let sbData = null, sbLoading = false, sbErr = "", sbTab = "todo", sbEdit = null;
-const SB_STEP_WORDS = { before3: "3 days before it's due", due: "On the day it's due", late3: "3 days late", late7: "A week late" };
+// Reminders: 3 days before, on the day, then every day overdue for two weeks (late1-late14).
+const SB_STEP_WORDS = new Proxy({ before3: "3 days before it's due", due: "On the day it's due", late1: "1 day late", late7: "A week late", late14: "Two weeks late - last reminder" }, { get: (o, k) => o[k] || (/^late(\d+)$/.test(k) ? `${k.slice(4)} days late` : undefined) });
 const sbSaveLink = (b) => b?.save_token && SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/stripe-billing?pay=${b.save_token}` : "";
 function sbDemo(){
   const day = 86400e3, now = Date.now(), cl = state.clients.filter(c => !c.is_test && !inOnboardingSection(c)).slice(0, 3);
