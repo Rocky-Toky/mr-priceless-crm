@@ -13586,15 +13586,7 @@ function todayItems(){
   const delivery = canAccessDelivery();
   const safe = (fn) => { try { fn(); } catch(e){ console.warn("today:", e); } };
 
-  // Ads whose cost per lead has suddenly jumped - at the very top (Rocky: "needs to be flagged asap").
-  if (delivery) safe(() => tdAds.list.forEach(a => {
-    const c = state.clients.find(x => x.id === a.client_id), name = inboxShortName(c?.name || "") || "A client";
-    const money = (v) => v == null ? "-" : fmtMoney(v);
-    items.push({ prio: 0, area: "ads", tone: "bad", at: Date.parse(a.created_at) || now,
-      title: a.kind === "no_leads" ? `${name}: "${a.ad_name}" has spent ${money(a.recent_spend)} with no leads` : `${name}: "${a.ad_name}" cost per lead jumped to ${money(a.recent_cpl)}`,
-      sub: `${a.kind === "no_leads" ? `It was getting leads at ${money(a.base_cpl)} each` : `Was ${money(a.base_cpl)} a lead - ${Number(a.ratio).toFixed(1)}x`} over the last ${a.win === "3d" ? "3" : "7"} days. Pause it or swap the creative.`,
-      actions: btn("Look at it", `data-td-adopen="${a.client_id}"`, "gold") + btn("Dealt with ✓", `data-td-adalert="${a.id}"`) });
-  }));
+  // Ad cost alerts and Claude's ad changes stay on the Meta page, not Today (Rocky, 3 Dec 2026).
 
   // Client inbox: emails waiting on a reply, Friday check-in calls, fortnightly reports.
   if (delivery) safe(() => inboxWaiting().filter(e => e.client_id).forEach(e => {
@@ -13691,17 +13683,6 @@ function todayItems(){
   }));
 
   // Missing Facebook leads stay on Clients → App usage only, never on Today (Rocky, 26 Nov 2026).
-
-  // Ad pilot: changes Claude suggested that wait for a tap (one row).
-  safe(() => {
-    if (!delivery) return;
-    if (!piData){ if (!piLoading) piLoad().then(() => { if (state.page === "today") renderToday(); }); return; }
-    const n = piWaitingCount();
-    if (!n) return;
-    items.push({ prio: 3, area: "ads", owner: null, tone: "warn", at: now,
-      title: `${n} ad change${n === 1 ? "" : "s"} waiting for you`, sub: "Claude checked your clients' Meta ads - approve or skip each one",
-      actions: go("Open Meta ads", "ads-meta", "gold") });
-  });
 
   // Leads Mr Priceless had, waiting for Rocky to give back or disqualify (one row).
   safe(() => {
@@ -13851,7 +13832,7 @@ async function tdAdsLoad(force){
   tdAds = { at: Date.now(), loading: false, list };
   if (changed){ if (state.page === "today") renderToday(); mainNavRender(); }
 }
-setInterval(() => { if (!document.hidden) tdAdsLoad(); }, 3 * 60e3);
+
 async function tdAdDone(id, done){
   const a = tdAds.list.find(x => x.id === id) || { id };
   if (!IS_CONFIGURED){ if (done) tdAdsDemoDone.add(id); else tdAdsDemoDone.delete(id); }
@@ -14053,7 +14034,6 @@ function renderToday(){
   if (!prDragging && !prEditId) renderPriorities();
   if (!wlEdit) wlRender(root.querySelector(".wl-wrap"));
   tdCalLoad();
-  tdAdsLoad();
 }
 
 /* ───────── Priorities: the business list (Max, 1 Dec 2026) ─────────
