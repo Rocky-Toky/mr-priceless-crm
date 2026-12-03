@@ -8511,3 +8511,7 @@ body.main-nav #page-clients .page-header p{color:#6b7280;}
   .cpx-leadsnum b{font-size:28px;}
   #clients-detail-view .cpx-acts{order:4;}
 }
+
+/* Onboarding without the extra text (Rocky, 3 Dec 2026): empty columns keep room to drop a card. */
+.obh-col.empty .obh-cards{min-height:70px;}
+.obh-col > header{align-items:center !important;}
