@@ -144,9 +144,15 @@ returns text
 language sql
 stable
 as $$
+  -- Name, plus their budget when the form asked for one (Max, 3 Dec 2026: no form name, suburb or link).
   select 'Mr Priceless: new lead - ' || coalesce(nullif(trim(l.name), ''), 'someone')
-    || coalesce(' (' || nullif(concat_ws(', ', nullif(trim(coalesce(l.form_name, '')), ''), nullif(trim(coalesce(l.city, '')), '')), '') || ')', '')
-    || '. Call them now: https://rocky-toky.github.io/mr-priceless-crm/portal/?lead=' || l.id;
+    || coalesce(' (budget ' || (
+         select nullif(btrim(regexp_replace(regexp_replace(coalesce(e ->> 'a', e ->> 'answer', e ->> 'value', ''), '[\[\]"_]+', ' ', 'g'), '\s+', ' ', 'g')), '')
+         from jsonb_array_elements(case when jsonb_typeof(l.answers) = 'array' then l.answers else '[]'::jsonb end) e
+         where coalesce(e ->> 'q', e ->> 'question', e ->> 'label', '') ~* '(budget|invest|spend|price range|how much)'
+           and nullif(btrim(coalesce(e ->> 'a', e ->> 'answer', e ->> 'value', '')), '') is not null
+         limit 1) || ')', '')
+    || '. Call them now in the My Leads app.';
 $$;
 
 -- A lead nobody has touched yet: not rung by us or the client, nothing logged, not handed over.
@@ -1245,7 +1251,7 @@ begin
       perform public.portal_queue(r.id, null, 'digest',
         'You have ' || (n_new + n_again + n_ask) || ' lead' || case when n_new + n_again + n_ask = 1 then '' else 's' end || ' to deal with',
         tok || '.', base, 'text',
-        jsonb_build_object('sms', 'Mr Priceless: you have ' || tok || '. Open your leads: ' || base));
+        jsonb_build_object('sms', 'Mr Priceless: you have ' || tok || '. Call them now in the My Leads app - calling leads fast is the biggest factor in a high close rate.'));
       n_other := n_other + 1;
     end loop;
   end if;
