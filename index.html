@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=528">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=528">
-<link rel="stylesheet" href="css/priorities.css?v=528">
-<link rel="stylesheet" href="css/fx.css?v=528">
+<link rel="stylesheet" href="css/style.css?v=529">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=529">
+<link rel="stylesheet" href="css/priorities.css?v=529">
+<link rel="stylesheet" href="css/fx.css?v=529">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -1058,9 +1058,10 @@
           <span class="cp-avatar" id="client-detail-avatar">?</span>
           <div class="cpx-id">
             <h2 id="client-detail-name">Client</h2>
-            <div class="cpx-meta"><label class="cp-stage"><span class="sr-only">Stage</span><select id="client-detail-stage-select" aria-label="Stage"></select></label><span id="cp-since"></span><span id="cp-review" class="cpx-review" hidden></span><span class="cpx-plat" id="cpx-plat"></span></div>
             <div class="cp-contact cpx-contact" id="client-detail-contact"></div>
+            <div class="cpx-meta"><label class="cp-stage"><span class="sr-only">Stage</span><select id="client-detail-stage-select" aria-label="Stage"></select></label><span id="cp-since"></span><span id="cp-review" class="cpx-review" hidden></span><span id="cpx-fb"></span><span class="cpx-plat" id="cpx-plat"></span></div>
           </div>
+          <div class="cpx-leadsnum" id="cpx-leadsnum"></div>
           <div class="cpx-acts" id="cp-quick"></div>
         </section>
         <div class="cp-stage-prompt" id="cp-stage-prompt" hidden></div>
@@ -1459,16 +1460,10 @@
     <!-- Expenses -->
     <section class="page" id="page-expenses">
       <div class="page-header">
-        <div><h2>Expenses</h2><p>Track business costs and profit-share income against your MRR.</p></div>
+        <div><h2>Expenses</h2><p>What we spend each month, and what's left after it.</p></div>
         <button class="btn gold" id="add-expense-btn">+ Add Expense</button>
       </div>
-      <div class="stat-grid as-line stat-grid-5">
-        <div class="stat-card"><div class="stat-label">Monthly Recurring</div><div class="stat-value" id="stat-expenses-monthly">$0</div></div>
-        <div class="stat-card"><div class="stat-label">One-off This Month</div><div class="stat-value" id="stat-expenses-oneoff">$0</div></div>
-        <div class="stat-card"><div class="stat-label">Total This Month</div><div class="stat-value" id="stat-expenses-total-month">$0</div></div>
-        <div class="stat-card"><div class="stat-label">Profit From Won Jobs (This Month)</div><div class="stat-value" id="stat-expenses-profit-month" style="color:var(--success);">$0</div></div>
-        <div class="stat-card"><div class="stat-label">Net This Month</div><div class="stat-value" id="stat-expenses-net-month">$0</div></div>
-      </div>
+      <div class="ex-summary" id="ex-summary"></div>
       <div class="card">
         <div class="table-wrap">
           <table>
@@ -3036,18 +3031,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=528"></script>
-<script src="js/supabaseClient.js?v=528"></script>
-<script src="js/report-pdf.js?v=528"></script>
-<script src="js/plan-pdf.js?v=528"></script>
-<script src="js/workshop-pdf.js?v=528"></script>
-<script src="js/receipt-pdf.js?v=528"></script>
-<script src="js/welcome-pdf.js?v=528"></script>
-<script src="js/builtin-playbooks.js?v=528"></script>
-<script src="js/builtin-email-templates.js?v=528"></script>
-<script src="js/app.js?v=528"></script>
-<script src="js/meetings-tracker.js?v=528"></script>
-<script src="js/todo.js?v=528"></script>
-<script src="js/fx.js?v=528"></script>
+<script src="js/config.js?v=529"></script>
+<script src="js/supabaseClient.js?v=529"></script>
+<script src="js/report-pdf.js?v=529"></script>
+<script src="js/plan-pdf.js?v=529"></script>
+<script src="js/workshop-pdf.js?v=529"></script>
+<script src="js/receipt-pdf.js?v=529"></script>
+<script src="js/welcome-pdf.js?v=529"></script>
+<script src="js/builtin-playbooks.js?v=529"></script>
+<script src="js/builtin-email-templates.js?v=529"></script>
+<script src="js/app.js?v=529"></script>
+<script src="js/meetings-tracker.js?v=529"></script>
+<script src="js/todo.js?v=529"></script>
+<script src="js/fx.js?v=529"></script>
 </body>
 </html>

@@ -5523,7 +5523,8 @@ function clxRowHtml(c, h){
   const stage = normalizeClientStage(c.stage);
   const retainer = stClientMonthly(c) ?? clientRetainer(c);
   let stState = null; try { stState = stClientState(c); } catch(e){}
-  const leads30 = state.clientLeads.filter(l => l.client_id === c.id && Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3).length;
+  const ymNow = localDayStr().slice(0, 7);
+  const leadsMonth = state.clientLeads.filter(l => l.client_id === c.id && l.created_at && localDayStr(new Date(l.created_at)).slice(0, 7) === ymNow).length;
   const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
   const owner = ASSIGNEES[(c.onboarding_progress || {}).owner || deal?.assignee]?.label?.split(" ")[0] || "";
   const tag = stage === "quote_guarantee" && c.quote_target ? `Guarantee ${Number(c.quotes_sent || 0)}/${c.quote_target}`
@@ -5531,9 +5532,9 @@ function clxRowHtml(c, h){
   const cpq = pfCostPerQuote(c), why = h.why[0] || "All good";
   return `<button type="button" class="clx-row ${h.band}" data-pf-open="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
     <span class="clx-av" aria-hidden="true">${escapeHtml((c.name || "?").trim().charAt(0).toUpperCase())}</span>
-    <span class="clx-name"><b>${escapeHtml(inboxShortName(c.name))}</b><small><em class="pf-tag ${stage}">${escapeHtml(tag)}</em>${owner ? ` · ${escapeHtml(owner)}` : ""}</small></span>
+    <span class="clx-name"><b>${escapeHtml(inboxShortName(c.name))}</b><small><em class="pf-tag ${stage}">${escapeHtml(tag)}</em>${owner ? ` · ${escapeHtml(owner)}` : ""}${String(c.meta_ad_account_id || "").trim() ? "" : `<em class="clx-fb" title="No Facebook ad account linked">No Facebook</em>`}</small></span>
     <span class="clx-why ${h.why.length ? (h.band === "good" ? "watch" : h.band) : "good"}"><i aria-hidden="true"></i>${escapeHtml(why)}</span>
-    <span class="clx-num"><b>${leads30}</b><small>leads · 30d</small></span>
+    <span class="clx-num"><b>${leadsMonth}</b><small>leads this month</small></span>
     <span class="clx-num"><b>${cpq != null ? fmtMoney(cpq) : "-"}</b><small>per quote</small></span>
     <span class="clx-num"><b>${retainer != null ? fmtMoney(retainer) : "-"}</b><small>${stState ? (stState.state === "bad" ? "payment failed" : "paid up") : "a month"}</small></span>
     ${clxReviewHtml(c)}
@@ -6235,6 +6236,17 @@ function renderClientDetail(c){
     qa.innerHTML = `<button type="button" class="btn ghost sm" data-action="edit-client-header">Edit details</button>`;
     const rb = $("#cpx-report-btn"); if (rb) rb.dataset.id = c.id;
   }
+  // Leads this month and whether their Facebook ad account is linked, at the top (Rocky, 3 Dec 2026).
+  {
+    const ym = localDayStr().slice(0, 7);
+    const month = state.clientLeads.filter(l => l.client_id === c.id && l.created_at && localDayStr(new Date(l.created_at)).slice(0, 7) === ym).length;
+    const ln = $("#cpx-leadsnum");
+    if (ln) ln.innerHTML = isOnboardingClient(c) ? "" : `<b>${month}</b><span>lead${month === 1 ? "" : "s"} this month</span>`;
+    const fb = $("#cpx-fb");
+    if (fb) fb.innerHTML = String(c.meta_ad_account_id || "").trim()
+      ? `<span class="cpx-fb ok" title="Ad account ${escapeHtml(c.meta_ad_account_id)}"><i></i>Facebook ad account linked</span>`
+      : `<button type="button" class="cpx-fb bad" data-cpx-fb><i></i>Facebook ad account not linked</button>`;
+  }
   renderClientLeadsCard(c);
   const platEl = $("#cpx-plat");
   if (platEl) platEl.innerHTML = isOnboardingClient(c) ? "" : `<span class="cpx-plat-l">Ads on</span>${pfPlatHtml(c)}`;
@@ -6349,6 +6361,11 @@ function renderClientLeadsCard(c){
   </div>`;
 }
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-cpx-fb]")){
+    const c = state.clients.find(x => x.id === state.selectedClientId);
+    if (c){ openEditClientModal(c); setTimeout(() => $("#client-meta-account")?.focus(), 80); }
+    return;
+  }
   const lead = e.target.closest("[data-cp-lead]");
   if (lead){ lqSel = lead.dataset.cpLead; lqPending = null; goPage("lead-queue"); renderLeadQueue(); return; }
   const tab = e.target.closest("[data-cp-goto]");
@@ -21062,11 +21079,24 @@ function renderExpenses(){
   const monthlyTotal = monthlyRecurringTotal();
   const oneOffThisMonth = state.expenses.filter(e => (e.type||"expense") === "expense" && e.frequency === "one_off" && sameMonth(e.expense_date)).reduce((s,e) => s + Number(e.amount||0), 0);
   const profitThisMonth = state.expenses.filter(e => e.type === "profit" && sameMonth(e.expense_date)).reduce((s,e) => s + Number(e.amount||0), 0);
-  $("#stat-expenses-monthly").textContent = fmtMoney(monthlyTotal);
-  $("#stat-expenses-oneoff").textContent = fmtMoney(oneOffThisMonth);
-  $("#stat-expenses-total-month").textContent = fmtMoney(monthlyTotal + oneOffThisMonth);
-  const profitEl = $("#stat-expenses-profit-month"); if (profitEl) profitEl.textContent = fmtMoney(profitThisMonth);
-  const netEl = $("#stat-expenses-net-month"); if (netEl) netEl.textContent = fmtMoney(profitThisMonth - (monthlyTotal + oneOffThisMonth));
+  // Just two numbers for the month (Rocky, 3 Dec 2026: "why do these numbers not actually calculate our
+  // profit ... just Expenses - the number then - Profit after expenses the number, both for the month").
+  // Money in = Stripe collected this month after fees and refunds + receipts recorded by hand this month
+  // (clients Stripe doesn't bill) + profit share logged here. Profit = money in - this month's expenses.
+  const spent = monthlyTotal + oneOffThisMonth;
+  const ym = localDayStr().slice(0, 7);
+  let stripeIn = 0, handIn = 0;
+  try { if (stData && stData.status?.connected !== false) stripeIn = stMonthMoney(ym).net; } catch(e){}
+  try { handIn = rcAll().filter(x => rcIsPaid(x.r) && rcPaidDay(x.r).slice(0, 7) === ym && !stCoversClient(x.c)).reduce((t, x) => t + rcTotal(x.r), 0); } catch(e){}
+  const moneyIn = stripeIn + handIn + profitThisMonth, profit = moneyIn - spent;
+  const monthName = new Date().toLocaleDateString("en-NZ", { month: "long" });
+  const exSum = $("#ex-summary");
+  if (exSum){
+    const bits = [stripeIn ? `${fmtMoney(stripeIn)} through Stripe (after fees)` : "", handIn ? `${fmtMoney(handIn)} in receipts` : "", profitThisMonth ? `${fmtMoney(profitThisMonth)} profit share` : ""].filter(Boolean);
+    exSum.innerHTML = `<div class="ex-stat"><span>Expenses in ${escapeHtml(monthName)}</span><b>${fmtMoney(spent)}</b><small>${fmtMoney(monthlyTotal)} monthly · ${fmtMoney(oneOffThisMonth)} one-off</small></div>
+      <div class="ex-stat ${profit < 0 ? "neg" : "pos"}"><span>Profit after expenses</span><b>${profit < 0 ? "-" : ""}${fmtMoney(Math.abs(profit))}</b><small>${fmtMoney(moneyIn)} came in${bits.length ? `: ${escapeHtml(bits.join(" + "))}` : ""}</small></div>`;
+  }
+  if (!stData && !stLoading) stLoad().then(() => { if (state.page === "expenses") renderExpenses(); }).catch(() => {});
 
   const list = [...state.expenses].sort((a,b) => new Date(b.expense_date) - new Date(a.expense_date));
   if (!list.length){ tbody.innerHTML = `<tr><td colspan="7">${emptyState("No expenses logged yet. Add your first one.")}</td></tr>`; return; }
