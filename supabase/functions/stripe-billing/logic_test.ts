@@ -59,6 +59,8 @@ Deno.test("emails", () => {
   eq(firstName("BB Build", "info@bbbuild.co.nz"), "there");
   eq(firstName("Brett Smith", "info@bbbuild.co.nz"), "Brett");
   eq(firstName("Max Smith", "maximus3981@outlook.com"), "Max");
+  eq(firstName("A and B Concrete Ltd - Tamure", "tamureratahi@gmail.com"), "Tamure");
+  eq(firstName("A and B Concrete Ltd", "tamureratahi@gmail.com"), "there");
   const p = paidEmail({ name: "Brett", total: 1725, period: "December 2026", pdfUrl: "https://pdf", method: "Visa 4242" });
   if (!p.body.includes("https://pdf") || !p.body.includes("Visa 4242")) throw new Error(p.body);
 });
