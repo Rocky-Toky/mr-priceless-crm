@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=527">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=527">
-<link rel="stylesheet" href="css/priorities.css?v=527">
-<link rel="stylesheet" href="css/fx.css?v=527">
+<link rel="stylesheet" href="css/style.css?v=528">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=528">
+<link rel="stylesheet" href="css/priorities.css?v=528">
+<link rel="stylesheet" href="css/fx.css?v=528">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -231,6 +231,10 @@
       <button class="nav-item" data-page="dialer" data-workspace="sales">
         <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="6" cy="5" r="1.7"/><circle cx="12" cy="5" r="1.7"/><circle cx="18" cy="5" r="1.7"/><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/><circle cx="6" cy="19" r="1.7"/><circle cx="12" cy="19" r="1.7"/><circle cx="18" cy="19" r="1.7"/></svg>
         <span>Dialler</span>
+      </button>
+      <button class="nav-item" data-page="territory" data-workspace="sales">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
+        <span>Territory</span>
       </button>
       <button type="button" class="nav-item nav-group-item" data-group="deals" data-workspace="sales">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
@@ -795,20 +799,9 @@
       </div>
 
 
-      <div class="card le-coverage">
-        <div class="le-cov-head">
-          <h3>NZ Region Coverage</h3>
-          <select id="coverage-industry-select" aria-label="Industry"></select>
-          <div class="coverage-summary">
-            <span class="coverage-summary-item"><span class="coverage-summary-dot empty" id="coverage-dot-empty"></span><span id="coverage-count-empty">0</span> <span id="coverage-label-empty">not started</span></span>
-            <span class="coverage-summary-item"><span class="coverage-summary-dot filling"></span><span id="coverage-count-filling">0</span> <span id="coverage-label-filling">have prospects</span></span>
-            <span class="coverage-summary-item"><span class="coverage-summary-dot done"></span><span id="coverage-count-done">0</span> completed</span>
-          </div>
-          <button type="button" class="btn ghost sm le-vcov-btn" id="team-focus-btn">Vertical assignments</button>
-          <button type="button" class="btn ghost sm" id="vertical-coverage-btn">Worked verticals</button>
-        </div>
-        <p class="le-cov-hint">Green = has prospects, red = none yet. Tick a region once it's done - with an industry picked, the tick is for that industry only.</p>
-        <div class="coverage-grid" id="coverage-grid"></div>
+      <div class="card le-tr-link">
+        <div><h3>Where we've called</h3><p>Every region and industry, how long ago and which time through, is on Sales → Territory.</p></div>
+        <button type="button" class="btn gold" data-tr-go>Open Territory</button>
       </div>
     </section>
 
@@ -899,6 +892,14 @@
         <div class="dl-recent-list" id="dl-recent-list"></div>
       </details>
 
+    </section>
+
+    <!-- Territory: which regions and industries we've called, and how long ago (sql/153) -->
+    <section class="page" id="page-territory">
+      <div class="page-header">
+        <div><h2>Territory</h2><p>Every region and industry we've called, how long ago, and which time through it is.</p></div>
+      </div>
+      <div id="tr-root"></div>
     </section>
 
     <!-- Contacts -->
@@ -3035,18 +3036,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=527"></script>
-<script src="js/supabaseClient.js?v=527"></script>
-<script src="js/report-pdf.js?v=527"></script>
-<script src="js/plan-pdf.js?v=527"></script>
-<script src="js/workshop-pdf.js?v=527"></script>
-<script src="js/receipt-pdf.js?v=527"></script>
-<script src="js/welcome-pdf.js?v=527"></script>
-<script src="js/builtin-playbooks.js?v=527"></script>
-<script src="js/builtin-email-templates.js?v=527"></script>
-<script src="js/app.js?v=527"></script>
-<script src="js/meetings-tracker.js?v=527"></script>
-<script src="js/todo.js?v=527"></script>
-<script src="js/fx.js?v=527"></script>
+<script src="js/config.js?v=528"></script>
+<script src="js/supabaseClient.js?v=528"></script>
+<script src="js/report-pdf.js?v=528"></script>
+<script src="js/plan-pdf.js?v=528"></script>
+<script src="js/workshop-pdf.js?v=528"></script>
+<script src="js/receipt-pdf.js?v=528"></script>
+<script src="js/welcome-pdf.js?v=528"></script>
+<script src="js/builtin-playbooks.js?v=528"></script>
+<script src="js/builtin-email-templates.js?v=528"></script>
+<script src="js/app.js?v=528"></script>
+<script src="js/meetings-tracker.js?v=528"></script>
+<script src="js/todo.js?v=528"></script>
+<script src="js/fx.js?v=528"></script>
 </body>
 </html>

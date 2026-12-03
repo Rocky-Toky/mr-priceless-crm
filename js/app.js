@@ -1882,7 +1882,7 @@ const MAIN_NAV = [
   // folds under Clients > More. Off-menu pages still open from the search bar.
   { key: "sales", label: "Sales", icon: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>',
     firstAlways: true, // Pipeline first, and the Sales button always opens it (Rocky, 30 Nov 2026)
-    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
+    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
   // Onboarding is its own section again (Rocky, 26 Nov 2026: "such an integral part of what we do").
   { key: "onboarding", label: "Onboarding", delivery: true, icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
     pages: [["onboarding", "Onboarding"]] },
@@ -4420,6 +4420,14 @@ async function logDialOutcome(prospectId, outcome, note, region, followupDate, o
   // dialer picking them up too.
   update.claimed_by = null; update.claimed_at = null;
   await DataLayer.update("dial_prospects", prospectId, update);
+  // Every dial goes in the dial log, for Sales → Territory (sql/153). A changed outcome fixes the last one.
+  if (IS_CONFIGURED && !noCall){
+    const log = correcting
+      ? supabase.from("dial_log").update({ outcome }).eq("prospect_id", p.id).eq("called_at", p.last_called_at)
+      : supabase.from("dial_log").insert({ prospect_id: p.id, region: (update.region || p.region || "").trim() || null, industry: (p.industry || "").trim() || null, outcome, called_by: who, called_at: update.last_called_at });
+    log.then(({ error }) => { if (error) console.warn("dial log:", error.message); });
+  }
+  trAt = 0;
   if (correcting){
     // Only today's counts can be moved - earlier days are already closed off.
     const person = personKeyFromEmail(beforeBy || who);
@@ -12304,6 +12312,217 @@ function prospectRegionSection({ key, dotColor, title, rows, dupe=false }){
 // flagged and pushed to its own section at the very bottom instead of
 // silently sitting in the regular flow, so nobody calls the same business
 // twice.
+/* ───────── Territory: which regions and industries we've called, and how long ago ─────────
+   Rocky, 3 Dec 2026: "a super super clean system and structure to know which areas and industries
+   have been hit and how long ago ... give it 6 months before saying we can hit again but just make it
+   clear it is the 2nd or 3rd time calling through that industry". Sales → Territory: a grid of
+   regions (rows) by industries (columns), each square coloured by how long ago it was last called.
+   The dials come from dial_log (sql/153, every dial the Dialler logs, back-filled from the call notes)
+   through dial_territory(), which splits each region + industry into times through ("rounds": calling
+   that picks up again after a 60+ day break starts a new one). The businesses on the list come from
+   the Dialler's own prospects. */
+document.addEventListener("click", (e) => { if (e.target.closest("[data-tr-go]")) goPage("territory"); });
+addEventListener("resize", () => { clearTimeout(renderTerritory.t); renderTerritory.t = setTimeout(() => { if (state.page === "territory") renderTerritory(); }, 200); });
+const TR_AGAIN_DAYS = 182;   // ~6 months, then it's ready to go again
+const TR_HOT_DAYS = 30;
+let trData = null, trLoading = false, trErr = "", trAt = 0, trSel = "";
+const trKey = (region, industry) => `${(region || "").trim()}|${(industry || "").trim()}`;
+function trOrdinal(n){ const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+function trAge(at){
+  const d = Math.max(0, (Date.now() - new Date(at).getTime()) / 864e5);
+  if (d < 1) return "today";
+  if (d < 2) return "yesterday";
+  if (d < 14) return `${Math.floor(d)} days`;
+  if (d < 60) return `${Math.floor(d / 7)} wks`;
+  if (d < 365) return `${Math.floor(d / 30.4)} mths`;
+  const y = Math.floor(d / 365); return `${y} yr${y === 1 ? "" : "s"}`;
+}
+function trAgeWords(at){
+  const a = trAge(at);
+  return a === "today" || a === "yesterday" ? a : `${a.replace("wks", "weeks").replace("mths", "months").replace("yrs", "years").replace("yr", "year")} ago`;
+}
+const trMonth = (at) => new Date(at).toLocaleDateString("en-NZ", { month: "short", year: "numeric" });
+async function trLoad(force){
+  if (trLoading || (!force && trData && Date.now() - trAt < 60e3)) return;
+  trLoading = true;
+  try {
+    if (!IS_CONFIGURED) trData = trDemo();
+    else {
+      const { data, error } = await supabase.rpc("dial_territory");
+      if (error) throw error;
+      trData = data || [];
+    }
+    trErr = ""; trAt = Date.now();
+  } catch(e){ trErr = "Couldn't load the call history: " + (e.message || e); if (!trData) trData = []; }
+  trLoading = false;
+  if (state.page === "territory" || $("#page-territory")?.classList.contains("active")) renderTerritory();
+}
+// Every region + industry for one country: the businesses on the list, each time it's been called
+// through, and where it's at now.
+function trCombos(country){
+  const map = new Map();
+  const get = (region, industry) => {
+    const k = trKey(region, industry);
+    if (!map.has(k)) map.set(k, { key: k, region: (region || "").trim(), industry: (industry || "").trim(), list: 0, never: 0, rounds: [], prospects: [] });
+    return map.get(k);
+  };
+  const countryOf = (region, sample) => NZ_REGIONS.includes(region) ? "NZ" : AU_REGIONS.includes(region) ? "AU" : sample ? prospectCountry(sample) : "NZ";
+  state.prospects.forEach(p => {
+    if (countryOf((p.region || "").trim(), p) !== country) return;
+    const c = get(p.region, p.industry); c.list++; c.prospects.push(p); if (!Number(p.calls_made || 0)) c.never++;
+  });
+  if (!IS_CONFIGURED) Object.entries(TR_DEMO_LISTS).forEach(([k, n]) => { const [r, i] = k.split("|"); if (countryOf(r) === country){ const c = get(r, i); c.list += n[0]; c.never += n[1]; } });
+  (trData || []).forEach(x => {
+    const k = trKey(x.region, x.industry);
+    if (!map.has(k) && countryOf((x.region || "").trim(), null) !== country) return;
+    get(x.region, x.industry).rounds.push(x);
+  });
+  map.forEach(c => {
+    c.rounds.sort((a, b) => a.round - b.round);
+    // Before the dial log has anything for it, the businesses' own last call still counts.
+    if (!c.rounds.length){
+      const called = c.prospects.filter(p => p.last_called_at).sort((a, b) => new Date(a.last_called_at) - new Date(b.last_called_at));
+      if (called.length) c.rounds.push({ round: 1, started: called[0].last_called_at, ended: called[called.length - 1].last_called_at, dials: called.reduce((s, p) => s + Number(p.calls_made || 0), 0), businesses: called.length, meetings: called.filter(p => p.last_outcome === "booked_meeting").length, last_by: called[called.length - 1].last_called_by });
+    }
+    const cur = c.rounds[c.rounds.length - 1] || null;
+    c.cur = cur; c.times = c.rounds.length;
+    c.meetings = c.rounds.reduce((s, r) => s + Number(r.meetings || 0), 0);
+    c.dials = c.rounds.reduce((s, r) => s + Number(r.dials || 0), 0);
+    c.rungNow = cur ? c.prospects.filter(p => p.last_called_at && new Date(p.last_called_at) >= new Date(cur.started)).length : 0;
+    if (!IS_CONFIGURED && cur && !c.prospects.length) c.rungNow = Math.min(c.list, Number(cur.businesses || 0));
+    c.days = cur ? (Date.now() - new Date(cur.ended).getTime()) / 864e5 : null;
+    c.status = !cur ? (c.list ? "fresh" : "none") : c.days >= TR_AGAIN_DAYS ? "ready" : c.days < TR_HOT_DAYS ? "hot" : "hit";
+    c.againAt = cur ? new Date(new Date(cur.ended).getTime() + TR_AGAIN_DAYS * 864e5) : null;
+  });
+  return [...map.values()];
+}
+const TR_STATUS = {
+  hot: { label: "Called this month", short: "This month" },
+  hit: { label: "Called in the last 6 months", short: "Last 6 months" },
+  ready: { label: "Ready to go again (6+ months)", short: "Ready again" },
+  fresh: { label: "On the list, never called", short: "Not started" },
+};
+function trCellHtml(c){
+  if (!c || c.status === "none") return `<td class="tr-c tr-none"><span>·</span></td>`;
+  const pct = c.list ? Math.min(100, Math.round(c.rungNow / c.list * 100)) : 0;
+  let top, sub;
+  if (c.status === "fresh"){ top = "New"; sub = `${c.list} to call`; }
+  else if (c.status === "ready"){ top = trAge(c.cur.ended); sub = `Ready · ${trOrdinal(c.times + 1)} time`; }
+  else { top = trAge(c.cur.ended); sub = c.times > 1 ? `${trOrdinal(c.times)} time` : c.list ? `${c.rungNow}/${c.list} rung` : `${c.cur.businesses} rung`; }
+  const tip = `${c.industry || "No industry"} in ${c.region || "no region"} - ${TR_STATUS[c.status].label}`;
+  return `<td class="tr-c"><button type="button" class="tr-cell s-${c.status}${trSel === c.key ? " sel" : ""}" data-tr-open="${escapeHtml(c.key)}" title="${escapeHtml(tip)}">
+    <b>${escapeHtml(top)}</b><small>${escapeHtml(sub)}</small>${c.status !== "fresh" && c.list ? `<i style="width:${pct}%"></i>` : ""}</button></td>`;
+}
+function trPanelHtml(c){
+  const who = c.cur?.last_by ? prospectCallerLabel(c.cur.last_by) : "";
+  const name = `${escapeHtml(c.industry || "No industry")} <span>in</span> ${escapeHtml(c.region || "no region")}`;
+  let lead;
+  if (c.status === "fresh") lead = `<p class="tr-p-lead s-fresh">Not started. ${c.list} business${c.list === 1 ? "" : "es"} ready to call.</p>`;
+  else if (c.status === "ready") lead = `<p class="tr-p-lead s-ready">Ready to go again. Last called ${escapeHtml(trAgeWords(c.cur.ended))}${who ? ` by ${escapeHtml(who)}` : ""}. Next time through is the <b>${trOrdinal(c.times + 1)}</b>.</p>`;
+  else lead = `<p class="tr-p-lead s-${c.status}"><b>${trOrdinal(c.times)} time through.</b> Last called ${escapeHtml(trAgeWords(c.cur.ended))}${who ? ` by ${escapeHtml(who)}` : ""}. Ready to go again from <b>${escapeHtml(fmtDate(c.againAt.toISOString().slice(0, 10)))}</b>.</p>`;
+  const stat = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+  const tick = state.completedVerticals.find(v => v.region === c.region && (v.industry === c.industry || v.industry === REGION_DONE));
+  const rounds = [...c.rounds].reverse().map(r => {
+    const a = trMonth(r.started), b = trMonth(r.ended);
+    return `<li><span class="tr-rn">${trOrdinal(r.round)}</span><div><b>${escapeHtml(a === b ? a : `${a} - ${b}`)}</b><small>${Number(r.dials || 0)} call${Number(r.dials) === 1 ? "" : "s"} to ${Number(r.businesses || 0)} business${Number(r.businesses) === 1 ? "" : "es"}${Number(r.meetings) ? ` · ${r.meetings} meeting${r.meetings === 1 ? "" : "s"} booked` : ""}</small></div></li>`;
+  }).join("");
+  return `<div class="tr-p-head"><h3>${name}</h3><button type="button" class="tr-p-x" data-tr-close aria-label="Close">×</button></div>
+    ${lead}
+    <div class="tr-p-stats">${stat(c.list, "on the list")}${c.cur ? stat(c.rungNow, c.status === "ready" ? "rung last time" : "rung this time") : ""}${stat(c.never, "never rung")}${stat(c.meetings, "meetings booked")}</div>
+    ${rounds ? `<h4>Every time through</h4><ol class="tr-rounds">${rounds}</ol>` : ""}
+    ${tick ? `<p class="tr-p-note">Ticked off as done ${escapeHtml(fmtDate(String(tick.completed_at).slice(0, 10)))} on the old coverage map.</p>` : ""}
+    ${c.list ? `<button type="button" class="btn gold tr-p-go" data-tr-dial="${escapeHtml(c.key)}">Call ${escapeHtml(c.industry || "these")} in ${escapeHtml(c.region || "the Dialler")} ›</button>` : `<p class="tr-p-note">No businesses loaded for this one any more. Import a list to call it again.</p>`}`;
+}
+function renderTerritory(){
+  const root = $("#tr-root");
+  if (!root) return;
+  if (!root.dataset.bound){
+    root.dataset.bound = "1";
+    root.addEventListener("click", (e) => {
+      const ctry = e.target.closest("[data-tr-country]");
+      if (ctry){ state.trCountry = ctry.dataset.trCountry; try { localStorage.setItem("mp_tr_country", state.trCountry); } catch(_){} trSel = ""; renderTerritory(); return; }
+      const f = e.target.closest("[data-tr-focus]");
+      if (f){ state.trFocus = state.trFocus === f.dataset.trFocus ? "" : f.dataset.trFocus; renderTerritory(); return; }
+      const open = e.target.closest("[data-tr-open]");
+      if (open){ trSel = trSel === open.dataset.trOpen ? "" : open.dataset.trOpen; renderTerritory(); return; }
+      if (e.target.closest("[data-tr-close]")){ trSel = ""; renderTerritory(); return; }
+      if (e.target.closest("[data-tr-retry]")){ trLoad(true); return; }
+      const dial = e.target.closest("[data-tr-dial]");
+      if (dial){
+        const [region, industry] = dial.dataset.trDial.split("|");
+        const country = state.trCountry || "NZ";
+        if (DIALER_COUNTRIES[country] && state.dialerCountry !== country){ state.dialerCountry = country; try { localStorage.setItem(DIALER_COUNTRY_KEY, country); } catch(_){} }
+        state.dialerFilter.region = region; state.dialerFilter.industry = industry; state.dialerFilter.search = "";
+        const s = $("#dialer-search"); if (s) s.value = "";
+        trSel = "";
+        renderProspectViews();
+        goPage("dialer");
+      }
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && trSel && state.page === "territory"){ trSel = ""; renderTerritory(); } });
+  }
+  if (!state.trCountry){ try { state.trCountry = localStorage.getItem("mp_tr_country") || "NZ"; } catch(_){ state.trCountry = "NZ"; } }
+  const country = DIALER_COUNTRIES[state.trCountry] ? state.trCountry : "NZ";
+  if (!trData){ if (!trLoading) trLoad(); if (!trData){ root.innerHTML = mpSkel(5); return; } }
+  if (trData && Date.now() - trAt > 60e3) trLoad();
+  const combos = trCombos(country).filter(c => c.status !== "none");
+  const byKey = new Map(combos.map(c => [c.key, c]));
+  const order = DIALER_COUNTRIES[country].regions;
+  const regions = [...new Set(combos.map(c => c.region))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || (order.indexOf(a) === -1) - (order.indexOf(b) === -1) || a.localeCompare(b));
+  const industries = [...new Set(combos.map(c => c.industry))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b));
+  const count = (s) => combos.filter(c => c.status === s).length;
+  const month = combos.reduce((s, c) => s + c.rounds.filter(r => Date.now() - new Date(r.ended) < 30 * 864e5).reduce((t, r) => t + Number(r.dials || 0), 0), 0);
+  const focus = state.trFocus || "";
+  const tile = (s, n, sub) => `<button type="button" class="tr-tile s-${s}${focus === s ? " on" : ""}${focus && focus !== s ? " off" : ""}" data-tr-focus="${s}"><b>${n}</b><span>${TR_STATUS[s].short}</span><small>${sub}</small></button>`;
+  const sel = trSel ? byKey.get(trSel) : null;
+  if (trSel && !sel) trSel = "";
+  const head = `<div class="tr-top">
+      <div class="country-toggle tr-ctry" role="group" aria-label="Country">${Object.keys(DIALER_COUNTRIES).map(k => `<button type="button" data-tr-country="${k}" class="${k === country ? "active" : ""}">${k === "NZ" ? "🇳🇿" : "🇦🇺"} ${k}</button>`).join("")}</div>
+      <div class="tr-tiles">
+        ${tile("ready", count("ready"), "last called 6+ months ago")}
+        ${tile("fresh", count("fresh"), "on the list, never called")}
+        ${tile("hot", count("hot"), "called in the last 30 days")}
+        ${tile("hit", count("hit"), "1 to 6 months ago")}
+      </div>
+      <div class="tr-month"><b>${month.toLocaleString()}</b><span>calls in the last 30 days</span></div>
+    </div>`;
+  if (!combos.length){
+    root.innerHTML = head + `<div class="tr-empty">${trErr ? `${escapeHtml(trErr)} <button type="button" class="btn ghost sm" data-tr-retry>Try again</button>` : `No ${country === "AU" ? "Australian" : "NZ"} businesses or calls yet. Import a list on the Dialler to start.`}</div>`;
+    return;
+  }
+  const narrow = innerWidth <= 760;
+  let body;
+  if (narrow){
+    body = `<div class="tr-list">${regions.map(r => `<section class="tr-reg"><h4>${escapeHtml(r || "Region not set")}</h4><div class="tr-chips">${industries.map(i => byKey.get(trKey(r, i))).filter(Boolean).map(c => {
+      const sub = c.status === "fresh" ? `${c.list} new` : c.status === "ready" ? `${trAge(c.cur.ended)} · ready` : `${trAge(c.cur.ended)}${c.times > 1 ? ` · ${trOrdinal(c.times)}` : ""}`;
+      return `<button type="button" class="tr-chip s-${c.status}${focus && focus !== c.status ? " dim" : ""}" data-tr-open="${escapeHtml(c.key)}"><b>${escapeHtml(c.industry || "No industry")}</b><small>${escapeHtml(sub)}</small></button>`;
+    }).join("")}</div></section>`).join("")}</div>`;
+  } else {
+    body = `<div class="tr-gridwrap${focus ? ` f-${focus}` : ""}"><table class="tr-grid"><thead><tr><th class="tr-corner">Region</th>${industries.map(i => `<th><span>${escapeHtml(i || "No industry")}</span></th>`).join("")}</tr></thead>
+      <tbody>${regions.map(r => `<tr><th>${escapeHtml(r || "Region not set")}</th>${industries.map(i => trCellHtml(byKey.get(trKey(r, i)))).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  root.innerHTML = head + `<div class="tr-legend"><span class="s-hot"></span>This month<span class="s-hit"></span>1-6 months<span class="s-ready"></span>Ready again (6+ months)<span class="s-fresh"></span>Not started<em>The bar under each square is how much of the list has been rung this time through. Tap a square for the full history.</em></div>`
+    + body + (sel ? `<div class="tr-scrim" data-tr-close></div><aside class="tr-panel">${trPanelHtml(sel)}</aside>` : "")
+    + (trErr ? `<p class="tr-err">${escapeHtml(trErr)} <button type="button" class="btn ghost sm" data-tr-retry>Try again</button></p>` : "");
+}
+// Demo mode: a few months of made-up calling across regions and industries.
+const TR_DEMO_LISTS = { "Hamilton|Roofing": [42, 4], "Hamilton|Concreting": [30, 30], "Auckland|Roofing": [90, 12], "Auckland|Landscaping": [55, 0], "Auckland|House Painting": [60, 2], "Tauranga|Concreting": [38, 1], "Tauranga|Fencing": [24, 24], "Christchurch|Landscaping": [70, 50], "Christchurch|Roofing": [45, 0], "Wellington|House Painting": [33, 33], "Wellington|Builders": [28, 6], "Queensland|Roofing": [80, 61] };
+function trDemo(){
+  const d = (n) => new Date(Date.now() - n * 864e5).toISOString();
+  const r = (region, industry, round, a, b, dials, businesses, meetings, by) => ({ region, industry, round, started: d(a), ended: d(b), dials, businesses, meetings, last_by: by });
+  return [
+    r("Hamilton", "Roofing", 1, 400, 370, 96, 40, 2, "rocky@mrpriceless.com"), r("Hamilton", "Roofing", 2, 30, 3, 71, 38, 1, "maximus.smith@mrpriceless.com"),
+    r("Auckland", "Roofing", 1, 60, 12, 160, 78, 4, "rocky@mrpriceless.com"),
+    r("Auckland", "Landscaping", 1, 260, 220, 120, 55, 3, "rocky@mrpriceless.com"),
+    r("Auckland", "House Painting", 1, 520, 480, 130, 58, 2, "maximus.smith@mrpriceless.com"), r("Auckland", "House Painting", 2, 300, 250, 90, 50, 1, "rocky@mrpriceless.com"),
+    r("Tauranga", "Concreting", 1, 120, 95, 80, 37, 2, "maximus.smith@mrpriceless.com"),
+    r("Christchurch", "Landscaping", 1, 9, 1, 25, 20, 0, "rocky@mrpriceless.com"),
+    r("Christchurch", "Roofing", 1, 640, 600, 101, 45, 1, "rocky@mrpriceless.com"), r("Christchurch", "Roofing", 2, 230, 200, 88, 44, 2, "maximus.smith@mrpriceless.com"),
+    r("Wellington", "Builders", 1, 75, 50, 50, 22, 1, "rocky@mrpriceless.com"),
+    r("Queensland", "Roofing", 1, 40, 20, 30, 19, 0, "rocky@mrpriceless.com"),
+  ];
+}
+
 function renderProspectList(){
   const groupsWrap = $("#prospecting-groups");
   if (!groupsWrap) return;
@@ -20516,7 +20735,7 @@ const RENDERERS = [
   [renderDashboard, ["dashboard"]], [renderPlaybookUsagePicker, ["*"]], [renderMeetingsPipeline, ["deals"]],
   [renderContacts, ["contacts"]], [renderDeals, ["deals"]], [renderNurture, ["nurture"]], [renderCommission, ["commission"]],
   [renderRegionData, ["dialer", "lead-engine"]], [renderTeamFocusPanel, ["lead-engine"]], [renderRegionCoverage, ["lead-engine"]],
-  [renderVerticalCoverage, ["lead-engine"]], [renderProspectList, ["*"]], [renderDialer, ["dialer"]], [renderRecentCalls, ["dialer"]], [renderClients, ["clients"]],
+  [renderVerticalCoverage, ["lead-engine"]], [renderTerritory, ["territory"]], [renderProspectList, ["*"]], [renderDialer, ["dialer"]], [renderRecentCalls, ["dialer"]], [renderClients, ["clients"]],
   [renderOnboarding, ["onboarding"]], [renderCreativeLibrary, ["creative"]], [renderContentProduction, ["content-production"]], [renderAdsMonth, ["ads-month"]], [renderContentLibrary, ["content-library"]], [amNavCount, ["*"]],
   [renderTasks, ["tasks"]], [renderReporting, ["reporting"]], [renderReceipts, ["receipts"]], [renderPlans, ["reporting"]],
   [renderWorkshops, ["workshops"]], [renderWeeklyReport, ["reporting"]], [renderLeadCenterImport, ["reporting"]], [renderTeam, ["team"]],
