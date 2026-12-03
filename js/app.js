@@ -13348,7 +13348,8 @@ function sbInvRow(x){
   if (x.status === "waiting") btns.push(`<button type="button" class="btn gold sm" data-sb-act="approve" data-id="${x.id}">Approve</button>`, `<button type="button" class="btn ghost sm" data-sb-act="skip" data-id="${x.id}">Skip</button>`);
   if (x.status === "failed" && !x.stripe_url) btns.push(`<button type="button" class="btn gold sm" data-sb-act="retry" data-id="${x.id}">Try again</button>`);
   if (x.status === "skipped") btns.push(`<button type="button" class="btn ghost sm" data-sb-act="unskip" data-id="${x.id}">Undo</button>`);
-  if (x.stripe_url) btns.push(`<a class="btn ghost sm" href="${escapeHtml(x.stripe_url)}" target="_blank" rel="noopener">Open</a>`);
+  if (x.stripe_pdf) btns.push(`<a class="btn ghost sm" href="${escapeHtml(x.stripe_pdf)}" target="_blank" rel="noopener" title="The invoice PDF the client gets">Invoice PDF</a>`);
+  if (x.stripe_url) btns.push(`<a class="btn ghost sm" href="${escapeHtml(x.stripe_url)}" target="_blank" rel="noopener" title="Stripe's invoice page">Open in Stripe</a>`);
   return `<div class="sb-row ${st.cls}">
     <div class="sb-who"><b>${escapeHtml(sbName(x.client_id))}</b><span>${escapeHtml(x.period_label || "")} · due ${sbDay(x.due_date)}</span><small>${sbHow(x)}${x.error ? ` · <em class="sb-err">${escapeHtml(x.error)}</em>` : ""}</small></div>
     <div class="sb-amt"><b>${sbMoney(x.total)}</b><span>${Number(x.gst) ? "incl. GST" : "no GST"}</span></div>
