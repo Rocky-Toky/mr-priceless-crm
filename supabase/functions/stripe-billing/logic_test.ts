@@ -1,4 +1,4 @@
-import { addMonth, dueSteps, plan, totals, invoiceEmail, reminderEmail, methodLabel, statusFromStripe, firstName } from "./logic.ts";
+import { addMonth, dueSteps, plan, totals, invoiceEmail, reminderEmail, paidEmail, methodLabel, statusFromStripe, firstName } from "./logic.ts";
 
 function eq(a: unknown, b: unknown, msg = "") {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
@@ -43,13 +43,15 @@ Deno.test("reminder steps", () => {
 });
 
 Deno.test("emails", () => {
-  const e = invoiceEmail({ name: "Brett Smith", business: "BB Build", total: 1725, due: "2026-12-10", period: "December 2026", payUrl: "https://pay", saveUrl: "https://save" });
+  const e = invoiceEmail({ name: "Brett Smith", business: "BB Build", total: 1725, due: "2026-12-10", period: "December 2026", payUrl: "https://pay" });
   if (!e.body.startsWith("Hi Brett,")) throw new Error(e.body);
-  if (!e.body.includes("https://pay") || !e.body.includes("https://save")) throw new Error("links missing");
+  if (!e.body.includes("https://pay") || e.body.split("https://").length !== 2) throw new Error("one link expected");
   if (!e.subject.includes("$1,725.00")) throw new Error(e.subject);
   const r = reminderEmail("late7", { name: "", total: 100, due: "2026-12-10", period: "December 2026", payUrl: "https://pay", failed: true });
   if (!r.body.startsWith("Hi there,") || !r.body.includes("didn't go through")) throw new Error(r.body);
   eq(firstName("accounts@x.co.nz"), "there");
+  const p = paidEmail({ name: "Brett", total: 1725, period: "December 2026", pdfUrl: "https://pdf", method: "Visa 4242" });
+  if (!p.body.includes("https://pdf") || !p.body.includes("Visa 4242")) throw new Error(p.body);
 });
 
 Deno.test("method labels and statuses", () => {

@@ -13251,12 +13251,14 @@ function stRenderPanel(){
    Clients switched on here get a real Stripe invoice every month. The CRM drafts it a few
    days before it's due; until auto is on, each one waits here for Approve. Approved: Stripe
    takes it from their saved card / bank on the due date, or (no saved one yet) we email
-   Stripe's pay link plus a link to save their card / bank for next time. Unpaid ones get
+   one pay link that saves their card / bank and pays this month in the same step (Max,
+   3 Dec 2026), so later months come out by themselves. Paid ones get a "Paid" email with
+   the invoice PDF. Unpaid ones get
    reminder emails (3 days before, on the day, 3 and 7 days late), approved here too until
    reminders are automatic. Money page → "Monthly invoices" opens it; Today shows what's waiting. */
 let sbData = null, sbLoading = false, sbErr = "", sbTab = "todo", sbEdit = null;
 const SB_STEP_WORDS = { before3: "3 days before it's due", due: "On the day it's due", late3: "3 days late", late7: "A week late" };
-const sbSaveLink = (b) => b?.save_token && SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/stripe-billing?save=${b.save_token}` : "";
+const sbSaveLink = (b) => b?.save_token && SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/stripe-billing?pay=${b.save_token}` : "";
 function sbDemo(){
   const day = 86400e3, now = Date.now(), cl = state.clients.filter(c => !c.is_test && !inOnboardingSection(c)).slice(0, 3);
   const d = (n) => localDayStr(new Date(now + n * day));
@@ -13363,7 +13365,7 @@ function sbTodoHtml(){
     return `<div class="sb-empty"><b>Nothing waiting for you</b><span>${next ? `Next up: ${escapeHtml(sbName(next.client_id))}'s invoice, drafted ${Number(sbData.settings.days_before ?? 5)} days before ${sbDay(next.next_date)}.` : `Switch clients on in the Clients tab and their invoices will show up here before they're due.`}</span></div>`;
   }
   return `${waiting.length ? `<div class="sb-group"><div class="sb-group-head"><b>Invoices to approve</b>${waiting.length > 1 ? `<button type="button" class="btn gold sm" data-sb-act="approve_all">Approve all ${waiting.length}</button>` : ""}</div>
-      <p class="sb-hint">Approve = it goes to Stripe. Clients with a saved card / bank are charged on the due date; everyone else gets Stripe's pay link by email straight away.</p>
+      <p class="sb-hint">Approve = it goes to Stripe. Clients with a saved card / bank are charged on the due date; everyone else gets a pay link by email straight away - paying it saves their card / bank, so from then on it comes out by itself.</p>
       ${waiting.map(x => sbInvRow(x)).join("")}</div>` : ""}
     ${failed.length ? `<div class="sb-group"><div class="sb-group-head"><b>Didn't send</b></div>${failed.map(x => sbInvRow(x)).join("")}</div>` : ""}
     ${rems.length ? `<div class="sb-group"><div class="sb-group-head"><b>Payment reminders to send</b></div>
@@ -13386,9 +13388,9 @@ function sbClientsHtml(){
     if (sbEdit === c.id) return sbEditHtml(c, b);
     return `<div class="sb-row ${on ? "" : "off"}">
       <div class="sb-who"><b>${escapeHtml(c.name)}</b>${c.is_test ? `<small>Test client - bill yourself to try it (put your own email on it)</small>` : ""}<span>${on ? `${sbMoney(b.amount)}/month${b.add_gst ? " + GST" : ""} · next due ${sbDay(b.next_date)}` : subs ? "Already pays by Stripe subscription" : "Not billed through Stripe"}</span>
-        ${on ? `<small>${b.saved_method ? `Card / bank saved: ${escapeHtml(b.saved_method)} - comes out by itself` : `No card / bank saved yet - they get a pay link each month`} · ${escapeHtml(b.email || "no email!")}</small>` : ""}</div>
+        ${on ? `<small>${b.saved_method ? `Card / bank saved: ${escapeHtml(b.saved_method)} - comes out by itself` : `No card / bank saved yet - paying their first invoice saves it`} · ${escapeHtml(b.email || "no email!")}</small>` : ""}</div>
       <div class="sb-btns">
-        ${on && !b.saved_method ? `<button type="button" class="btn ghost sm" data-sb-act="copy_save" data-client="${c.id}" title="Send them this so their card / bank is saved and each month comes out by itself">Copy auto-pay link</button><button type="button" class="btn ghost sm" data-sb-act="check" data-client="${c.id}">Check</button>` : ""}
+        ${on && !b.saved_method ? `<button type="button" class="btn ghost sm" data-sb-act="copy_save" data-client="${c.id}" title="Their pay link: pays anything owing and saves their card / bank so each month comes out by itself">Copy pay link</button><button type="button" class="btn ghost sm" data-sb-act="check" data-client="${c.id}">Check</button>` : ""}
         <button type="button" class="btn ${on ? "ghost" : "gold"} sm" data-sb-act="edit" data-client="${c.id}">${on ? "Edit" : "Set up"}</button>
       </div>
     </div>`;
