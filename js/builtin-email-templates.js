@@ -12,23 +12,27 @@ window.MP_BUILTIN_EMAIL_TEMPLATES = [
   subject: "Welcome to Mr Priceless, X - see you on [onboarding day and time]",
   body: `Hey X,
 
-Great to catch up earlier mate.
+Great to catch up earlier mate - stoked to have you on board. Looking forward to our kickoff call on [onboarding day and time].
 
-Stoked to have you on board; I look forward to catching up [onboarding day and time].
+Before then, just two quick things:
 
-I've attached 2 documents for you prior to our onboarding meeting. The welcome pack I would recommend reading through, just so you'd have everything you need. No need to go through the company intro, it's just a bit more info on us you might find handy.
+1. Watch this short video. It walks you through how everything works:
+https://youtu.be/QT97BCLd6dU
 
-Will work on getting all the backend technical setup ready for you now, and the CRM live and tailored to [Business].
+2. Reply to this email with one full-body photo of yourself (head to toe, ideally in your work gear). A quick phone snap is perfect - we'll use it in your ads.
 
-Main things we will cover:
+I've also attached your welcome pack. It's a quick read with everything you need to know.
 
-- Recruitment strategy
-- Creative / ad strategy
-- Removing your time spent on sales and marketing, so you can focus on service constraints
-- Alignment for brand representation
+How it'll go from here:
+
+- Kickoff call: we go through the jobs you want, your area and your numbers, and set up your leads app on your phone
+- Technical setup: we get access to your Meta and Google ads, build your ads and send a test lead
+- Live: every new lead lands in your app and texts your phone. You call them fast, tap what happened, and we keep sharpening your ads
+
+Any questions, just give me a call.
 
 Cheers,
-[Your name]` },
+Rocky` },
 
 /* ───────── Sales: after the first meeting ───────── */
 { title: "First meeting · Wrap up", kind: "sales", sort_order: 200,
