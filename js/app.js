@@ -13378,13 +13378,14 @@ function sbSentHtml(){
   return list.map(x => sbInvRow(x)).join("");
 }
 function sbClientsHtml(){
-  const clients = state.clients.filter(c => !c.is_test && c.stage !== "churned" && (rcIsBillable(c) || sbBilling(c))).sort((a, b) => (sbOn(b) - sbOn(a)) || (a.name || "").localeCompare(b.name || ""));
+  // The test client is listed last so the team can bill themselves to try it out.
+  const clients = state.clients.filter(c => c.is_test || (c.stage !== "churned" && (rcIsBillable(c) || sbBilling(c)))).sort((a, b) => (!!a.is_test - !!b.is_test) || (sbOn(b) - sbOn(a)) || (a.name || "").localeCompare(b.name || ""));
   if (!clients.length) return `<div class="sb-empty"><b>No clients to bill yet</b></div>`;
   return `<p class="sb-hint">Switch a client on to bill them through Stripe each month. Clients already paying by a Stripe payment link subscription don't need this.</p>` + clients.map(c => {
     const b = sbBilling(c), on = !!b?.on_stripe, subs = !on && stCoversClient(c);
     if (sbEdit === c.id) return sbEditHtml(c, b);
     return `<div class="sb-row ${on ? "" : "off"}">
-      <div class="sb-who"><b>${escapeHtml(c.name)}</b><span>${on ? `${sbMoney(b.amount)}/month${b.add_gst ? " + GST" : ""} · next due ${sbDay(b.next_date)}` : subs ? "Already pays by Stripe subscription" : "Not billed through Stripe"}</span>
+      <div class="sb-who"><b>${escapeHtml(c.name)}</b>${c.is_test ? `<small>Test client - bill yourself to try it (put your own email on it)</small>` : ""}<span>${on ? `${sbMoney(b.amount)}/month${b.add_gst ? " + GST" : ""} · next due ${sbDay(b.next_date)}` : subs ? "Already pays by Stripe subscription" : "Not billed through Stripe"}</span>
         ${on ? `<small>${b.saved_method ? `Card / bank saved: ${escapeHtml(b.saved_method)} - comes out by itself` : `No card / bank saved yet - they get a pay link each month`} · ${escapeHtml(b.email || "no email!")}</small>` : ""}</div>
       <div class="sb-btns">
         ${on && !b.saved_method ? `<button type="button" class="btn ghost sm" data-sb-act="copy_save" data-client="${c.id}" title="Send them this so their card / bank is saved and each month comes out by itself">Copy auto-pay link</button><button type="button" class="btn ghost sm" data-sb-act="check" data-client="${c.id}">Check</button>` : ""}
