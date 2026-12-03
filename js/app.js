@@ -8632,6 +8632,12 @@ async function maybeCreateClientFromDealNow(deal){
   if (!name) return null;
   const nameKey = (v) => String(v || "").toLowerCase().replace(/\b(ltd|limited)\b/g, "").replace(/[^a-z0-9]/g, "");
   if (state.clients.some(c => nameKey(c.name) && nameKey(c.name) === nameKey(name))) return null;
+  // The browser can be showing older saved data (it shows last time's data first while today's loads),
+  // so ask the database itself before making a card (HorsePower got two, 3 Dec 2026).
+  if (IS_CONFIGURED){
+    const { data: have, error: haveErr } = await supabase.from("clients").select("id").eq("source_deal_id", deal.id).limit(1);
+    if (haveErr || (have && have.length)){ await DataLayer.fetchAll(); renderAll(); return null; }
+  }
   const now = new Date().toISOString();
   const created = await DataLayer.insert("clients", {
     name,
