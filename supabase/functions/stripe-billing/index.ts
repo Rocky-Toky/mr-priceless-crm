@@ -104,7 +104,7 @@ async function sendPaidEmail(admin: Admin, inv: any) {
   const to = inv.email || b?.email;
   if (!to) return;
   const pdf = await pdfB64(inv.stripe_pdf);
-  const e = paidEmail({ name: b?.bill_name || inv.bill_name, total: Number(inv.total), period: inv.period_label || monthYear(inv.due_date), pdfUrl: inv.stripe_pdf, method: inv.method || b?.saved_method, attached: !!pdf });
+  const e = paidEmail({ name: b?.bill_name || inv.bill_name, email: to, total: Number(inv.total), period: inv.period_label || monthYear(inv.due_date), pdfUrl: inv.stripe_pdf, method: inv.method || b?.saved_method, attached: !!pdf });
   await admin.from("scheduled_emails").insert({ kind: "stripe_paid", client_id: inv.client_id, record_id: inv.id, to_email: to, subject: e.subject, body: e.body, send_at: nowIso(), created_by: "Stripe invoicing", ...(pdf ? { attachment_name: pdfName(inv), attachment_b64: pdf } : {}) });
 }
 
@@ -219,7 +219,7 @@ async function finishSent(admin: Admin, s: any, inv: any, si: any, auto: boolean
   if (status === "paid") await sendPaidEmail(admin, { ...inv, stripe_pdf: si.invoice_pdf || null, method: pm?.label || null });
   if (!auto && si.hosted_invoice_url) {
     const pdf = await pdfB64(si.invoice_pdf);
-    const e = invoiceEmail({ name: b.bill_name || inv.bill_name, business: inv.bill_name || "", total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: payUrl(b.save_token) || si.hosted_invoice_url, pdfUrl: si.invoice_pdf || null, attached: !!pdf });
+    const e = invoiceEmail({ name: b.bill_name || inv.bill_name, email: inv.email || b.email, business: inv.bill_name || "", total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: payUrl(b.save_token) || si.hosted_invoice_url, pdfUrl: si.invoice_pdf || null, attached: !!pdf });
     await admin.from("scheduled_emails").insert({ kind: "stripe_invoice", client_id: inv.client_id, record_id: inv.id, to_email: inv.email || b.email, subject: e.subject, body: e.body, send_at: nowIso(), created_by: "Stripe invoicing", ...(pdf ? { attachment_name: pdfName(inv), attachment_b64: pdf } : {}) });
   }
   return { sent: true, status };
@@ -275,7 +275,7 @@ async function sendReminder(admin: Admin, rem: any, by: string) {
   const { data: b } = await admin.from("stripe_billing").select("email,bill_name,save_token,saved_method").eq("client_id", inv.client_id).maybeSingle();
   const to = inv.email || b?.email;
   if (!to) throw new Error("No email for this client.");
-  const e = reminderEmail(rem.step, { name: b?.bill_name || inv.bill_name, total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: payUrl(b?.save_token) || inv.stripe_url, failed: inv.status === "failed" });
+  const e = reminderEmail(rem.step, { name: b?.bill_name || inv.bill_name, email: to, total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: payUrl(b?.save_token) || inv.stripe_url, failed: inv.status === "failed" });
   const { data: em } = await admin.from("scheduled_emails").insert({ kind: "stripe_reminder", client_id: inv.client_id, record_id: rem.id, to_email: to, subject: e.subject, body: e.body, send_at: nowIso(), created_by: by }).select("id").maybeSingle();
   await admin.from("stripe_invoice_reminders").update({ status: "sent", sent_at: nowIso(), email_id: em?.id || null, decided_by: by }).eq("id", rem.id);
   return true;

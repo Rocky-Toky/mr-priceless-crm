@@ -77,9 +77,18 @@ export function dueSteps(inv: { due_date: string; sent_at?: string | null }, tod
   return ok.slice(-1);
 }
 
-export function firstName(name?: string | null) {
-  const f = String(name || "").trim().split(/\s+/)[0] || "";
-  return f && !/@/.test(f) ? f : "there";
+// Who to greet: the first name from their email (ollie@360civils.co.nz -> Ollie) unless it's
+// a shared inbox, else the first word of the billing name when it looks like a person (no digits,
+// no trade / company words), else "there". The billing name is often the business.
+const SHARED = /^(accounts?|admin|info|hello|hi|office|billing|invoices?|contact|sales|enquiries|enquiry|team|support|mail|reception|jobs|payments?|finance|no-?reply)$/i;
+const BIZ = /\b(ltd|limited|build|builders?|building|civils?|concrete|construction|contracting|contractors?|services|group|plumbing|electrical|roofing|painting|plastering|landscap\w*|fencing|company|co|nz|homes|projects|solutions|trust|holdings)\b/i;
+export function firstName(name?: string | null, email?: string | null) {
+  const local = String(email || "").split("@")[0].split(/[._+-]/)[0];
+  if (/^[a-z]{2,15}$/i.test(local) && !SHARED.test(local)) return local[0].toUpperCase() + local.slice(1).toLowerCase();
+  const n = String(name || "").trim();
+  const f = n.split(/\s+/)[0] || "";
+  if (f && !/@|\d/.test(n) && !BIZ.test(n) && n.split(/\s+/).length <= 3) return f;
+  return "there";
 }
 
 // Links are written "[Label](url)": send-scheduled-emails makes them buttons.
@@ -88,9 +97,9 @@ const btn = (label: string, url: string) => `[${label}](${url})`;
 // The email that carries a new invoice (clients without a saved card / bank): the invoice
 // PDF attached (and linked), and one pay link that saves their card / bank and pays this
 // month in the same step, so later months come out by themselves.
-export function invoiceEmail(o: { name?: string | null; business: string; total: number; due: string; period: string; payUrl: string; pdfUrl?: string | null; attached?: boolean }) {
+export function invoiceEmail(o: { name?: string | null; email?: string | null; business: string; total: number; due: string; period: string; payUrl: string; pdfUrl?: string | null; attached?: boolean }) {
   const lines = [
-    `Hi ${firstName(o.name)},`,
+    `Hi ${firstName(o.name, o.email)},`,
     "",
     `Here's your Mr Priceless invoice for ${o.period}: ${fmt(o.total)} incl. GST, due ${longDay(o.due)}.${o.attached ? " It's attached to this email." : ""}`,
   ];
@@ -108,9 +117,9 @@ export function invoiceEmail(o: { name?: string | null; business: string; total:
 }
 
 // Sent once an invoice is paid, so they have it for their records.
-export function paidEmail(o: { name?: string | null; total: number; period: string; pdfUrl?: string | null; method?: string | null; attached?: boolean }) {
+export function paidEmail(o: { name?: string | null; email?: string | null; total: number; period: string; pdfUrl?: string | null; method?: string | null; attached?: boolean }) {
   const lines = [
-    `Hi ${firstName(o.name)},`,
+    `Hi ${firstName(o.name, o.email)},`,
     "",
     `Thanks - your Mr Priceless invoice for ${o.period} (${fmt(o.total)} incl. GST) is paid${o.method ? ` from your ${o.method}` : ""}.${o.attached ? " The invoice is attached for your records." : ""}`,
   ];
@@ -133,10 +142,10 @@ export function reminderLine(step: string, o: { due: string; period: string; amt
   return [`Final reminder: invoice two weeks overdue - ${o.amt}`, `${cap} is now two weeks overdue, and this is our last reminder by email. Please pay it today, or reply so we can sort it out together.`];
 }
 
-export function reminderEmail(step: string, o: { name?: string | null; total: number; due: string; period: string; payUrl: string; failed?: boolean }) {
+export function reminderEmail(step: string, o: { name?: string | null; email?: string | null; total: number; due: string; period: string; payUrl: string; failed?: boolean }) {
   const amt = fmt(o.total);
   const [subject, opener] = reminderLine(step, { due: o.due, period: o.period, amt });
-  const lines = [`Hi ${firstName(o.name)},`, "", opener, ""];
+  const lines = [`Hi ${firstName(o.name, o.email)},`, "", opener, ""];
   if (o.failed) lines.push("We tried to take it from your saved card / bank but it didn't go through. You can pay with the same one again or a different one here:");
   else lines.push("Pay it here - your card or bank is saved at the same time, so next month comes out by itself:");
   lines.push(btn(`Pay ${amt}`, o.payUrl));

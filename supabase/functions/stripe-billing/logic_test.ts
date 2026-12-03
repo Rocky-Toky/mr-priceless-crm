@@ -54,6 +54,11 @@ Deno.test("emails", () => {
   const r = reminderEmail("late7", { name: "", total: 100, due: "2026-12-10", period: "December 2026", payUrl: "https://pay", failed: true });
   if (!r.body.startsWith("Hi there,") || !r.body.includes("didn't go through")) throw new Error(r.body);
   eq(firstName("accounts@x.co.nz"), "there");
+  eq(firstName("360 Civils", "ollie@360civils.co.nz"), "Ollie");
+  eq(firstName("360 Civils", "accounts@360civils.co.nz"), "there");
+  eq(firstName("BB Build", "info@bbbuild.co.nz"), "there");
+  eq(firstName("Brett Smith", "info@bbbuild.co.nz"), "Brett");
+  eq(firstName("Max Smith", "maximus3981@outlook.com"), "Max");
   const p = paidEmail({ name: "Brett", total: 1725, period: "December 2026", pdfUrl: "https://pdf", method: "Visa 4242" });
   if (!p.body.includes("https://pdf") || !p.body.includes("Visa 4242")) throw new Error(p.body);
 });
