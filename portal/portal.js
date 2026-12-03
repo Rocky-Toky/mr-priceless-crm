@@ -1811,7 +1811,7 @@ function demoNewLead(){
   $("#pp-demo-push")?.remove();
   const el = document.createElement("button");
   el.type = "button"; el.id = "pp-demo-push"; el.className = "pp-demo-push"; el.dataset.act = "demo-push"; el.dataset.id = l.id;
-  el.innerHTML = `<span class="pp-dp-top"><i aria-hidden="true">💬</i>Messages<em>now</em></span><b>Mr Priceless</b><span>New lead - ${esc(l.name)} (${esc(l.form)}, ${esc(l.city)}). Call them now.</span>`;
+  el.innerHTML = `<span class="pp-dp-top"><i aria-hidden="true">💬</i>Messages<em>now</em></span><b>Mr Priceless</b><span>New lead - ${esc(l.name)}. Call them now in the My Leads app.</span>`;
   document.body.appendChild(el);
   setTimeout(() => el.classList.add("out"), 6500);
   setTimeout(() => el.remove(), 7200);
