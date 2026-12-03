@@ -12393,11 +12393,10 @@ async function trLoad(force){
 // Every region + industry for one country: the businesses on the list, each time it's been called
 // through, and where it's at now.
 // Territory rolls the Dialler's mixed regions up into cities (keep in step with territory_city() in sql/159).
-const TR_NI_CITIES = ["Auckland", "Hamilton", "Tauranga", "Wellington", "Lower Hutt", "Palmerston North", "Napier", "Porirua",
+const TR_NI_CITIES = ["North Shore", "East Auckland", "South Auckland", "West Auckland", "Central Auckland", "Auckland (area not set)", "Hamilton", "Tauranga", "Wellington", "Lower Hutt", "Palmerston North", "Napier", "Porirua",
   "Hibiscus Coast", "New Plymouth", "Rotorua", "Whangarei", "Hastings", "Upper Hutt", "Gisborne", "Pukekohe", "Whanganui",
   "Kapiti Coast", "Taupo", "Masterton", "Levin", "Whakatane", "Cambridge", "Te Awamutu", "Feilding", "Tokoroa", "Te Puke", "Hawera"];
-const TR_CITY_OF = { "auckland cbd": "Auckland", "east auckland": "Auckland", "north shore": "Auckland", "south auckland": "Auckland",
-  "west auckland": "Auckland", "central auckland": "Auckland", "manukau": "Auckland", "waitakere": "Auckland", "waikato": "Hamilton",
+const TR_CITY_OF = { "auckland": "Auckland (area not set)", "auckland cbd": "Central Auckland", "manukau": "South Auckland", "waitakere": "West Auckland", "waikato": "Hamilton",
   "taranaki": "New Plymouth", "bay of plenty": "Tauranga", "mount maunganui": "Tauranga", "hawkes bay": "Napier", "hawke's bay": "Napier",
   "manawatu-whanganui": "Palmerston North", "manawatu": "Palmerston North", "northland": "Whangarei", "paihia": "Whangarei",
   "kerikeri": "Whangarei", "whangārei": "Whangarei", "paraparaumu": "Kapiti Coast", "waikanae": "Kapiti Coast", "kāpiti coast": "Kapiti Coast",
