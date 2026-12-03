@@ -11,55 +11,56 @@
 "use strict";
 
 // What changes between trades and professional services.
+const VIDEO = "https://youtu.be/QT97BCLd6dU";   // the pre-onboarding video (ONB_VIDEOS.pre in app.js)
 const COPY = {
   trades: {
     letter: [
-      "We're pretty picky about who we work with, so if we've said yes, it's because we genuinely reckon we can get you great results. We're really looking forward to this one.",
-      "Our job is simple: get quotes booked in with the right kind of work. Yours is to keep doing what you do best, and let us know how those quotes are landing so we can keep fine-tuning things.",
-      "Have a read through, and flick us a message if anything doesn't make sense.",
+      "We're pretty picky about who we work with, so if we've said yes, it's because we genuinely reckon we can get you great results. Really looking forward to this one.",
+      "Here's how it works: we run your ads and every enquiry goes straight to your phone, in your own leads app. Your job is to call them fast and tap what happened, so we can keep sharpening who sees your ads.",
+      "There are two quick things to do before our kickoff call, just below. Have a read, and flick me a message if anything doesn't make sense.",
     ],
     jobs: [
-      ["Before and after job photos", "Have a handful ready for our onboarding call. Real work beats stock photos every time."],
-      ["A photo of you, and one of the team", "People hire people, and faces in ads get more enquiries. No need for perfect photos. A quick phone snap is exactly right."],
+      ["Watch the welcome video", "A short walk-through of how everything works, so our kickoff call is quick and easy.", VIDEO],
+      ["Send us one full-body photo of you", "Head to toe, ideally in your work gear. A quick phone snap is perfect. People hire people, and your face in the ads gets more enquiries."],
     ],
     photo: true,
-    promise: { big: "10", title: "10-quote guarantee", body: "We're backing ourselves to get you 10 quotes booked. You'll see the count in every report." },
-    how: "Enquiries first, then quotes, then jobs",
+    promise: { big: "1", label: "How your leads work", title: "Straight to your phone", body: "Every enquiry lands in your leads app and texts you. Call them fast, then tap what happened." },
+    how: "Three steps to your first leads",
     steps: [
-      ["Week 1", "Setting up", "Build your ads, landing page and CRM.", "Your login and a first look at the ads."],
-      ["Month 1", "First quotes", "Run ads already proven with our other clients, to get quotes in fast.", "Enquiries and quotes coming in, and a pipeline building for month two."],
-      ["Months 2 to 3", "Sharpening", "Double down on what works and cut what doesn't.", "Steadier enquiries and better quality leads."],
+      ["Step 1", "Kickoff call", "Go through the jobs you want, your area and your numbers, and set up your leads app on your phone.", "Your app login, ready to go."],
+      ["Step 2", "Technical setup", "Get access to your Meta and Google ads, build your ads and send a test lead.", "Your ads ready to go, and a test lead in your app."],
+      ["Step 3", "Live", "Run your ads and keep sharpening them, week by week.", "Leads landing in your app, and a report every fortnight."],
     ],
     honest: [
       ["Paid leads aren't word of mouth.", "Referrals will always be your best source, but they're hard to scale. Paid leads fill that gap. They convert a bit lower, and that's normal."],
       ["Month one is the warm-up.", "You might not win a job in the first month, and that's normal. You'll head into month two with a pipeline of leads and quotes built, and that's where it pays off."],
-      ["Your feedback steers the ads.", "Moving leads through the CRM stages tells us which ones were good, so we can sharpen who sees your ads."],
-      ["We call every lead for you.", "Our team rings each one within minutes and books the quote straight into your calendar. Your job is to turn up and follow the quote up."],
+      ["Speed wins the job.", "You call your own leads, straight from the app. Ring each one within minutes - calling fast is the biggest factor in winning the work."],
+      ["Update every lead.", "Tapping what happened in the app (no answer, site visit, quote sent, won) tells us which leads were good, so we can sharpen who sees your ads."],
     ],
   },
   pro: {
     letter: [
-      "We're pretty picky about who we work with, so if we've said yes, it's because we genuinely reckon we can help grow your business. We're really looking forward to this one.",
-      "Our job is simple: put the right people in front of you and get them enquiring. Yours is to keep doing what you do best, and let us know how those enquiries are landing so we can keep fine-tuning things.",
-      "Have a read through, and flick us a message if anything doesn't make sense.",
+      "We're pretty picky about who we work with, so if we've said yes, it's because we genuinely reckon we can help grow your business. Really looking forward to this one.",
+      "Here's how it works: we run your ads and every enquiry goes straight to your phone, in your own leads app. Your job is to get back to them fast and tap what happened, so we can keep sharpening who sees your ads.",
+      "There are two quick things to do before our kickoff call, just below. Have a read, and flick me a message if anything doesn't make sense.",
     ],
     jobs: [
-      ["A few photos of you and the team", "Natural shots of you at work or with clients beat studio headshots. A quick phone photo is exactly right."],
-      ["Your best results and reviews", "A couple of client wins, testimonials or Google reviews we can turn into ads. Proof sells better than promises."],
+      ["Watch the welcome video", "A short walk-through of how everything works, so our kickoff call is quick and easy.", VIDEO],
+      ["Send us one full-body photo of you", "Head to toe, dressed how you are for work. A quick phone snap is perfect. People choose people, and your face in the ads gets more enquiries."],
     ],
     photo: false,
-    promise: { big: "2", title: "A report every fortnight", body: "Exactly what we spent, the enquiries it brought in and what each one cost. No fluff, no guessing." },
-    how: "Enquiries first, then appointments, then clients",
+    promise: { big: "1", label: "How your enquiries work", title: "Straight to your phone", body: "Every enquiry lands in your leads app and texts you. Get back to them fast, then tap what happened." },
+    how: "Three steps to your first enquiries",
     steps: [
-      ["Week 1", "Setting up", "Build your ads, landing page and CRM.", "Your login and a first look at the ads."],
-      ["Month 1", "First enquiries", "Run ads already proven with our other clients, to get enquiries in fast.", "Enquiries and booked appointments coming in, and a pipeline building for month two."],
-      ["Months 2 to 3", "Sharpening", "Double down on what works and cut what doesn't.", "Steadier enquiries and better quality leads."],
+      ["Step 1", "Kickoff call", "Go through the clients you want, your area and your numbers, and set up your leads app on your phone.", "Your app login, ready to go."],
+      ["Step 2", "Technical setup", "Get access to your Meta and Google ads, build your ads and send a test enquiry.", "Your ads ready to go, and a test enquiry in your app."],
+      ["Step 3", "Live", "Run your ads and keep sharpening them, week by week.", "Enquiries landing in your app, and a report every fortnight."],
     ],
     honest: [
       ["Paid leads aren't word of mouth.", "Referrals will always be your best source, but they're hard to scale. Paid leads fill that gap. They convert a bit lower, and that's normal."],
-      ["Month one is the warm-up.", "You might not sign a new client in the first month, and that's normal. You'll head into month two with a pipeline of enquiries and appointments built, and that's where it pays off."],
-      ["Your feedback steers the ads.", "Telling us which enquiries were a good fit lets us sharpen who sees your ads, so the quality keeps climbing."],
-      ["We call every enquiry for you.", "Our team rings each one within minutes and books the appointment straight into your calendar. Your job is to show up and follow up."],
+      ["Month one is the warm-up.", "You might not sign a new client in the first month, and that's normal. You'll head into month two with a pipeline of enquiries built, and that's where it pays off."],
+      ["Speed wins the client.", "You get back to your own enquiries, straight from the app. Call each one within minutes - getting back fast is the biggest factor in winning the work."],
+      ["Update every enquiry.", "Tapping what happened in the app tells us which enquiries were a good fit, so we can sharpen who sees your ads."],
     ],
   },
 };
@@ -147,22 +148,28 @@ async function build(values){
     label(p1, kicker, x + 54, top(cardT + 17), { color: "#8a6a1a", size: 6.6, ls: 1.5 });
     if (value) text(p1, value, x + 54, top(cardT + 35), { f: F.b, size: 13, color: P.text, maxWidth: halfW - 66 });
   };
-  infoCard(M, "Your onboarding call", v("call_when"), false, PHONE);
+  infoCard(M, "Your kickoff call", v("call_when"), false, PHONE);
   infoCard(M + halfW + 13, "Your ads go live", v("ads_live") ? `Around ${v("ads_live")}` : "", true, FEATHER);
 
   // Your two jobs
   text(p1, "Your two jobs", M, top(T(434)), { f: F.d7, size: 17, color: P.text });
-  text(p1, "Get these ready for our onboarding call, and tick them off as you go.", M, top(T(452)), { size: 9.6, color: P.soft });
+  text(p1, "Get these done before our kickoff call, and tick them off as you go.", M, top(T(452)), { size: 9.6, color: P.soft });
   const jobsW = copy.photo ? 283 : CW, jobH = [60, 72];
   const checks = [];
   let jt = T(465);
-  copy.jobs.forEach(([title, body], i) => {
+  const links = [];
+  copy.jobs.forEach(([title, body, url], i) => {
     const lines = wrap(F.r, body, 9, jobsW - 66);
-    const h = Math.max(jobH[i], 34 + lines.length * 13);
-    box(p1, M, top(jt + h), jobsW, h, { fill: P.panel, stroke: P.line, r: 10 });
+    const h = Math.max(jobH[i], 34 + lines.length * 13 + (url ? 16 : 0));
+    box(p1, M, top(jt + h), jobsW, h, { fill: url ? P.tint : P.panel, stroke: url ? P.gold : P.line, r: 10, bw: url ? 1 : 0.8 });
     checks.push({ x: M + 12, t: jt + 15 });
     text(p1, title, M + 46, top(jt + 23), { f: F.b, size: 11, color: P.text });
     lines.forEach((ln, j) => text(p1, ln, M + 46, top(jt + 38 + j * 13), { size: 9, color: P.soft }));
+    if (url){
+      const ut = jt + 38 + lines.length * 13 + 3;
+      text(p1, "Watch it here: " + url.replace(/^https?:\/\//, ""), M + 46, top(ut), { f: F.b, size: 9.4, color: "#8a6a1a" });
+      links.push({ url, x1: M + 40, y1: top(jt + h), x2: M + jobsW, y2: top(jt) });
+    }
     jt += h + 8;
   });
   if (copy.photo){
@@ -187,7 +194,7 @@ async function build(values){
   box(p1, px, top(botT + botH), halfW, botH, { fill: P.panel, stroke: P.gold, r: 10, bw: 1 });
   p1.drawRectangle({ x: px + 0.5, y: top(botT + botH) + 0.5, width: 62, height: botH - 1, color: hex(P.gold) });
   text(p1, copy.promise.big, px + 31, top(botT + 56), { f: F.d8, size: 30, color: P.text, align: "center" });
-  label(p1, "Our promise", px + 76, top(botT + 22), { color: "#8a6a1a", size: 6.6, ls: 1.5 });
+  label(p1, copy.promise.label || "Our promise", px + 76, top(botT + 22), { color: "#8a6a1a", size: 6.6, ls: 1.5 });
   text(p1, copy.promise.title, px + 76, top(botT + 39), { f: F.b, size: 12, color: P.text, maxWidth: halfW - 86 });
   wrap(F.r, copy.promise.body, 8.8, halfW - 88).slice(0, 3).forEach((ln, i) => text(p1, ln, px + 76, top(botT + 54 + i * 12.5), { size: 8.8, color: P.soft }));
   footer(p1, 1);
@@ -198,7 +205,7 @@ async function build(values){
   label(p2, "How it'll go", M, top(58), { color: P.gold, size: 7, ls: 1.7 });
   let howSize = 23; while (howSize > 15 && width(F.d8, copy.how, howSize) > CW) howSize -= 0.5;
   text(p2, copy.how, M, top(90), { f: F.d8, size: howSize, color: P.text });
-  text(p2, "How the first few months usually play out.", M, top(114), { size: 10, color: P.soft });
+  text(p2, "How the first few weeks usually play out.", M, top(114), { size: 10, color: P.soft });
   const sW = (CW - 24) / 3, sT = 140;
   const stepBodies = copy.steps.map(s => ({ we: wrap(F.r, s[2], 9, sW - 28), see: wrap(F.r, s[3], 9, sW - 28) }));
   const sH = Math.max(...stepBodies.map(b => 148 + (b.we.length + b.see.length) * 13));
@@ -240,7 +247,7 @@ async function build(values){
   text(p2, "Welcome aboard.", M + 22, top(gT + 34), { f: F.d8, size: 18, color: P.white });
   text(p2, values.kind === "pro" ? "Let's grow your business." : "Let's get you busy.", M + 22, top(gT + 56), { f: F.d8, size: 18, color: P.goldLt });
   text(p2, "Cheers,", M + 22, top(gT + 80), { size: 9, color: P.letter });
-  text(p2, "Rocky and Max", M + 22, top(gT + 99), { f: F.b, size: 12, color: P.white });
+  text(p2, "Rocky", M + 22, top(gT + 99), { f: F.b, size: 12, color: P.white });
   text(p2, "Mr Priceless", M + 22, top(gT + 114), { f: F.sb, size: 8.5, color: P.goldLt });
   footer(p2, 2);
 
@@ -249,6 +256,14 @@ async function build(values){
   checks.forEach((c, i) => {
     const box2 = form.createCheckBox(`job_${i + 1}`);
     box2.addToPage(p1, { x: c.x, y: top(c.t + 14), width: 14, height: 14, textColor: hex("#7e611a"), backgroundColor: hex(P.white), borderColor: hex(P.gold), borderWidth: 1.05 });
+  });
+  // The video card opens the video when tapped, in any PDF viewer.
+  const L = window.PDFLib;
+  links.forEach(l => {
+    const ctx = pdf.context;
+    const annot = ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: [l.x1, l.y1, l.x2, l.y2], Border: [0, 0, 0],
+      A: { Type: "Action", S: "URI", URI: L.PDFString.of(l.url) } }));
+    p1.node.addAnnot(annot);
   });
   pdf.setTitle(`Mr Priceless Welcome Pack - ${v("business_name")}`.trim());
   pdf.setAuthor("Mr Priceless");
