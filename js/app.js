@@ -13096,7 +13096,9 @@ function stPanelHtml(){
   const payerOf = (p) => payers.find(y => y.pays.includes(p));
   const payerName = (p) => { const x = payerOf(p); return x ? stPayerLabel(x) : (p.customer_name || p.customer_email || (p.description ? `Card payment - ${p.description}` : "Card payment (no name on it)")); };
   // Only payers with no name get the Name them button (Rocky, 2 Dec 2026).
-  const nameBtn = (x) => x && !(x.alias || x.client || (x.name && String(x.name).trim())) ? `<button type="button" class="st-name-btn${x.alias || x.client ? "" : " ask"}" data-st-name="${escapeHtml(x.key)}" title="Who's this? Name them once and every payment from them shows it">${x.alias || x.client ? "✎" : "Name them"}</button>` : "";
+  // Only payers not yet named or linked to a client get the button (a card name alone isn't enough -
+  // Rocky, 3 Dec 2026: "it's not letting me name it" on a payer showing "Not linked to a client").
+  const nameBtn = (x) => x && !(x.alias || x.client) ? `<button type="button" class="st-name-btn${x.alias || x.client ? "" : " ask"}" data-st-name="${escapeHtml(x.key)}" title="Who's this? Name them once and every payment from them shows it">${x.alias || x.client ? "✎" : "Name them"}</button>` : "";
   return `<div class="st-hero">
       <div class="st-hero-main">
         <div class="st-eyebrow">Stripe · synced ${escapeHtml(stAgo(s.last_ok_at))}${s.last_error ? ` · <em class="st-err">${escapeHtml(s.last_error)}</em>` : ""}</div>
