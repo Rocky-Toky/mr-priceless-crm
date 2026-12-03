@@ -7483,11 +7483,11 @@ function renderOnboarding(){
   const cols = ONB_PHASES.map((ph, i) => {
     const list = sorted.filter(c => st(c).op.current === i);
     return `<section class="obh-col${list.length ? "" : " empty"}" data-onb-col="${i}" style="--pc:${ONB_PHASE_COLORS[i]}">
-      <header><span class="obh-num">${i + 1}</span><div><b>${escapeHtml(ph.label)}</b><small>${escapeHtml(ph.blurb)}</small></div><em>${list.length}</em></header>
-      <div class="obh-cards">${list.map(c => obhCardHtml(c, st(c))).join("") || `<p class="obh-none">Nobody here</p>`}</div>
+      <header><span class="obh-num">${i + 1}</span><div><b>${escapeHtml(ph.label)}</b></div><em>${list.length}</em></header>
+      <div class="obh-cards">${list.map(c => obhCardHtml(c, st(c))).join("") }</div>
     </section>`;
   }).join("") + `<section class="obh-col obh-live" data-onb-col="live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}">
-      <header><span class="obh-num">✓</span><div><b>Live</b><small>Ads on. Press Move to Live on their card and they leave Onboarding for the Clients board.</small></div></header>
+      <header><span class="obh-num">✓</span><div><b>Live</b></div></header>
     </section>`;
   board.className = "obh";
   if (!board.dataset.dragWired){
@@ -7517,9 +7517,9 @@ function renderOnboarding(){
   const hv = $("#onb-hvids");
   if (hv) hv.innerHTML = ["pre", "post"].map(k => { const v = ONB_VIDEOS[k];
     return `<div class="obh-hv"><button type="button" class="obh-hv-thumb" data-action="onb-video" data-video="${k}" data-do="watch" aria-label="Watch the ${escapeHtml(v.label.toLowerCase())}"><img src="${onbVideoThumb(v)}" alt="" loading="lazy"><span>${ONB_PLAY_SVG}</span></button>
-      <div class="obh-hv-text"><small>${k === "pre" ? "Before kickoff" : "After kickoff"}</small><b>${escapeHtml(v.label)}</b><button type="button" class="obh-hv-copy" data-action="onb-video" data-video="${k}" data-do="copy">Copy link</button></div></div>`; }).join("");
+      <div class="obh-hv-text"><b>${escapeHtml(v.label)}</b><button type="button" class="obh-hv-copy" data-action="onb-video" data-video="${k}" data-do="copy">Copy link</button></div></div>`; }).join("");
   void vidCard;
-  board.innerHTML = `${clients.length ? `<h3 class="obh-h">Where everyone's up to</h3><div class="obh-journey">${cols}</div>` : ""}`;
+  board.innerHTML = `${clients.length ? `<div class="obh-journey">${cols}</div>` : ""}`;
   $("#onb-empty")?.toggleAttribute("hidden", clients.length > 0);
   if (state.onbOpenId) renderOnbModal();
 }
@@ -7535,9 +7535,7 @@ function obhCardHtml(c, { ls, op }){
       <div class="obh-ringwrap">${onbRingSvg(op.pct, 46, 5)}<b>${op.pct}%</b></div>
       <div class="obh-id"><b>${escapeHtml(c.name)}</b><small>Day ${ls.daysIn + 1}${a ? ` · ${escapeHtml(a.label)}` : ""}</small></div>
     </div>
-    ${!ready && op.next ? `<p class="obh-next"><small>Next</small>${escapeHtml(op.next.label)}</p>` : ""}
-    <button type="button" class="btn ${ready ? "gold" : "ghost"} sm obh-finish" data-action="onb-finish" data-id="${c.id}">Move to Live →</button>
-    <div class="obh-chips">${vchip("pre")}${vchip("post")}${tone ? `<span class="obh-status ${tone}">${escapeHtml(ls.status.label)}</span>` : ""}</div>
+    ${void vchip, void ready, ""}
   </article>`;
 }
 
