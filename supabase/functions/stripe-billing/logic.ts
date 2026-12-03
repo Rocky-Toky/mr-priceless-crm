@@ -55,23 +55,26 @@ export function plan(b: { next_date: string | null; amount: number | null; add_g
   return { drafts: out, next_date: next };
 }
 
-// Reminder emails for an unpaid invoice: which step is due today, if any.
+// Reminder emails for an unpaid invoice: 3 days before, on the day, then every day it's
+// overdue for two weeks (Max, 3 Dec 2026). Only the latest one due is sent (a missed run
+// doesn't send two at once), and nothing for a step missed by more than 2 days.
 // Skips "3 days before" when the invoice only went out a day or two ago.
+export const LATE_DAYS = 14;
 export const STEPS = [
   { step: "before3", at: -3 },
   { step: "due", at: 0 },
-  { step: "late3", at: 3 },
-  { step: "late7", at: 7 },
-] as const;
+  ...Array.from({ length: LATE_DAYS }, (_, i) => ({ step: `late${i + 1}`, at: i + 1 })),
+];
 export function dueSteps(inv: { due_date: string; sent_at?: string | null }, today: string) {
   const sentDay = inv.sent_at ? nzDay(new Date(inv.sent_at)) : null;
-  return STEPS.filter(s => {
+  const ok = STEPS.filter(s => {
     const day = addDays(inv.due_date, s.at);
     if (day > today) return false;
-    if (dayDiff(today, day) > 2) return false;           // missed by more than 2 days: let the next one go instead
+    if (dayDiff(today, day) > 2) return false;
     if (s.step === "before3" && sentDay && dayDiff(inv.due_date, sentDay) <= 4) return false;
     return true;
   }).map(s => s.step);
+  return ok.slice(-1);
 }
 
 export function firstName(name?: string | null) {
@@ -79,48 +82,64 @@ export function firstName(name?: string | null) {
   return f && !/@/.test(f) ? f : "there";
 }
 
-// The email that carries a new invoice (clients without a saved card / bank). One link: it
-// saves their card / bank and pays this month in the same step, so later months come out by themselves.
-export function invoiceEmail(o: { name?: string | null; business: string; total: number; due: string; period: string; payUrl: string }) {
+// Links are written "[Label](url)": send-scheduled-emails makes them buttons.
+const btn = (label: string, url: string) => `[${label}](${url})`;
+
+// The email that carries a new invoice (clients without a saved card / bank): the invoice
+// PDF attached (and linked), and one pay link that saves their card / bank and pays this
+// month in the same step, so later months come out by themselves.
+export function invoiceEmail(o: { name?: string | null; business: string; total: number; due: string; period: string; payUrl: string; pdfUrl?: string | null; attached?: boolean }) {
   const lines = [
     `Hi ${firstName(o.name)},`,
     "",
-    `Here's your Mr Priceless invoice for ${o.period}: ${fmt(o.total)} incl. GST, due ${longDay(o.due)}.`,
+    `Here's your Mr Priceless invoice for ${o.period}: ${fmt(o.total)} incl. GST, due ${longDay(o.due)}.${o.attached ? " It's attached to this email." : ""}`,
+  ];
+  if (o.pdfUrl) lines.push("", btn("View the invoice (PDF)", o.pdfUrl));
+  lines.push(
     "",
-    `Pay it here (card or bank, through Stripe):`,
-    o.payUrl,
+    "Pay it here, by card or bank (through Stripe):",
+    btn(`Pay ${fmt(o.total)}`, o.payUrl),
     "",
     "Your card or bank is saved when you pay, so from next month it comes out by itself on the same date - you'll just get the invoice and a receipt by email.",
     "",
     "Any questions, just reply to this email.", "", "Thanks,", "The Mr Priceless team",
-  ];
+  );
   return { subject: `Mr Priceless invoice - ${o.period} - ${fmt(o.total)}`, body: lines.join("\n") };
 }
 
 // Sent once an invoice is paid, so they have it for their records.
-export function paidEmail(o: { name?: string | null; total: number; period: string; pdfUrl?: string | null; method?: string | null }) {
+export function paidEmail(o: { name?: string | null; total: number; period: string; pdfUrl?: string | null; method?: string | null; attached?: boolean }) {
   const lines = [
     `Hi ${firstName(o.name)},`,
     "",
-    `Thanks - your Mr Priceless invoice for ${o.period} (${fmt(o.total)} incl. GST) is paid${o.method ? ` from your ${o.method}` : ""}.`,
+    `Thanks - your Mr Priceless invoice for ${o.period} (${fmt(o.total)} incl. GST) is paid${o.method ? ` from your ${o.method}` : ""}.${o.attached ? " The invoice is attached for your records." : ""}`,
   ];
-  if (o.pdfUrl) lines.push("", "Here's the invoice for your records:", o.pdfUrl);
+  if (o.pdfUrl) lines.push("", btn("View the invoice (PDF)", o.pdfUrl));
   lines.push("", "Any questions, just reply to this email.", "", "Thanks,", "The Mr Priceless team");
   return { subject: `Paid - Mr Priceless invoice for ${o.period}`, body: lines.join("\n") };
 }
 
+// Reminder wording for each step.
+export function reminderLine(step: string, o: { due: string; period: string; amt: string }) {
+  const inv = `your Mr Priceless invoice for ${o.period} (${o.amt} incl. GST)`;
+  const cap = inv[0].toUpperCase() + inv.slice(1);
+  if (step === "before3") return [`Reminder: invoice due ${longDay(o.due)} - ${o.amt}`, `Just a heads up - ${inv} is due on ${longDay(o.due)}.`];
+  const late = Number((/^late(\d+)$/.exec(step) || [])[1] || 0);
+  if (!late) return [`Invoice due today - ${o.amt}`, `${cap} is due today.`];
+  if (late === 1) return [`Overdue invoice - ${o.amt}`, `${cap} was due yesterday (${longDay(o.due)}) and hasn't come through yet.`];
+  if (late < 7) return [`Overdue invoice - ${o.amt} (${late} days late)`, `${cap} was due on ${longDay(o.due)} and is now ${late} days overdue.`];
+  if (late === 7) return [`Overdue invoice - ${o.amt} (a week late)`, `${cap} is now a week overdue. Could you sort it today, or reply and let us know what's happening?`];
+  if (late < LATE_DAYS) return [`Overdue invoice - ${o.amt} (${late} days late)`, `${cap} is now ${late} days overdue. Please pay it today, or reply and let us know what's happening.`];
+  return [`Final reminder: invoice two weeks overdue - ${o.amt}`, `${cap} is now two weeks overdue, and this is our last reminder by email. Please pay it today, or reply so we can sort it out together.`];
+}
+
 export function reminderEmail(step: string, o: { name?: string | null; total: number; due: string; period: string; payUrl: string; failed?: boolean }) {
   const amt = fmt(o.total);
-  const head: Record<string, [string, string]> = {
-    before3: [`Reminder: invoice due ${longDay(o.due)} - ${amt}`, `Just a heads up - your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is due on ${longDay(o.due)}.`],
-    due: [`Invoice due today - ${amt}`, `Your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is due today.`],
-    late3: [`Overdue invoice - ${amt}`, `Your Mr Priceless invoice for ${o.period} (${amt} incl. GST) was due on ${longDay(o.due)} and hasn't come through yet.`],
-    late7: [`Overdue invoice - ${amt} (a week late)`, `Your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is now a week overdue. Could you sort it today, or reply and let us know what's happening?`],
-  };
-  const [subject, opener] = head[step] || head.due;
-  const lines = [`Hi ${firstName(o.name)},`, "", opener];
-  if (o.failed) lines.push("", "We tried to take it from your saved card / bank but it didn't go through. You can pay with the same one again or a different one here:", o.payUrl);
-  else lines.push("", "Pay it here - your card or bank is saved at the same time, so next month comes out by itself:", o.payUrl);
+  const [subject, opener] = reminderLine(step, { due: o.due, period: o.period, amt });
+  const lines = [`Hi ${firstName(o.name)},`, "", opener, ""];
+  if (o.failed) lines.push("We tried to take it from your saved card / bank but it didn't go through. You can pay with the same one again or a different one here:");
+  else lines.push("Pay it here - your card or bank is saved at the same time, so next month comes out by itself:");
+  lines.push(btn(`Pay ${amt}`, o.payUrl));
   lines.push("", "If you've already paid, thanks - ignore this one.", "", "Thanks,", "The Mr Priceless team");
   return { subject, body: lines.join("\n") };
 }
