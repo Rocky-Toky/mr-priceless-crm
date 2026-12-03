@@ -77,17 +77,20 @@ export function dueSteps(inv: { due_date: string; sent_at?: string | null }, tod
   return ok.slice(-1);
 }
 
-// Who to greet: the first name from their email (ollie@360civils.co.nz -> Ollie) unless it's
-// a shared inbox, else the first word of the billing name when it looks like a person (no digits,
-// no trade / company words), else "there". The billing name is often the business.
+// Who to greet: a person's name after " - " on the billing name ("A and B Concrete Ltd -
+// Tamure" -> Tamure), else the billing name when it looks like a person (no digits, no trade /
+// company words), else a short first name from their email (ollie@360civils.co.nz -> Ollie;
+// not shared inboxes or long joined-up ones like tamureratahi@), else "there".
 const SHARED = /^(accounts?|admin|info|hello|hi|office|billing|invoices?|contact|sales|enquiries|enquiry|team|support|mail|reception|jobs|payments?|finance|no-?reply)$/i;
 const BIZ = /\b(ltd|limited|build|builders?|building|civils?|concrete|construction|contracting|contractors?|services|group|plumbing|electrical|roofing|painting|plastering|landscap\w*|fencing|company|co|nz|homes|projects|solutions|trust|holdings)\b/i;
+const person = (n: string) => !!n && !/@|\d/.test(n) && !BIZ.test(n) && n.split(/\s+/).length <= 3;
 export function firstName(name?: string | null, email?: string | null) {
-  const local = String(email || "").split("@")[0].split(/[._+-]/)[0];
-  if (/^[a-z]{2,15}$/i.test(local) && !SHARED.test(local)) return local[0].toUpperCase() + local.slice(1).toLowerCase();
   const n = String(name || "").trim();
-  const f = n.split(/\s+/)[0] || "";
-  if (f && !/@|\d/.test(n) && !BIZ.test(n) && n.split(/\s+/).length <= 3) return f;
+  const after = n.includes(" - ") ? n.split(" - ").pop()!.trim() : "";
+  if (person(after)) return after.split(/\s+/)[0];
+  if (person(n)) return n.split(/\s+/)[0];
+  const local = String(email || "").split("@")[0].split(/[._+-]/)[0];
+  if (/^[a-z]{2,10}$/i.test(local) && !SHARED.test(local)) return local[0].toUpperCase() + local.slice(1).toLowerCase();
   return "there";
 }
 
