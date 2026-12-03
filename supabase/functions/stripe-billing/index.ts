@@ -4,15 +4,17 @@
 //     1. drafts each billed client's invoice `days_before` days before it's due (status waiting)
 //     2. approves the waiting ones by itself when auto_send is on
 //     3. makes the approved ones in Stripe: charged to their saved card / bank on the due
-//        date when they have one, else straight away with Stripe's pay link, which we email
-//        along with a link to save their card / bank for next time
+//        date when they have one, else straight away with our pay link (below), which we email
+//   ...and emails a "Paid, thanks" with the invoice PDF whenever one is paid
 //     4. checks sent invoices for payment, and queues reminder emails for unpaid ones
 //        (3 days before, on the day, 3 and 7 days late), sent by themselves when auto_remind is on
 //   Signed-in full-access team member, body { action }:
 //     run | approve { ids } | skip { id } | unskip { id } | retry { id } |
 //     remind { id } | skip_reminder { id } | check { client_id }
-//   Anyone, GET ?save=<client's save_token>: Stripe's page to save a card / bank (Checkout,
-//     setup mode), then back to billing/saved.html.
+//   Anyone, GET ?pay=<client's save_token> (old ?save= links too): one step that saves their
+//     card / bank (Checkout, setup mode) and then pays their oldest unpaid invoice with it
+//     (GET ?done=<checkout session>), then billing/saved.html. Max, 3 Dec 2026: clients won't
+//     click a second "save your card" link when a pay-once link sits right beside it.
 //
 // Needs STRIPE_API_KEY with Write on Customers, Invoices, Payment Intents and Checkout
 // Sessions. Emails go out through scheduled_emails (send-scheduled-emails). Logs: counts only.
@@ -20,7 +22,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   nzDay, nzHour, plan, dueSteps, invoiceEmail, reminderEmail, methodLabel,
-  statusFromStripe, cents, monthYear, SITE,
+  statusFromStripe, cents, monthYear, SITE, paidEmail,
 } from "./logic.ts";
 
 const corsHeaders = {
@@ -74,9 +76,20 @@ async function settingsOf(admin: Admin) {
   const { data } = await admin.from("stripe_billing_settings").select("*").eq("id", 1).maybeSingle();
   return data || { auto_send: false, auto_remind: false, days_before: 5 };
 }
-function saveUrl(token?: string | null) {
-  const base = Deno.env.get("SUPABASE_URL");
-  return token && base ? `${base}/functions/v1/stripe-billing?save=${encodeURIComponent(token)}` : null;
+const fnUrl = () => `${Deno.env.get("SUPABASE_URL")}/functions/v1/stripe-billing`;
+function payUrl(token?: string | null) {
+  return token && Deno.env.get("SUPABASE_URL") ? `${fnUrl()}?pay=${encodeURIComponent(token)}` : null;
+}
+
+// "Paid, thanks" + the invoice PDF, once per invoice.
+async function sendPaidEmail(admin: Admin, inv: any) {
+  const { data: done } = await admin.from("scheduled_emails").select("id").eq("kind", "stripe_paid").eq("record_id", inv.id).limit(1);
+  if (done?.length) return;
+  const { data: b } = await admin.from("stripe_billing").select("email,bill_name,saved_method").eq("client_id", inv.client_id).maybeSingle();
+  const to = inv.email || b?.email;
+  if (!to) return;
+  const e = paidEmail({ name: b?.bill_name || inv.bill_name, total: Number(inv.total), period: inv.period_label || monthYear(inv.due_date), pdfUrl: inv.stripe_pdf, method: inv.method || b?.saved_method });
+  await admin.from("scheduled_emails").insert({ kind: "stripe_paid", client_id: inv.client_id, record_id: inv.id, to_email: to, subject: e.subject, body: e.body, send_at: nowIso(), created_by: "Stripe invoicing" });
 }
 
 // Their Stripe customer: the one we made / found before, one linked to the client, one with
@@ -187,8 +200,9 @@ async function finishSent(admin: Admin, s: any, inv: any, si: any, auto: boolean
     stripe_invoice_id: si.id, stripe_url: si.hosted_invoice_url || null, stripe_pdf: si.invoice_pdf || null, stripe_status: si.status || null,
     sent_at: nowIso(), paid_at: status === "paid" ? nowIso() : null, error: status === "failed" ? (si._why || "Their card / bank didn't go through.") : null, updated_at: nowIso(),
   }).eq("id", inv.id);
+  if (status === "paid") await sendPaidEmail(admin, { ...inv, stripe_pdf: si.invoice_pdf || null, method: pm?.label || null });
   if (!auto && si.hosted_invoice_url) {
-    const e = invoiceEmail({ name: b.bill_name || inv.bill_name, business: inv.bill_name || "", total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: si.hosted_invoice_url, saveUrl: saveUrl(b.save_token) });
+    const e = invoiceEmail({ name: b.bill_name || inv.bill_name, business: inv.bill_name || "", total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: payUrl(b.save_token) || si.hosted_invoice_url });
     await admin.from("scheduled_emails").insert({ kind: "stripe_invoice", client_id: inv.client_id, record_id: inv.id, to_email: inv.email || b.email, subject: e.subject, body: e.body, send_at: nowIso(), created_by: "Stripe invoicing" });
   }
   return { sent: true, status };
@@ -220,7 +234,7 @@ async function sendApproved(admin: Admin, s: any, today: string, started: number
 
 // 4. Payments in, and reminders out.
 async function refresh(admin: Admin, started: number) {
-  const { data: rows } = await admin.from("stripe_invoices_out").select("id,stripe_invoice_id,status").in("status", ["sent", "failed"]).not("stripe_invoice_id", "is", null).order("due_date").limit(60);
+  const { data: rows } = await admin.from("stripe_invoices_out").select("*").in("status", ["sent", "failed"]).not("stripe_invoice_id", "is", null).order("due_date").limit(60);
   let paid = 0;
   for (const r of rows || []) {
     if (Date.now() - started > BUDGET_MS) break;
@@ -229,7 +243,7 @@ async function refresh(admin: Admin, started: number) {
       const st = statusFromStripe(si);
       if (st && st !== r.status) {
         await admin.from("stripe_invoices_out").update({ status: st, stripe_status: si.status, paid_at: st === "paid" ? (si.status_transitions?.paid_at ? new Date(si.status_transitions.paid_at * 1000).toISOString() : nowIso()) : null, error: st === "failed" ? (si.payment_intent?.last_payment_error?.message || "Their card / bank didn't go through.") : null, updated_at: nowIso() }).eq("id", r.id);
-        if (st === "paid") paid++;
+        if (st === "paid") { paid++; await sendPaidEmail(admin, { ...r, stripe_pdf: si.invoice_pdf || r.stripe_pdf }).catch(() => null); }
       }
     } catch { /* try again next hour */ }
   }
@@ -244,7 +258,7 @@ async function sendReminder(admin: Admin, rem: any, by: string) {
   const { data: b } = await admin.from("stripe_billing").select("email,bill_name,save_token,saved_method").eq("client_id", inv.client_id).maybeSingle();
   const to = inv.email || b?.email;
   if (!to) throw new Error("No email for this client.");
-  const e = reminderEmail(rem.step, { name: b?.bill_name || inv.bill_name, total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: inv.stripe_url, saveUrl: b?.saved_method ? null : saveUrl(b?.save_token), failed: inv.status === "failed" });
+  const e = reminderEmail(rem.step, { name: b?.bill_name || inv.bill_name, total: Number(inv.total), due: inv.due_date, period: inv.period_label || monthYear(inv.due_date), payUrl: payUrl(b?.save_token) || inv.stripe_url, failed: inv.status === "failed" });
   const { data: em } = await admin.from("scheduled_emails").insert({ kind: "stripe_reminder", client_id: inv.client_id, record_id: rem.id, to_email: to, subject: e.subject, body: e.body, send_at: nowIso(), created_by: by }).select("id").maybeSingle();
   await admin.from("stripe_invoice_reminders").update({ status: "sent", sent_at: nowIso(), email_id: em?.id || null, decided_by: by }).eq("id", rem.id);
   return true;
@@ -288,6 +302,7 @@ async function run(admin: Admin) {
       // Clients who haven't saved a card / bank yet: check if they have since.
       const { data: unsaved } = await admin.from("stripe_billing").select("*").eq("on_stripe", true).is("saved_method", null).not("stripe_customer_id", "is", null).limit(30);
       for (const b of unsaved || []) await savedMethod(admin, b).catch(() => null);
+      out.charged_saved = await chargeSaved(admin, today, started);
     }
     out.reminders = await reminders(admin, s, today);
     await admin.from("stripe_billing_settings").update({ last_run_at: nowIso(), last_error: null }).eq("id", 1);
@@ -299,24 +314,108 @@ async function run(admin: Admin) {
   return out;
 }
 
-// GET ?save=<token>: send them to Stripe's page to save a card / bank.
-async function savePage(admin: Admin, token: string) {
+// Pay one sent invoice with a card / bank they've saved. Returns our new status.
+async function payWith(admin: Admin, inv: any, pmId: string, label: string | null) {
+  let si: any;
+  let why = "";
+  try { si = await stripe("POST", `invoices/${inv.stripe_invoice_id}/pay`, { payment_method: pmId, expand: ["payment_intent"] }, `crm-pay-${inv.id}-${pmId}`); }
+  catch (e) {
+    why = (e as Error).message;
+    si = await stripe("GET", `invoices/${inv.stripe_invoice_id}`, { expand: ["payment_intent"] }).catch(() => null);
+  }
+  const st = si?.status === "open" && why ? "failed" : (statusFromStripe(si) || "failed");
+  await admin.from("stripe_invoices_out").update({
+    status: st, stripe_status: si?.status || null, method: label, stripe_pdf: si?.invoice_pdf || inv.stripe_pdf || null,
+    paid_at: st === "paid" ? nowIso() : null, error: st === "failed" ? (why || "Their card / bank didn't go through.") : null, updated_at: nowIso(),
+  }).eq("id", inv.id);
+  if (st === "paid") await sendPaidEmail(admin, { ...inv, stripe_pdf: si?.invoice_pdf || inv.stripe_pdf, method: label }).catch(() => null);
+  return st;
+}
+
+// A pay-link invoice whose client has since saved a card / bank (they paid through our link
+// but closed the page before it came back here): take it on or after its due date.
+async function chargeSaved(admin: Admin, today: string, started: number) {
+  const { data: rows } = await admin.from("stripe_invoices_out").select("*").eq("status", "sent").eq("how", "pay_link").lte("due_date", today).not("stripe_invoice_id", "is", null).limit(30);
+  let n = 0;
+  for (const inv of rows || []) {
+    if (Date.now() - started > BUDGET_MS) break;
+    const { data: b } = await admin.from("stripe_billing").select("*").eq("client_id", inv.client_id).maybeSingle();
+    if (!b?.saved_method || !b.stripe_customer_id) continue;
+    const pm = await savedMethod(admin, b).catch(() => null);
+    if (!pm) continue;
+    const si = await stripe("GET", `invoices/${inv.stripe_invoice_id}`).catch(() => null);
+    if (si?.status !== "open") continue;
+    if (await payWith(admin, inv, pm.id, pm.label).catch(() => null) === "paid") n++;
+  }
+  return n;
+}
+
+// GET ?pay=<token> (or the older ?save=): Stripe's page to save a card / bank, which then pays
+// their oldest unpaid invoice. With nothing to pay, it just saves the card / bank.
+async function payPage(admin: Admin, token: string) {
   if (!/^[a-f0-9]{20,80}$/i.test(token)) return page("That link isn't right - ask us for a new one.", 400);
   const { data: b } = await admin.from("stripe_billing").select("*").eq("save_token", token).maybeSingle();
   if (!b || !b.on_stripe) return page("That link has expired - ask us for a new one.", 404);
   if (!Deno.env.get("STRIPE_API_KEY")) return page("This isn't switched on yet - please try again later.", 503);
   try {
+    const { data: open } = await admin.from("stripe_invoices_out").select("*").eq("client_id", b.client_id).in("status", ["sent", "failed"]).not("stripe_invoice_id", "is", null).order("due_date").limit(1);
+    const inv = open?.[0] || null;
+    if (inv) {
+      const si = await stripe("GET", `invoices/${inv.stripe_invoice_id}`).catch(() => null);
+      if (si?.status === "paid") {
+        await admin.from("stripe_invoices_out").update({ status: "paid", stripe_status: "paid", paid_at: nowIso(), updated_at: nowIso() }).eq("id", inv.id);
+        await sendPaidEmail(admin, { ...inv, stripe_pdf: si.invoice_pdf || inv.stripe_pdf }).catch(() => null);
+        return new Response(null, { status: 303, headers: { Location: `${SITE}billing/saved.html?paid=1` } });
+      }
+    }
+    if (!inv && b.saved_method) return new Response(null, { status: 303, headers: { Location: `${SITE}billing/saved.html?uptodate=1` } });
     const { data: client } = await admin.from("clients").select("name").eq("id", b.client_id).maybeSingle();
     const customer = await ensureCustomer(admin, b, client);
+    const amt = inv ? `$${Number(inv.total).toLocaleString("en-NZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
+    const msg = inv
+      ? `Pressing the button pays ${amt} (incl. GST) for ${inv.period_label || monthYear(inv.due_date)} now, and saves these details so each month's invoice comes out by itself on the same date. You'll get the invoice and a receipt by email each month.`
+      : "These details are saved so each month's invoice comes out by itself. You'll get the invoice and a receipt by email each month.";
     const sess = await stripe("POST", "checkout/sessions", {
       mode: "setup", customer, currency: b.currency || "nzd",
-      success_url: `${SITE}billing/saved.html`, cancel_url: `${SITE}billing/saved.html?cancelled=1`,
+      success_url: `${fnUrl()}?done={CHECKOUT_SESSION_ID}`, cancel_url: `${SITE}billing/saved.html?cancelled=1`,
+      custom_text: { submit: { message: msg } },
+      metadata: { crm_client_id: b.client_id, crm_invoice_id: inv?.id || "" },
       setup_intent_data: { metadata: { crm_client_id: b.client_id } },
     });
     return new Response(null, { status: 303, headers: { Location: sess.url } });
   } catch (e) {
-    console.log("save page failed: " + String((e as Error).message).slice(0, 200));
+    console.log("pay page failed: " + String((e as Error).message).slice(0, 200));
     return page("Something went wrong opening the payment page - please try again, or reply to our email and we'll sort it.", 502);
+  }
+}
+
+// GET ?done=<checkout session>: back from Stripe - make the new card / bank the default and
+// pay the invoice with it.
+async function donePage(admin: Admin, sessionId: string) {
+  const go = (q: string) => new Response(null, { status: 303, headers: { Location: `${SITE}billing/saved.html${q}` } });
+  if (!/^cs_[A-Za-z0-9_]{10,200}$/.test(sessionId)) return go("");
+  try {
+    const sess = await stripe("GET", `checkout/sessions/${sessionId}`);
+    const clientId = sess?.metadata?.crm_client_id;
+    if (sess?.status !== "complete" || !clientId || sess.mode !== "setup") return go("?cancelled=1");
+    const { data: b } = await admin.from("stripe_billing").select("*").eq("client_id", clientId).maybeSingle();
+    if (!b?.stripe_customer_id || b.stripe_customer_id !== sess.customer) return go("");
+    // The one they just entered is the newest on their customer.
+    const list = await stripe("GET", "payment_methods", { customer: b.stripe_customer_id, limit: 1 });
+    const pm = (list?.data || [])[0];
+    if (!pm) return go("");
+    await stripe("POST", `customers/${b.stripe_customer_id}`, { invoice_settings: { default_payment_method: pm.id } });
+    const label = methodLabel(pm);
+    await admin.from("stripe_billing").update({ saved_method: label, saved_checked_at: nowIso() }).eq("client_id", clientId);
+    const invId = sess.metadata?.crm_invoice_id;
+    if (!invId) return go("");
+    const { data: inv } = await admin.from("stripe_invoices_out").select("*").eq("id", invId).maybeSingle();
+    if (!inv?.stripe_invoice_id || !["sent", "failed"].includes(inv.status)) return go(inv?.status === "paid" ? "?paid=1" : "");
+    const st = await payWith(admin, inv, pm.id, label);
+    return go(st === "paid" ? "?paid=1" : st === "failed" ? "?failed=1" : "?processing=1");
+  } catch (e) {
+    console.log("done page failed: " + String((e as Error).message).slice(0, 200));
+    return go("?processing=1");
   }
 }
 
@@ -329,8 +428,10 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(SUPABASE_URL, SERVICE, { auth: { persistSession: false } });
 
   if (req.method === "GET") {
-    const token = new URL(req.url).searchParams.get("save");
-    return token ? savePage(admin, token) : page("Nothing here.", 404);
+    const sp = new URL(req.url).searchParams;
+    const done = sp.get("done"), token = sp.get("pay") || sp.get("save");
+    if (done) return donePage(admin, done);
+    return token ? payPage(admin, token) : page("Nothing here.", 404);
   }
   const cronHeader = req.headers.get("x-cron-secret");
   if (cronHeader) {

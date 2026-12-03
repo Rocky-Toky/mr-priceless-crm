@@ -79,8 +79,9 @@ export function firstName(name?: string | null) {
   return f && !/@/.test(f) ? f : "there";
 }
 
-// The email that carries a new invoice (pay-link invoices only; saved-card ones just come out).
-export function invoiceEmail(o: { name?: string | null; business: string; total: number; due: string; period: string; payUrl: string; saveUrl?: string | null }) {
+// The email that carries a new invoice (clients without a saved card / bank). One link: it
+// saves their card / bank and pays this month in the same step, so later months come out by themselves.
+export function invoiceEmail(o: { name?: string | null; business: string; total: number; due: string; period: string; payUrl: string }) {
   const lines = [
     `Hi ${firstName(o.name)},`,
     "",
@@ -88,13 +89,27 @@ export function invoiceEmail(o: { name?: string | null; business: string; total:
     "",
     `Pay it here (card or bank, through Stripe):`,
     o.payUrl,
+    "",
+    "Your card or bank is saved when you pay, so from next month it comes out by itself on the same date - you'll just get the invoice and a receipt by email.",
+    "",
+    "Any questions, just reply to this email.", "", "Thanks,", "The Mr Priceless team",
   ];
-  if (o.saveUrl) lines.push("", "Want it to come out automatically each month so you don't have to think about it? Save your card or bank details here - takes a minute:", o.saveUrl);
-  lines.push("", "Any questions, just reply to this email.", "", "Thanks,", "The Mr Priceless team");
   return { subject: `Mr Priceless invoice - ${o.period} - ${fmt(o.total)}`, body: lines.join("\n") };
 }
 
-export function reminderEmail(step: string, o: { name?: string | null; total: number; due: string; period: string; payUrl: string; saveUrl?: string | null; failed?: boolean }) {
+// Sent once an invoice is paid, so they have it for their records.
+export function paidEmail(o: { name?: string | null; total: number; period: string; pdfUrl?: string | null; method?: string | null }) {
+  const lines = [
+    `Hi ${firstName(o.name)},`,
+    "",
+    `Thanks - your Mr Priceless invoice for ${o.period} (${fmt(o.total)} incl. GST) is paid${o.method ? ` from your ${o.method}` : ""}.`,
+  ];
+  if (o.pdfUrl) lines.push("", "Here's the invoice for your records:", o.pdfUrl);
+  lines.push("", "Any questions, just reply to this email.", "", "Thanks,", "The Mr Priceless team");
+  return { subject: `Paid - Mr Priceless invoice for ${o.period}`, body: lines.join("\n") };
+}
+
+export function reminderEmail(step: string, o: { name?: string | null; total: number; due: string; period: string; payUrl: string; failed?: boolean }) {
   const amt = fmt(o.total);
   const head: Record<string, [string, string]> = {
     before3: [`Reminder: invoice due ${longDay(o.due)} - ${amt}`, `Just a heads up - your Mr Priceless invoice for ${o.period} (${amt} incl. GST) is due on ${longDay(o.due)}.`],
@@ -104,9 +119,8 @@ export function reminderEmail(step: string, o: { name?: string | null; total: nu
   };
   const [subject, opener] = head[step] || head.due;
   const lines = [`Hi ${firstName(o.name)},`, "", opener];
-  if (o.failed) lines.push("", "We tried to take it from your saved card / bank but it didn't go through.");
-  lines.push("", "Pay it here:", o.payUrl);
-  if (o.saveUrl) lines.push("", "To have it come out automatically each month from now on, save your card or bank details here:", o.saveUrl);
+  if (o.failed) lines.push("", "We tried to take it from your saved card / bank but it didn't go through. You can pay with the same one again or a different one here:", o.payUrl);
+  else lines.push("", "Pay it here - your card or bank is saved at the same time, so next month comes out by itself:", o.payUrl);
   lines.push("", "If you've already paid, thanks - ignore this one.", "", "Thanks,", "The Mr Priceless team");
   return { subject, body: lines.join("\n") };
 }

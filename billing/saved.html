@@ -25,11 +25,12 @@
     <div class="brand">Mr Priceless</div>
   </div>
   <script>
-    if (/[?&]cancelled=1/.test(location.search)) {
-      document.getElementById("mark").textContent = "!";
-      document.getElementById("title").textContent = "Nothing was saved";
-      document.getElementById("msg").textContent = "No worries - you can use the link in our email again whenever you're ready, or just pay each invoice from the link.";
-    }
+    var q = location.search, set = function (m, t, x) { document.getElementById("mark").textContent = m; document.getElementById("title").textContent = t; document.getElementById("msg").textContent = x; };
+    if (/[?&]paid=1/.test(q)) set("✓", "Paid - thank you", "Your payment has gone through and your details are saved, so next month's invoice comes out by itself on the same date. The invoice is on its way to your email.");
+    else if (/[?&]processing=1/.test(q)) set("✓", "Thanks - it's going through", "Your details are saved and the payment is on its way (bank payments take a few days). You'll get the invoice and a receipt by email.");
+    else if (/[?&]failed=1/.test(q)) set("!", "The payment didn't go through", "Your bank declined it. Please use the link in our email again with a different card or bank account, or reply to our email and we'll help.");
+    else if (/[?&]uptodate=1/.test(q)) set("✓", "You're all paid up", "Nothing to pay right now - each month's invoice comes out of your saved details by itself.");
+    else if (/[?&]cancelled=1/.test(q)) set("!", "Nothing was paid", "No worries - use the link in our email again whenever you're ready.");
   </script>
 </body>
 </html>
