@@ -8609,7 +8609,18 @@ function dealBusinessName(deal){
 const CLIENT_FROM_DEAL_STAGES = new Set(["pending_results", "closed_won"]);
 // A client record is made from the Onboarding deal stage on (so their app can be set up), and sits
 // on Onboarding until the deal reaches Pending Results / Closed Won MRR (Rocky, 2 Dec 2026).
-async function maybeCreateClientFromDeal(deal){
+// One card per deal (Rocky, 3 Dec 2026: HorsePower got two): a call already making this deal's card
+// wins - a second one while it's still saving (a double change event, the edit form saving straight
+// after the stage picker) just waits for it. sql/155 also locks it in the database.
+const mcInFlight = new Map();
+function maybeCreateClientFromDeal(deal){
+  if (!deal?.id) return Promise.resolve(null);
+  if (mcInFlight.has(deal.id)) return mcInFlight.get(deal.id);
+  const p = maybeCreateClientFromDealNow(deal).finally(() => mcInFlight.delete(deal.id));
+  mcInFlight.set(deal.id, p);
+  return p;
+}
+async function maybeCreateClientFromDealNow(deal){
   if (!deal || !(CLIENT_FROM_DEAL_STAGES.has(deal.stage) || deal.stage === "onboarding")) return null;
   const linked = state.clients.find(c => c.source_deal_id === deal.id);
   if (linked){
@@ -8619,7 +8630,8 @@ async function maybeCreateClientFromDeal(deal){
   }
   const name = dealBusinessName(deal);
   if (!name) return null;
-  if (state.clients.some(c => (c.name||"").trim().toLowerCase() === name.toLowerCase())) return null;
+  const nameKey = (v) => String(v || "").toLowerCase().replace(/\b(ltd|limited)\b/g, "").replace(/[^a-z0-9]/g, "");
+  if (state.clients.some(c => nameKey(c.name) && nameKey(c.name) === nameKey(name))) return null;
   const now = new Date().toISOString();
   const created = await DataLayer.insert("clients", {
     name,
