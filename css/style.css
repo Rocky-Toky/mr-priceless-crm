@@ -8368,6 +8368,7 @@ body.wl-locked{overflow:hidden;}
 .tr-grid thead th span{display:block;line-height:1.2;}
 .tr-grid th.tr-corner{left:0;z-index:3;text-align:left;color:#6b7280;font-weight:600;padding-left:14px;}
 .tr-grid tbody th{position:sticky;left:0;z-index:1;background:#fff;text-align:left;font-size:13.5px;font-weight:700;color:#111;padding:4px 14px;white-space:nowrap;border-right:1px solid #f0f0f0;}
+.tr-grid tr.tr-div th{position:static;padding:16px 14px 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#9ca3af;border-right:0;}
 .tr-grid tbody tr + tr th, .tr-grid tbody tr + tr td{border-top:1px solid #f4f4f4;}
 .tr-c{padding:4px;text-align:center;}
 .tr-none span{color:#d4d4d4;font-size:18px;}

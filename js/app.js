@@ -12392,23 +12392,56 @@ async function trLoad(force){
 }
 // Every region + industry for one country: the businesses on the list, each time it's been called
 // through, and where it's at now.
+// Territory rolls the Dialler's mixed regions up into cities (keep in step with territory_city() in sql/159).
+const TR_NI_CITIES = ["Auckland", "Hamilton", "Tauranga", "Wellington", "Lower Hutt", "Palmerston North", "Napier", "Porirua",
+  "Hibiscus Coast", "New Plymouth", "Rotorua", "Whangarei", "Hastings", "Upper Hutt", "Gisborne", "Pukekohe", "Whanganui",
+  "Kapiti Coast", "Taupo", "Masterton", "Levin", "Whakatane", "Cambridge", "Te Awamutu", "Feilding", "Tokoroa", "Te Puke", "Hawera"];
+const TR_CITY_OF = { "auckland cbd": "Auckland", "east auckland": "Auckland", "north shore": "Auckland", "south auckland": "Auckland",
+  "west auckland": "Auckland", "central auckland": "Auckland", "manukau": "Auckland", "waitakere": "Auckland", "waikato": "Hamilton",
+  "taranaki": "New Plymouth", "bay of plenty": "Tauranga", "mount maunganui": "Tauranga", "hawkes bay": "Napier", "hawke's bay": "Napier",
+  "manawatu-whanganui": "Palmerston North", "manawatu": "Palmerston North", "northland": "Whangarei", "paihia": "Whangarei",
+  "kerikeri": "Whangarei", "whangārei": "Whangarei", "paraparaumu": "Kapiti Coast", "waikanae": "Kapiti Coast", "kāpiti coast": "Kapiti Coast",
+  "orewa": "Hibiscus Coast", "whangaparaoa": "Hibiscus Coast", "taupō": "Taupo", "whakatāne": "Whakatane", "hāwera": "Hawera",
+  "wellington region": "Wellington" };
+function trCity(region){
+  const r = (region || "").trim();
+  if (!r) return "";
+  const low = r.toLowerCase();
+  if (TR_CITY_OF[low]) return TR_CITY_OF[low];
+  return TR_NI_CITIES.find(c => c.toLowerCase() === low) || r;
+}
 function trCombos(country){
   const map = new Map();
   const get = (region, industry) => {
     const k = trKey(region, industry);
-    if (!map.has(k)) map.set(k, { key: k, region: (region || "").trim(), industry: (industry || "").trim(), list: 0, never: 0, rounds: [], prospects: [] });
+    if (!map.has(k)) map.set(k, { key: k, region: (region || "").trim(), industry: (industry || "").trim(), list: 0, never: 0, rounds: [], prospects: [], raw: {} });
     return map.get(k);
   };
-  const countryOf = (region, sample) => NZ_REGIONS.includes(region) ? "NZ" : AU_REGIONS.includes(region) ? "AU" : sample ? prospectCountry(sample) : "NZ";
+  const countryOf = (region, sample) => NZ_REGIONS.includes(region) || TR_NI_CITIES.includes(region) ? "NZ" : AU_REGIONS.includes(region) ? "AU" : sample ? prospectCountry(sample) : "NZ";
   state.prospects.forEach(p => {
-    if (countryOf((p.region || "").trim(), p) !== country) return;
-    const c = get(p.region, p.industry); c.list++; c.prospects.push(p); if (!Number(p.calls_made || 0)) c.never++;
+    const raw = (p.region || "").trim();
+    if (countryOf(raw, p) !== country) return;
+    const c = get(country === "NZ" ? trCity(raw) : raw, p.industry); c.list++; c.prospects.push(p); if (!Number(p.calls_made || 0)) c.never++;
+    c.raw[raw] = (c.raw[raw] || 0) + 1;
   });
-  if (!IS_CONFIGURED) Object.entries(TR_DEMO_LISTS).forEach(([k, n]) => { const [r, i] = k.split("|"); if (countryOf(r) === country){ const c = get(r, i); c.list += n[0]; c.never += n[1]; } });
+  if (!IS_CONFIGURED) Object.entries(TR_DEMO_LISTS).forEach(([k, n]) => { const [r, i] = k.split("|"); if (countryOf(r) === country){ const c = get(country === "NZ" ? trCity(r) : r, i); c.list += n[0]; c.never += n[1]; c.raw[r] = (c.raw[r] || 0) + n[0]; } });
   (trData || []).forEach(x => {
-    const k = trKey(x.region, x.industry);
-    if (!map.has(k) && countryOf((x.region || "").trim(), null) !== country) return;
-    get(x.region, x.industry).rounds.push(x);
+    const reg = country === "NZ" ? trCity(x.region) : (x.region || "").trim();
+    const k = trKey(reg, x.industry);
+    if (!map.has(k) && countryOf(reg, null) !== country) return;
+    get(reg, x.industry).rounds.push(x);
+  });
+  // Rounds from different raw names of the same city (demo / older data) merge into one timeline.
+  map.forEach(c => {
+    if (c.rounds.length < 2) return;
+    const rs = c.rounds.slice().sort((a, b) => new Date(a.started) - new Date(b.started)); const out = [];
+    rs.forEach(r => { const last = out[out.length - 1];
+      if (last && new Date(r.started) - new Date(last.ended) <= 60 * 864e5){
+        if (new Date(r.ended) > new Date(last.ended)){ last.ended = r.ended; last.last_by = r.last_by; }
+        last.dials = Number(last.dials || 0) + Number(r.dials || 0); last.businesses = Number(last.businesses || 0) + Number(r.businesses || 0); last.meetings = Number(last.meetings || 0) + Number(r.meetings || 0);
+      } else out.push({ ...r });
+    });
+    out.forEach((r, i) => { r.round = i + 1; }); c.rounds = out;
   });
   map.forEach(c => {
     c.rounds.sort((a, b) => a.round - b.round);
@@ -12482,7 +12515,11 @@ function renderTerritory(){
       if (e.target.closest("[data-tr-retry]")){ trLoad(true); return; }
       const dial = e.target.closest("[data-tr-dial]");
       if (dial){
-        const [region, industry] = dial.dataset.trDial.split("|");
+        let [region, industry] = dial.dataset.trDial.split("|");
+        // The Dialler filters by its own region names, so pick the one most of this city's businesses use.
+        const tc = trCombos(state.trCountry || "NZ").find(x => x.key === dial.dataset.trDial);
+        const top = tc && Object.entries(tc.raw || {}).sort((a, b) => b[1] - a[1])[0];
+        if (top) region = top[0];
         const country = state.trCountry || "NZ";
         if (DIALER_COUNTRIES[country] && state.dialerCountry !== country){ state.dialerCountry = country; try { localStorage.setItem(DIALER_COUNTRY_KEY, country); } catch(_){} }
         state.dialerFilter.region = region; state.dialerFilter.industry = industry; state.dialerFilter.search = "";
@@ -12501,7 +12538,9 @@ function renderTerritory(){
   const combos = trCombos(country).filter(c => c.status !== "none");
   const byKey = new Map(combos.map(c => [c.key, c]));
   const order = DIALER_COUNTRIES[country].regions;
-  const regions = [...new Set(combos.map(c => c.region))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || (order.indexOf(a) === -1) - (order.indexOf(b) === -1) || a.localeCompare(b));
+  const regions = country === "NZ"
+    ? [...TR_NI_CITIES, ...[...new Set(combos.map(c => c.region))].filter(r => !TR_NI_CITIES.includes(r)).sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b))]
+    : [...new Set(combos.map(c => c.region))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || (order.indexOf(a) === -1) - (order.indexOf(b) === -1) || a.localeCompare(b));
   const industries = [...new Set(combos.map(c => c.industry))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b));
   const count = (s) => combos.filter(c => c.status === s).length;
   const month = combos.reduce((s, c) => s + c.rounds.filter(r => Date.now() - new Date(r.ended) < 30 * 864e5).reduce((t, r) => t + Number(r.dials || 0), 0), 0);
@@ -12526,20 +12565,21 @@ function renderTerritory(){
   const narrow = innerWidth <= 760;
   let body;
   if (narrow){
-    body = `<div class="tr-list">${regions.map(r => `<section class="tr-reg"><h4>${escapeHtml(r || "Region not set")}</h4><div class="tr-chips">${industries.map(i => byKey.get(trKey(r, i))).filter(Boolean).map(c => {
+    body = `<div class="tr-list">${regions.filter(r => combos.some(c => c.region === r)).map(r => `<section class="tr-reg"><h4>${escapeHtml(r || "Region not set")}</h4><div class="tr-chips">${industries.map(i => byKey.get(trKey(r, i))).filter(Boolean).map(c => {
       const sub = c.status === "fresh" ? `${c.list} new` : c.status === "ready" ? `${trAge(c.cur.ended)} · ready` : `${trAge(c.cur.ended)}${c.times > 1 ? ` · ${trOrdinal(c.times)}` : ""}`;
       return `<button type="button" class="tr-chip s-${c.status}${focus && focus !== c.status ? " dim" : ""}" data-tr-open="${escapeHtml(c.key)}"><b>${escapeHtml(c.industry || "No industry")}</b><small>${escapeHtml(sub)}</small></button>`;
     }).join("")}</div></section>`).join("")}</div>`;
   } else {
     body = `<div class="tr-gridwrap${focus ? ` f-${focus}` : ""}"><table class="tr-grid"><thead><tr><th class="tr-corner">Region</th>${industries.map(i => `<th><span>${escapeHtml(i || "No industry")}</span></th>`).join("")}</tr></thead>
-      <tbody>${regions.map(r => `<tr><th>${escapeHtml(r || "Region not set")}</th>${industries.map(i => trCellHtml(byKey.get(trKey(r, i)))).join("")}</tr>`).join("")}</tbody></table></div>`;
+      <tbody>${regions.map((r, ix) => (country === "NZ" && ix === TR_NI_CITIES.length && ix < regions.length ? `<tr class="tr-div"><th colspan="${industries.length + 1}">South Island &amp; other</th></tr>` : "")
+        + `<tr><th>${escapeHtml(r || "Region not set")}</th>${industries.map(i => trCellHtml(byKey.get(trKey(r, i)))).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   root.innerHTML = head + `<div class="tr-legend"><span class="s-hot"></span>This month<span class="s-hit"></span>1-6 months<span class="s-ready"></span>Ready again (6+ months)<span class="s-fresh"></span>Not started<em>The bar under each square is how much of the list has been rung this time through. Tap a square for the full history.</em></div>`
     + body + (sel ? `<div class="tr-scrim" data-tr-close></div><aside class="tr-panel">${trPanelHtml(sel)}</aside>` : "")
     + (trErr ? `<p class="tr-err">${escapeHtml(trErr)} <button type="button" class="btn ghost sm" data-tr-retry>Try again</button></p>` : "");
 }
 // Demo mode: a few months of made-up calling across regions and industries.
-const TR_DEMO_LISTS = { "Hamilton|Roofing": [42, 4], "Hamilton|Concreting": [30, 30], "Auckland|Roofing": [90, 12], "Auckland|Landscaping": [55, 0], "Auckland|House Painting": [60, 2], "Tauranga|Concreting": [38, 1], "Tauranga|Fencing": [24, 24], "Christchurch|Landscaping": [70, 50], "Christchurch|Roofing": [45, 0], "Wellington|House Painting": [33, 33], "Wellington|Builders": [28, 6], "Queensland|Roofing": [80, 61] };
+const TR_DEMO_LISTS = { "Hamilton|Roofing": [42, 4], "Hamilton|Concreting": [30, 30], "Auckland|Roofing": [90, 12], "Auckland|Landscaping": [55, 0], "Auckland|House Painting": [60, 2], "Tauranga|Concreting": [38, 1], "Tauranga|Fencing": [24, 24], "Christchurch|Landscaping": [70, 50], "Christchurch|Roofing": [45, 0], "Wellington|House Painting": [33, 33], "Wellington|Builders": [28, 6], "Queensland|Roofing": [80, 61], "East Auckland|Roofing": [20, 3], "Taranaki|Builders": [26, 10], "New Plymouth|Builders": [14, 14] };
 function trDemo(){
   const d = (n) => new Date(Date.now() - n * 864e5).toISOString();
   const r = (region, industry, round, a, b, dials, businesses, meetings, by) => ({ region, industry, round, started: d(a), ended: d(b), dials, businesses, meetings, last_by: by });
@@ -12553,6 +12593,7 @@ function trDemo(){
     r("Christchurch", "Roofing", 1, 640, 600, 101, 45, 1, "rocky@mrpriceless.com"), r("Christchurch", "Roofing", 2, 230, 200, 88, 44, 2, "maximus.smith@mrpriceless.com"),
     r("Wellington", "Builders", 1, 75, 50, 50, 22, 1, "rocky@mrpriceless.com"),
     r("Queensland", "Roofing", 1, 40, 20, 30, 19, 0, "rocky@mrpriceless.com"),
+    r("Taranaki", "Builders", 1, 21, 6, 44, 16, 1, "maximus.smith@mrpriceless.com"),
   ];
 }
 
