@@ -6197,7 +6197,6 @@ function renderClientDetail(c){
   $("#clients-detail-view")?.classList.toggle("cp-onb", isOnboardingClient(c));
   // Their app is set up during onboarding (Rocky, 1 Dec 2026: "we need to be able to make the app for
   // clients when they are sitting on the onboarding section"), so it shows under the checklist.
-  if (isOnboardingClient(c)) setCpTab("portal");
   renderClientOnboarding(c);
   const stageInfo = CLIENT_STAGE_MAP[c.stage] || CLIENT_STAGES[0];
   // Stage: a dropdown, not dragging cards around.
@@ -6214,10 +6213,6 @@ function renderClientDetail(c){
     const bits = [];
     if (c.phone) bits.push(`<a class="phone-num" href="tel:${escapeHtml(c.phone.replace(/[^0-9+]/g,""))}">${escapeHtml(formatPhone(c.phone))}</a>`);
     if (c.email) bits.push(`<a href="mailto:${escapeHtml(c.email)}">${escapeHtml(c.email)}</a>`);
-    if (c.website){
-      const href = /^https?:\/\//i.test(c.website) ? c.website : "https://" + c.website;
-      bits.push(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(c.website)}</a>`);
-    }
     contactEl.innerHTML = bits.join(`<span class="cl-dot-sep">·</span>`);
   }
   // One-tap jobs for this client, right under their name.
@@ -6225,19 +6220,12 @@ function renderClientDetail(c){
   if (qa){
     const tel = (c.phone || "").replace(/[^0-9+]/g, "");
     const site = c.website ? (/^https?:\/\//i.test(c.website) ? c.website : "https://" + c.website) : "";
-    // Calm header (Rocky, 30 Nov 2026: "way too much going on"): the three one-tap jobs, everything else under More.
-    qa.innerHTML = `${tel ? `<button type="button" class="btn gold sm" data-action="call-number" data-phone="${escapeHtml(c.phone)}" data-name="${escapeHtml(c.name)}">Call</button>` : ""}
-      ${tel ? `<a class="btn ghost sm" href="sms:${escapeHtml(tel)}">Text</a>` : ""}
-      ${c.email ? `<a class="btn ghost sm" href="mailto:${escapeHtml(c.email)}">Email</a>` : ""}
-      <details class="cpx-more"><summary class="btn ghost sm">More <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
-        <div class="cpx-menu" role="menu">
-          ${site ? `<a role="menuitem" href="${escapeHtml(site)}" target="_blank" rel="noopener">Their website ↗</a>` : ""}
-          <button type="button" role="menuitem" data-cp-goto="portal">Their app &amp; logins</button>
-          <button type="button" role="menuitem" data-action="make-report" data-id="${c.id}">Make a report</button>
-          <button type="button" role="menuitem" data-action="open-welcome-pack">Welcome pack</button>
-          <button type="button" role="menuitem" data-action="edit-client-header">Edit details</button>
-          <button type="button" role="menuitem" class="danger" data-action="delete-client">Delete client</button>
-        </div></details>`;
+    // Just the essentials (Rocky, 3 Dec 2026: "main things we ever go on for are name number email,
+    // renewal date, and to access the app"): Edit details here, their app right under the header,
+    // everything else folded under More details.
+    void tel; void site;
+    qa.innerHTML = `<button type="button" class="btn ghost sm" data-action="edit-client-header">Edit details</button>`;
+    const rb = $("#cpx-report-btn"); if (rb) rb.dataset.id = c.id;
   }
   renderClientLeadsCard(c);
   const platEl = $("#cpx-plat");
@@ -6356,6 +6344,7 @@ document.addEventListener("click", (e) => {
   const lead = e.target.closest("[data-cp-lead]");
   if (lead){ lqSel = lead.dataset.cpLead; lqPending = null; goPage("lead-queue"); renderLeadQueue(); return; }
   const tab = e.target.closest("[data-cp-goto]");
+  if (tab && tab.dataset.cpGoto === "portal"){ setCpTab("portal"); return; }
   if (tab){ setCpTab(tab.dataset.cpGoto); const onb = $("#clients-detail-view")?.classList.contains("cp-onb"); (onb ? $(`[data-cp-pane="${tab.dataset.cpGoto}"]`) : $("#cp-tabs"))?.scrollIntoView({ behavior: "smooth", block: "start" }); }
 });
 // The parts of the client profile that pull from other areas: their results
@@ -6490,7 +6479,6 @@ function renderClientPortal(c){
   const biz = escapeHtml(lqBizName(c) || "this client");
   el.innerHTML = `
     <div class="cpp2-head"><div><h3>Their app</h3><span>${users.length ? `${users.length} login${users.length === 1 ? "" : "s"}` : "No login yet"}</span></div><a class="btn ghost sm" href="portal/?client=${escapeHtml(c.id)}" target="_blank" rel="noopener">Live Demo ↗</a></div>
-    ${cppPipelineHtml(c)}
     ${users.error ? `<p class="cpp2-err">${escapeHtml(users.error)}</p>` : users.length ? `<ul class="cpp2-users">${users.map(u => `<li><span class="cpp2-av">${escapeHtml((u.name || u.email || "?").slice(0, 1).toUpperCase())}</span><div><b>${escapeHtml(u.name || u.email)}</b><small>${u.name ? escapeHtml(u.email) + " · " : ""}${escapeHtml(seen(u))}${u.phone ? ` · ${escapeHtml(u.phone)}` : ""}</small></div>
       <details class="cpp2-more"><summary aria-label="Login options">•••</summary><div>
         <button type="button" data-cpp="resend" data-email="${escapeHtml(u.email)}" data-name="${escapeHtml(u.name || "")}" data-phone="${escapeHtml(u.phone || "")}">Send a new link</button>
@@ -6504,7 +6492,10 @@ function renderClientPortal(c){
       <input type="tel" name="phone" placeholder="Mobile (for texts)" aria-label="Their mobile">
       <button type="submit" class="btn gold">${users.length ? "Add a login" : `Give ${biz} a login`}</button>
     </form>
-    ${cppActivityHtml(c)}`;
+    <details class="cpp2-extra"${state.cppExtraOpen ? " open" : ""}><summary>Their leads and what they've done in the app</summary>
+      ${cppPipelineHtml(c)}
+      ${cppActivityHtml(c)}
+    </details>`;
   if (state.portalActivity[c.id] === undefined) loadPortalActivity(c.id).then(() => { if ($("#cp-portal")?.dataset.id === c.id) renderClientPortal(c); });
 }
 // Activity in their app (portal_activity, sql/113): every action on a lead -
@@ -6857,7 +6848,10 @@ function cppSubmit(e){
   cppInvite(c, email, name, phone);
 }
 
+// Keep "Their leads and what they've done" open across re-renders (activity loads after the first draw).
+document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("cpp2-extra")) state.cppExtraOpen = e.target.open; }, true);
 function setCpTab(tab){
+  if (tab === "portal"){ $("#cpx-app")?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
   state.cpTab = tab;
   $$("#cp-tabs [data-cp-tab]").forEach(b => b.classList.toggle("active", b.dataset.cpTab === tab));
   $$("[data-cp-pane]").forEach(p => { p.hidden = p.dataset.cpPane !== tab; });

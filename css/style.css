@@ -8316,3 +8316,28 @@ body.wl-locked{overflow:hidden;}
   .sb-row .sb-btns{grid-column:1/-1;justify-content:flex-start;}
   .sb-grid,.sb-opts{grid-template-columns:minmax(0,1fr);}
 }
+
+/* Client page: just the essentials (Rocky, 3 Dec 2026) - name, number, email, review date, their app.
+   Everything else sits folded under "More details". */
+#clients-detail-view.cpx .cpx-meta .cp-stage,#clients-detail-view.cpx #cp-since,#clients-detail-view.cpx #cpx-plat,#clients-detail-view.cpx #cp-stage-prompt{display:none !important;}
+#clients-detail-view.cpx .cpx-meta:not(:has(#cp-review:not([hidden]))){display:none;}
+#clients-detail-view.cpx .cpx-head{align-items:center;}
+#clients-detail-view.cpx .cpx-review{font-size:15px;}
+#clients-detail-view .cpx-app{margin-top:16px;}
+#clients-detail-view .cpx-fold{margin-top:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface,#fff);padding:0 18px;}
+#clients-detail-view .cpx-fold > summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:12px;padding:16px 0;font-weight:700;font-size:15px;}
+#clients-detail-view .cpx-fold > summary::-webkit-details-marker{display:none;}
+#clients-detail-view .cpx-fold > summary::after{content:"";margin-left:auto;width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);align-self:center;transition:transform .2s;}
+#clients-detail-view .cpx-fold[open] > summary::after{transform:rotate(-135deg);}
+#clients-detail-view .cpx-fold > summary small{font-weight:500;color:var(--text2);font-size:13px;}
+#clients-detail-view .cpx-fold[open]{padding-bottom:18px;}
+#clients-detail-view .cpx-fold-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line);}
+#clients-detail-view .cpx-fold-acts .cpx-del{margin-left:auto;color:#b42318;}
+@media (max-width:700px){#clients-detail-view .cpx-fold > summary small{display:none;}}
+.cpp2-extra{margin-top:16px;border-top:1px solid var(--line);padding:12px 22px 0;}
+@media (max-width:700px){.cpp2-extra{padding:12px 0 0;}}
+.cpp2-extra > summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--text2);list-style:none;display:flex;align-items:center;gap:8px;}
+.cpp2-extra > summary::-webkit-details-marker{display:none;}
+.cpp2-extra > summary::before{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .2s;}
+.cpp2-extra[open] > summary::before{transform:rotate(45deg);}
+.cpp2-extra[open] > summary{margin-bottom:12px;}

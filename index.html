@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=526">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=526">
-<link rel="stylesheet" href="css/priorities.css?v=526">
-<link rel="stylesheet" href="css/fx.css?v=526">
+<link rel="stylesheet" href="css/style.css?v=527">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=527">
+<link rel="stylesheet" href="css/priorities.css?v=527">
+<link rel="stylesheet" href="css/fx.css?v=527">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -1063,6 +1063,12 @@
           <div class="cpx-acts" id="cp-quick"></div>
         </section>
         <div class="cp-stage-prompt" id="cp-stage-prompt" hidden></div>
+        <div class="card cl-launch" id="client-launch-card" hidden></div>
+        <div class="cpx-app" id="cpx-app">
+          <div class="card cl-panel cp-panel" id="cp-portal"></div>
+        </div>
+        <details class="cpx-fold" id="cpx-fold">
+          <summary><span>More details</span><small>Numbers, this month, leads, ads, workshops, reports and notes</small></summary>
         <div class="cp-big cpx-tiles" id="cp-big"></div>
 
         <!-- Older pieces the code still fills in; not shown. -->
@@ -1098,13 +1104,11 @@
           <div class="cp-subline" id="cp-subline"></div>
         </div>
 
-        <div class="card cl-launch" id="client-launch-card" hidden></div>
         <div class="cp-row2"><div class="cp-month" id="cp-month"></div><div class="cp-leads-wrap" id="cp-leads"></div></div>
         <div class="country-toggle cp-tabs" id="cp-tabs" role="tablist">
           <button type="button" data-cp-tab="ads" class="active">Ads</button>
           <button type="button" data-cp-tab="workshops">Workshops</button>
           <button type="button" data-cp-tab="info">Reports &amp; info</button>
-          <button type="button" data-cp-tab="portal">Their app</button>
         </div>
         <div class="cp-pane" data-cp-pane="ads">
           <div class="card cl-panel cp-panel">
@@ -1136,9 +1140,6 @@
         <div class="cp-pane" data-cp-pane="workshops" hidden>
           <div class="card cl-panel cp-panel" id="cp-workshops"></div>
         </div>
-        <div class="cp-pane" data-cp-pane="portal" hidden>
-          <div class="card cl-panel cp-panel" id="cp-portal"></div>
-        </div>
         <div class="cp-pane cp-pane-info" data-cp-pane="info" hidden>
           <div class="card cl-panel cp-panel" id="cp-reports"></div>
             <div class="card cl-panel cp-panel client-info-card">
@@ -1162,6 +1163,12 @@
               <div class="cl-notes" id="client-detail-notes">-</div>
             </div>
         </div>
+          <div class="cpx-fold-acts">
+            <button type="button" class="btn ghost sm" data-action="make-report" id="cpx-report-btn">Make a report</button>
+            <button type="button" class="btn ghost sm" data-action="open-welcome-pack">Welcome pack</button>
+            <button type="button" class="btn ghost sm cpx-del" data-action="delete-client">Delete client</button>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -3028,18 +3035,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=526"></script>
-<script src="js/supabaseClient.js?v=526"></script>
-<script src="js/report-pdf.js?v=526"></script>
-<script src="js/plan-pdf.js?v=526"></script>
-<script src="js/workshop-pdf.js?v=526"></script>
-<script src="js/receipt-pdf.js?v=526"></script>
-<script src="js/welcome-pdf.js?v=526"></script>
-<script src="js/builtin-playbooks.js?v=526"></script>
-<script src="js/builtin-email-templates.js?v=526"></script>
-<script src="js/app.js?v=526"></script>
-<script src="js/meetings-tracker.js?v=526"></script>
-<script src="js/todo.js?v=526"></script>
-<script src="js/fx.js?v=526"></script>
+<script src="js/config.js?v=527"></script>
+<script src="js/supabaseClient.js?v=527"></script>
+<script src="js/report-pdf.js?v=527"></script>
+<script src="js/plan-pdf.js?v=527"></script>
+<script src="js/workshop-pdf.js?v=527"></script>
+<script src="js/receipt-pdf.js?v=527"></script>
+<script src="js/welcome-pdf.js?v=527"></script>
+<script src="js/builtin-playbooks.js?v=527"></script>
+<script src="js/builtin-email-templates.js?v=527"></script>
+<script src="js/app.js?v=527"></script>
+<script src="js/meetings-tracker.js?v=527"></script>
+<script src="js/todo.js?v=527"></script>
+<script src="js/fx.js?v=527"></script>
 </body>
 </html>
