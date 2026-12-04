@@ -8523,3 +8523,13 @@ body.main-nav #page-clients .page-header p{color:#6b7280;}
 .tr-empty-btn:hover span,.tr-empty-btn.sel span{display:none;} .tr-empty-btn:hover em,.tr-empty-btn.sel em{display:inline;}
 .tr-empty-btn:hover,.tr-empty-btn.sel{background:#f3f4f6;outline:1px dashed #9ca3af;}
 .tr-p-add{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;} .tr-p-add .btn{flex:1;justify-content:center;}
+
+/* Onboarding: Meta / Google / Both decides which steps show */
+.obc-plat{display:inline-flex;align-items:center;gap:4px;margin:6px 0 2px;padding:3px;border:1px solid #e5e5e5;border-radius:999px;background:#fff;}
+.obc-plat > span{font-size:12px;color:#6b7280;padding:0 6px 0 8px;font-weight:600;}
+.obc-plat-b{all:unset;cursor:pointer;font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;color:#111;}
+.obc-plat-b:hover{background:#f3f4f6;}
+.obc-plat-b.on{background:#111;color:#fff;}
+.obc-plat.unset{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.15);}
+.obc-plat.unset > span{color:#b45309;}
+.obc-plat > span{white-space:nowrap;}
