@@ -227,7 +227,9 @@ const NZ_REGIONS = [
   "Rangiora", "Rotorua", "South Auckland", "Southland", "Taranaki", "Tasman", "Taupo",
   "Tauranga", "Timaru", "Upper Hutt", "Waikato", "Wanaka", "Wellington", "West Auckland",
   "West Coast", "Whakatane", "Whangarei", "Whanganui",
-];
+  // North Island cities over 10k that Territory lists (3 Dec 2026).
+  "Hibiscus Coast", "Te Awamutu", "Feilding", "Tokoroa", "Te Puke", "Hawera",
+].sort((a, b) => a.localeCompare(b));
 const AU_REGIONS = [
   "Australian Capital Territory", "New South Wales", "Northern Territory", "Queensland",
   "South Australia", "Tasmania", "Victoria", "Western Australia",
@@ -5156,6 +5158,7 @@ function promptImportRegionIndustry(rows){
   $("#import-details-count").textContent = rows.length;
   $("#import-details-region").value = "";
   $("#import-details-industry").value = "";
+  if (trPrefill){ trSetPick("#import-details-region", trPrefill.region); trSetPick("#import-details-industry", trPrefill.industry); trPrefill = null; }
   openModal("import-details-modal");
 }
 function setupProspectFileImport(btnId, inputId){
@@ -5185,6 +5188,7 @@ function setupProspectFileImport(btnId, inputId){
 }
 function setupDialerImport(){
   setupProspectFileImport("#dialer-import-btn", "#dialer-import-input");
+  setupProspectFileImport("#tr-import-btn", "#tr-import-input");
   setupProspectFileImport("#prospecting-import-btn", "#prospecting-import-input");
 }
 // Shared by both file-import buttons: once a list's rows are parsed, this
@@ -12402,6 +12406,22 @@ const TR_CITY_OF = { "auckland": "Auckland (area not set)", "auckland cbd": "Cen
   "kerikeri": "Whangarei", "whangārei": "Whangarei", "paraparaumu": "Kapiti Coast", "waikanae": "Kapiti Coast", "kāpiti coast": "Kapiti Coast",
   "orewa": "Hibiscus Coast", "whangaparaoa": "Hibiscus Coast", "taupō": "Taupo", "whakatāne": "Whakatane", "hāwera": "Hawera",
   "wellington region": "Wellington" };
+// "Add businesses" from Territory: the Import / Add forms open with this place and industry picked.
+let trPrefill = null;
+function trSetPick(sel, v){ const el = $(sel); if (el && v && [...el.options].some(o => o.value === v)) el.value = v; }
+function trRawRegion(city){
+  // The Dialler's own name for a Territory city: the one most of its businesses use, else the city itself.
+  const c = trCombos(state.trCountry || "NZ").filter(x => x.region === city);
+  const tally = {}; c.forEach(x => Object.entries(x.raw || {}).forEach(([k, n]) => { tally[k] = (tally[k] || 0) + n; }));
+  const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+  if (top) return top[0];
+  const back = { "Auckland (area not set)": "Auckland", "Central Auckland": "Auckland CBD" };
+  return back[city] || city;
+}
+function trAddButtons(region, industry){
+  const k = escapeHtml(trKey(region, industry));
+  return `<div class="tr-p-add"><button type="button" class="btn ghost" data-tr-addimport="${k}">Import a list</button><button type="button" class="btn ghost" data-tr-addone="${k}">+ Add one business</button></div>`;
+}
 function trCity(region){
   const r = (region || "").trim();
   if (!r) return "";
@@ -12467,8 +12487,11 @@ const TR_STATUS = {
   ready: { label: "Ready to go again (6+ months)", short: "Ready again" },
   fresh: { label: "On the list, never called", short: "Not started" },
 };
-function trCellHtml(c){
-  if (!c || c.status === "none") return `<td class="tr-c tr-none"><span>·</span></td>`;
+function trCellHtml(c, region, industry){
+  if (!c || c.status === "none"){
+    const k = trKey(region, industry);
+    return `<td class="tr-c tr-none"><button type="button" class="tr-empty-btn${trSel === k ? " sel" : ""}" data-tr-open="${escapeHtml(k)}" title="Add ${escapeHtml(industry || "businesses")} in ${escapeHtml(region || "this region")}"><span>·</span><em>+</em></button></td>`;
+  }
   const pct = c.list ? Math.min(100, Math.round(c.rungNow / c.list * 100)) : 0;
   let top, sub;
   if (c.status === "fresh"){ top = "New"; sub = `${c.list} to call`; }
@@ -12496,7 +12519,7 @@ function trPanelHtml(c){
     <div class="tr-p-stats">${stat(c.list, "on the list")}${c.cur ? stat(c.rungNow, c.status === "ready" ? "rung last time" : "rung this time") : ""}${stat(c.never, "never rung")}${stat(c.meetings, "meetings booked")}</div>
     ${rounds ? `<h4>Every time through</h4><ol class="tr-rounds">${rounds}</ol>` : ""}
     ${tick ? `<p class="tr-p-note">Ticked off as done ${escapeHtml(fmtDate(String(tick.completed_at).slice(0, 10)))} on the old coverage map.</p>` : ""}
-    ${c.list ? `<button type="button" class="btn gold tr-p-go" data-tr-dial="${escapeHtml(c.key)}">Call ${escapeHtml(c.industry || "these")} in ${escapeHtml(c.region || "the Dialler")} ›</button>` : `<p class="tr-p-note">No businesses loaded for this one any more. Import a list to call it again.</p>`}`;
+    ${c.list ? `<button type="button" class="btn gold tr-p-go" data-tr-dial="${escapeHtml(c.key)}">Call ${escapeHtml(c.industry || "these")} in ${escapeHtml(c.region || "the Dialler")} ›</button>` : `<p class="tr-p-note">No businesses loaded for this one any more. Import a list to call it again.</p>`}${trAddButtons(c.region, c.industry)}`;
 }
 function renderTerritory(){
   const root = $("#tr-root");
@@ -12512,6 +12535,14 @@ function renderTerritory(){
       if (open){ trSel = trSel === open.dataset.trOpen ? "" : open.dataset.trOpen; renderTerritory(); return; }
       if (e.target.closest("[data-tr-close]")){ trSel = ""; renderTerritory(); return; }
       if (e.target.closest("[data-tr-retry]")){ trLoad(true); return; }
+      const addI = e.target.closest("[data-tr-addimport]"), addO = e.target.closest("[data-tr-addone]");
+      if (addI || addO){
+        const [city, ind] = (addI || addO).dataset[addI ? "trAddimport" : "trAddone"].split("|");
+        trPrefill = { region: trRawRegion(city), industry: ind };
+        trSel = ""; renderTerritory();
+        $(addI ? "#tr-import-btn" : "#tr-add-btn")?.click();
+        return;
+      }
       const dial = e.target.closest("[data-tr-dial]");
       if (dial){
         let [region, industry] = dial.dataset.trDial.split("|");
@@ -12544,18 +12575,18 @@ function renderTerritory(){
   const count = (s) => combos.filter(c => c.status === s).length;
   const month = combos.reduce((s, c) => s + c.rounds.filter(r => Date.now() - new Date(r.ended) < 30 * 864e5).reduce((t, r) => t + Number(r.dials || 0), 0), 0);
   const focus = state.trFocus || "";
-  const tile = (s, n, sub) => `<button type="button" class="tr-tile s-${s}${focus === s ? " on" : ""}${focus && focus !== s ? " off" : ""}" data-tr-focus="${s}"><b>${n}</b><span>${TR_STATUS[s].short}</span><small>${sub}</small></button>`;
+  const tile = (s, n) => `<button type="button" class="tr-tile s-${s}${focus === s ? " on" : ""}${focus && focus !== s ? " off" : ""}" data-tr-focus="${s}"><b>${n}</b><span>${TR_STATUS[s].short}</span></button>`;
   const sel = trSel ? byKey.get(trSel) : null;
-  if (trSel && !sel) trSel = "";
+  const emptySel = trSel && !sel ? trSel.split("|") : null;
   const head = `<div class="tr-top">
       <div class="country-toggle tr-ctry" role="group" aria-label="Country">${Object.keys(DIALER_COUNTRIES).map(k => `<button type="button" data-tr-country="${k}" class="${k === country ? "active" : ""}">${k === "NZ" ? "🇳🇿" : "🇦🇺"} ${k}</button>`).join("")}</div>
       <div class="tr-tiles">
-        ${tile("ready", count("ready"), "last called 6+ months ago")}
-        ${tile("fresh", count("fresh"), "on the list, never called")}
-        ${tile("hot", count("hot"), "called in the last 30 days")}
-        ${tile("hit", count("hit"), "1 to 6 months ago")}
+        ${tile("ready", count("ready"))}
+        ${tile("fresh", count("fresh"))}
+        ${tile("hot", count("hot"))}
+        ${tile("hit", count("hit"))}
       </div>
-      <div class="tr-month"><b>${month.toLocaleString()}</b><span>calls in the last 30 days</span></div>
+      <div class="tr-month"><b>${month.toLocaleString()}</b><span>calls · 30 days</span></div>
     </div>`;
   if (!combos.length){
     root.innerHTML = head + `<div class="tr-empty">${trErr ? `${escapeHtml(trErr)} <button type="button" class="btn ghost sm" data-tr-retry>Try again</button>` : `No ${country === "AU" ? "Australian" : "NZ"} businesses or calls yet. Import a list on the Dialler to start.`}</div>`;
@@ -12571,10 +12602,11 @@ function renderTerritory(){
   } else {
     body = `<div class="tr-gridwrap${focus ? ` f-${focus}` : ""}"><table class="tr-grid"><thead><tr><th class="tr-corner">Region</th>${industries.map(i => `<th><span>${escapeHtml(i || "No industry")}</span></th>`).join("")}</tr></thead>
       <tbody>${regions.map((r, ix) => (country === "NZ" && ix === TR_NI_CITIES.length && ix < regions.length ? `<tr class="tr-div"><th colspan="${industries.length + 1}">South Island &amp; other</th></tr>` : "")
-        + `<tr><th>${escapeHtml(r || "Region not set")}</th>${industries.map(i => trCellHtml(byKey.get(trKey(r, i)))).join("")}</tr>`).join("")}</tbody></table></div>`;
+        + `<tr><th>${escapeHtml(r || "Region not set")}</th>${industries.map(i => trCellHtml(byKey.get(trKey(r, i)), r, i)).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
-  root.innerHTML = head + `<div class="tr-legend"><span class="s-hot"></span>This month<span class="s-hit"></span>1-6 months<span class="s-ready"></span>Ready again (6+ months)<span class="s-fresh"></span>Not started<em>The bar under each square is how much of the list has been rung this time through. Tap a square for the full history.</em></div>`
-    + body + (sel ? `<div class="tr-scrim" data-tr-close></div><aside class="tr-panel">${trPanelHtml(sel)}</aside>` : "")
+  root.innerHTML = head + `<div class="tr-legend"><span class="s-hot"></span>This month<span class="s-hit"></span>1-6 months<span class="s-ready"></span>Ready again (6+ months)<span class="s-fresh"></span>Not started</div>`
+    + body + (sel ? `<div class="tr-scrim" data-tr-close></div><aside class="tr-panel">${trPanelHtml(sel)}</aside>`
+       : emptySel ? `<div class="tr-scrim" data-tr-close></div><aside class="tr-panel"><div class="tr-p-head"><h3>${escapeHtml(emptySel[1] || "Businesses")} in ${escapeHtml(emptySel[0] || "this region")}</h3><button type="button" class="tr-p-x" data-tr-close aria-label="Close">×</button></div><p class="tr-p-note">No businesses here yet.</p>${trAddButtons(emptySel[0], emptySel[1])}</aside>` : "")
     + (trErr ? `<p class="tr-err">${escapeHtml(trErr)} <button type="button" class="btn ghost sm" data-tr-retry>Try again</button></p>` : "");
 }
 // Demo mode: a few months of made-up calling across regions and industries.
@@ -23341,8 +23373,9 @@ function setupModals(){
     }, "save");
   });
 
-  $$("#dialer-add-btn, #prospecting-add-btn").forEach(btn => btn.addEventListener("click", () => {
+  $$("#dialer-add-btn, #prospecting-add-btn, #tr-add-btn").forEach(btn => btn.addEventListener("click", () => {
     $("#prospect-form").reset(); $("#prospect-form-id").value=""; $("#prospect-modal-title").textContent="Add Prospect";
+    if (trPrefill){ trSetPick("#prospect-region", trPrefill.region); trSetPick("#prospect-industry", trPrefill.industry); if (trPrefill.region) $("#prospect-country-code").value = countryCodeForRegion(trPrefill.region); trPrefill = null; }
     openModal("prospect-modal");
   }));
   $("#prospect-region")?.addEventListener("change", (e) => {

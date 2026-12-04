@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=537">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=537">
-<link rel="stylesheet" href="css/priorities.css?v=537">
-<link rel="stylesheet" href="css/fx.css?v=537">
+<link rel="stylesheet" href="css/style.css?v=538">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=538">
+<link rel="stylesheet" href="css/priorities.css?v=538">
+<link rel="stylesheet" href="css/fx.css?v=538">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -898,6 +898,11 @@
     <section class="page" id="page-territory">
       <div class="page-header">
         <div><h2>Territory</h2><p>Every region and industry we've called, how long ago, and which time through it is.</p></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <input type="file" id="tr-import-input" accept=".csv,.xls,.xlsx" style="display:none;">
+          <button class="btn ghost" id="tr-import-btn">Import list</button>
+          <button class="btn gold" id="tr-add-btn">+ Add Prospect</button>
+        </div>
       </div>
       <div id="tr-root"></div>
     </section>
@@ -3030,18 +3035,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=537"></script>
-<script src="js/supabaseClient.js?v=537"></script>
-<script src="js/report-pdf.js?v=537"></script>
-<script src="js/plan-pdf.js?v=537"></script>
-<script src="js/workshop-pdf.js?v=537"></script>
-<script src="js/receipt-pdf.js?v=537"></script>
-<script src="js/welcome-pdf.js?v=537"></script>
-<script src="js/builtin-playbooks.js?v=537"></script>
-<script src="js/builtin-email-templates.js?v=537"></script>
-<script src="js/app.js?v=537"></script>
-<script src="js/meetings-tracker.js?v=537"></script>
-<script src="js/todo.js?v=537"></script>
-<script src="js/fx.js?v=537"></script>
+<script src="js/config.js?v=538"></script>
+<script src="js/supabaseClient.js?v=538"></script>
+<script src="js/report-pdf.js?v=538"></script>
+<script src="js/plan-pdf.js?v=538"></script>
+<script src="js/workshop-pdf.js?v=538"></script>
+<script src="js/receipt-pdf.js?v=538"></script>
+<script src="js/welcome-pdf.js?v=538"></script>
+<script src="js/builtin-playbooks.js?v=538"></script>
+<script src="js/builtin-email-templates.js?v=538"></script>
+<script src="js/app.js?v=538"></script>
+<script src="js/meetings-tracker.js?v=538"></script>
+<script src="js/todo.js?v=538"></script>
+<script src="js/fx.js?v=538"></script>
 </body>
 </html>
