@@ -475,8 +475,8 @@ function clientProfileCompleteness(c){
 // good_lead_2 (budget/timeline), good_lead_sqm, good_lead_6 (after hours).
 const ONBOARDING_SECTIONS = [
   { section: "Pre Setup", items: [
-    { key: "pre_meta_account", text: "Meta account - if they don't have one already, set up their Meta Business account and ad account before the call." },
-    { key: "pre_google_account", text: "Google Ads account - if they don't have one already, set one up for them under our manager account and send them the invite to accept." },
+    { key: "pre_meta_account", plat: "meta", text: "Meta account - if they don't have one already, set up their Meta Business account and ad account before the call." },
+    { key: "pre_google_account", plat: "google", text: "Google Ads account - if they don't have one already, set one up for them under our manager account and send them the invite to accept." },
   ]},
   { section: "Get Started", items: [
     { key: "welcome_email", text: "Send the welcome email." },
@@ -492,17 +492,17 @@ const ONBOARDING_SECTIONS = [
     { key: "good_lead_margin", text: "Ask roughly what margin they make on a typical job, after materials and labour.", answerable: true, fieldLabel: "Rough Margin", targetField: "margin" },
   ]},
   { section: "Meta Access", items: [
-    { key: "meta_partner_access", text: "Get full partner access on their Meta ad account." },
-    { key: "fb_page_access", text: "On their Facebook Page, get access to Content, Ads, Insights, Leads, Creator Content, and Creator Management." },
-    { key: "fb_page_system_user", text: "Share their Facebook Page with our Meta system user, so their leads come straight into their app (Clients → App usage → Check Facebook Pages shows \"We can read them\")." },
-    { key: "meta_dataset_card", text: "Create a dataset in their Meta Events Manager." },
-    { key: "meta_card_details", text: "Have them add their card details to the Meta ad account so the ads can run." },
+    { key: "meta_partner_access", plat: "meta", text: "Get full partner access on their Meta ad account." },
+    { key: "fb_page_access", plat: "meta", text: "On their Facebook Page, get access to Content, Ads, Insights, Leads, Creator Content, and Creator Management." },
+    { key: "fb_page_system_user", plat: "meta", text: "Share their Facebook Page with our Meta system user, so their leads come straight into their app (Clients → App usage → Check Facebook Pages shows \"We can read them\")." },
+    { key: "meta_dataset_card", plat: "meta", text: "Create a dataset in their Meta Events Manager." },
+    { key: "meta_card_details", plat: "meta", text: "Have them add their card details to the Meta ad account so the ads can run." },
   ]},
   { section: "Google Ads Access", items: [
-    { key: "google_ads_access", text: "Get admin access to their Google Ads account (if we set it up for them, check they've accepted the invite)." },
-    { key: "google_ads_billing", text: "Have them add their card details in Google Ads billing so the ads can run." },
-    { key: "google_business_profile", text: "If they have a Google Business Profile, link it so their ads can show their location and reviews." },
-    { key: "google_conversion", text: "Set up conversion tracking on their quote form, so Google knows which clicks become leads." },
+    { key: "google_ads_access", plat: "google", text: "Get admin access to their Google Ads account (if we set it up for them, check they've accepted the invite)." },
+    { key: "google_ads_billing", plat: "google", text: "Have them add their card details in Google Ads billing so the ads can run." },
+    { key: "google_business_profile", plat: "google", text: "If they have a Google Business Profile, link it so their ads can show their location and reviews." },
+    { key: "google_conversion", plat: "google", text: "Set up conversion tracking on their quote form, so Google knows which clicks become leads." },
   ]},
   { section: "Set Up Their App", items: [
     { key: "app_login", text: "Give them their app login (Make their app login - it's under this checklist on their page) and check they can sign in." },
@@ -526,8 +526,7 @@ const ONBOARDING_SECTIONS = [
     { key: "honest_expect_2", text: "Be upfront that they might not see a sale in month one if their sales cycle runs a bit longer than that." },
   ]},
   { section: "Launch Prep", items: [
-    { key: "meta_ad_account_id", text: "Add their Meta Ad Account ID to Clients, so their campaigns and creatives start syncing in automatically.", derivedFrom: "meta_ad_account_id" },
-    { key: "google_ads_platform", text: "Tick Google on their client card (Clients board) if we're running Google ads for them." },
+    { key: "meta_ad_account_id", plat: "meta", text: "Add their Meta Ad Account ID to Clients, so their campaigns and creatives start syncing in automatically.", derivedFrom: "meta_ad_account_id" },
     { key: "test_lead", text: "Send a test lead through their form and check it lands in their app and texts them." },
     { key: "ad_start_date", text: "Add the date we start running their ads to Clients, so we know when to invoice them.", derivedFrom: "ad_start_date" },
   ]},
@@ -542,7 +541,15 @@ const ONBOARDING_STEPS = ONBOARDING_SECTIONS.flatMap((s) => s.items.map((item) =
   derivedFrom: item.derivedFrom || null,
   targetField: item.targetField || null,
   video: item.video || null,
+  plat: item.plat || null,
 })));
+// Meta, Google or both (Rocky, 4 Dec 2026: "select whether they are a Meta or Google Ads client or both -
+// then the onboarding things we fill out will be based on what we select"). Saved as clients.ad_platforms;
+// until it's picked every step shows.
+function onbPlats(c){ const a = Array.isArray(c?.ad_platforms) ? c.ad_platforms.filter(x => x === "meta" || x === "google") : []; return a.length ? a : ["meta", "google"]; }
+const onbPicked = (c) => Array.isArray(c?.ad_platforms) && c.ad_platforms.some(x => x === "meta" || x === "google");
+const onbPlatOk = (c, x) => !x.plat || onbPlats(c).includes(x.plat);
+function onbStepsFor(c){ return ONBOARDING_STEPS.filter(st => onbPlatOk(c, st)); }
 // Builds the client's Qualified Lead Structure text from every answered
 // onboarding qualifying question, so it's always a live mirror of what was
 // actually said on the call rather than something typed up separately after.
@@ -5722,8 +5729,8 @@ function clientTabRowHtml(c, alerts, showStage){
   const bar = (label, n, of) => `<div class="cl-prog"><span>${label} <b>${n}/${of}</b></span><div class="onb-bar"><span style="width:${of ? Math.min(100, Math.round(n / of * 100)) : 0}%"></span></div></div>`;
   let progress = "";
   if (stage === "onboarding"){
-    const done = ONBOARDING_STEPS.filter(s => onbStepDone(c, s)).length;
-    progress = bar("Checklist", done, ONBOARDING_STEPS.length);
+    const steps = onbStepsFor(c), done = steps.filter(s => onbStepDone(c, s)).length;
+    progress = bar("Checklist", done, steps.length);
   } else if (stage === "quote_guarantee" && c.quote_target){
     progress = bar("Quotes", Number(c.quotes_sent || 0), Number(c.quote_target));
   } else if (stage !== "churned"){
@@ -7233,12 +7240,12 @@ const LAUNCH_MILESTONES = [
     { key: "essentials", label: "Lead essentials captured", derived: "essentials", hint: "Fill in the three lead essentials." },
   ]},
   { key: "ads_due", label: "Ads Due", blurb: "Access in, app set up", tasks: [
-    { key: "meta_partner_access", label: "Partner access to their Meta ad account", who: "client", ask: "Partner access to your Meta ad account" },
-    { key: "fb_page_access", label: "Facebook Page access (content, ads, leads)", who: "client", ask: "Access to your Facebook Page (content, ads and leads)" },
-    { key: "google_ads_access", label: "Google Ads access (or account set up for them)", who: "client", ask: "Access to your Google Ads account (or accept the invite to the one we set up)" },
+    { key: "meta_partner_access", plat: "meta", label: "Partner access to their Meta ad account", who: "client", ask: "Partner access to your Meta ad account" },
+    { key: "fb_page_access", plat: "meta", label: "Facebook Page access (content, ads, leads)", who: "client", ask: "Access to your Facebook Page (content, ads and leads)" },
+    { key: "google_ads_access", plat: "google", label: "Google Ads access (or account set up for them)", who: "client", ask: "Access to your Google Ads account (or accept the invite to the one we set up)" },
     { key: "app_calendar", label: "Calendar connected in their app", who: "client", ask: "Your Google or Outlook calendar connected in the app" },
     { key: "photos_in", label: "Job photos and a team photo received", who: "client", ask: "Some before and after job photos, plus a photo of you and the team" },
-    { key: "meta_ad_account_id", label: "Ad account ID added to their client page", derived: "meta_ad_account_id", hint: "Add it on their client page." },
+    { key: "meta_ad_account_id", plat: "meta", label: "Ad account ID added to their client page", derived: "meta_ad_account_id", hint: "Add it on their client page." },
     { key: "test_lead", label: "Test lead reached their app and texted them" },
   ]},
   { key: "live", label: "Live", blurb: "Ads running", tasks: [
@@ -7299,6 +7306,7 @@ function launchEssentialsDone(c){
   return LAUNCH_ESSENTIALS.filter(e => !e.optional).every(e => String(p[e.key + ONBOARDING_ANSWER_SUFFIX] || "").trim());
 }
 function launchTaskDone(c, t){
+  if (!onbPlatOk(c, t)) return true;   // not their platform: nothing to do
   if (t.derived === "essentials") return launchEssentialsDone(c);
   if (t.derived) return Boolean(c[t.derived]);
   return Boolean((c.onboarding_progress || {})[t.key]);
@@ -7330,7 +7338,7 @@ function launchState(c){
   const nextTask = open.find(t => t.who !== "client") || open[0] || null;
   const stageOpen = milestones[current].tasks.filter(t => !launchTaskDone(c, t));
   const waitingOnClient = !launched && stageOpen.length > 0 && stageOpen.every(t => t.who === "client");
-  const clientAsks = LAUNCH_TASKS.filter(t => t.who === "client" && !launchTaskDone(c, t));
+  const clientAsks = LAUNCH_TASKS.filter(t => t.who === "client" && !launchTaskDone(c, t));  // other platform's asks count as done
   const signed = p.signed_at || c.stage_changed_at || c.created_at;
   const daysIn = signed ? Math.max(0, daysSince(signed)) : 0;
   const today = localDateOnly(localDayStr());
@@ -7415,7 +7423,7 @@ const ONB_PHASES = [
 const ONB_PHASE_COLORS = ["#b8862a", "#3d6b96", "#7b4fb8", "#2f7d4f"];
 function onbPhases(c){
   return ONB_PHASES.map((ph, i) => {
-    const steps = ONBOARDING_STEPS.filter(s => ph.sections.includes(s.section));
+    const steps = onbStepsFor(c).filter(s => ph.sections.includes(s.section));
     const done = steps.filter(s => onbStepDone(c, s)).length;
     return { ...ph, i, steps, done, total: steps.length, complete: done === steps.length };
   });
@@ -7658,6 +7666,12 @@ function onbVideoStepHtml(c, s){
     </div>
   </div>`;
 }
+function onbPlatPickHtml(c){
+  const on = onbPicked(c) ? onbPlats(c) : [];
+  const cur = on.length === 2 ? "both" : on[0] || "";
+  const b = (k, label) => `<button type="button" class="obc-plat-b${cur === k ? " on" : ""}" data-action="onb-plat" data-id="${c.id}" data-plat="${k}">${label}</button>`;
+  return `<div class="obc-plat${cur ? "" : " unset"}" role="group" aria-label="Which ads we run for them"><span>${cur ? "Ads on" : "Pick their ads"}</span>${b("meta", "Meta")}${b("google", "Google")}${b("both", "Both")}</div>`;
+}
 function onbChecklistHtml(c, inline = false){
   const p = c.onboarding_progress || {};
   const op = onbProgress(c);
@@ -7701,12 +7715,13 @@ function onbChecklistHtml(c, inline = false){
         <div class="obc-head">
           <span class="obc-eyebrow">Onboarding · day ${launchState(c).daysIn + 1}</span>
           <h3>${escapeHtml(c.name || "")}</h3>
+          ${onbPlatPickHtml(c)}
           ${inline ? "" : `<div class="obc-acts"><button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button></div>`}
         </div>
       </section>
       <nav class="obc-steps" aria-label="Onboarding phases">${stepper}</nav>
       <section class="obc-phase" style="--pc:${ONB_PHASE_COLORS[sel]}">
-        <header class="obc-phase-head"><div><span>Phase ${sel + 1} of ${ONB_PHASES.length}</span><h3>${escapeHtml(ph.label)}</h3><p>${escapeHtml(ph.blurb)}</p></div><b>${ph.done}/${ph.total}</b></header>
+        <header class="obc-phase-head"><div><span>Phase ${sel + 1} of ${ONB_PHASES.length}</span><h3>${escapeHtml(ph.label)}</h3><p>${escapeHtml(ph.blurb.replace("Meta and Google Ads", onbPlats(c).length === 2 ? "Meta and Google Ads" : onbPlats(c)[0] === "meta" ? "Meta" : "Google Ads"))}</p></div><b>${ph.done}/${ph.total}</b></header>
         ${sections}
         <footer class="obc-nav">
           ${sel > 0 ? `<button type="button" class="btn ghost sm" data-action="onb-phase" data-id="${c.id}" data-phase="${sel - 1}">‹ ${escapeHtml(op.phases[sel - 1].label)}</button>` : "<span></span>"}
@@ -7841,6 +7856,16 @@ async function handleOnbAction(action, id, btn){
     document.querySelector("#client-launch-card .obc-steps, #onb-modal-body .obc-steps")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     return true;
   }
+  if (action === "onb-plat"){
+    const k = btn.dataset.plat;
+    const next = k === "both" ? ["meta", "google"] : [k];
+    c.ad_platforms = next;
+    if (state.onbOpenId) renderOnbModal();
+    renderClientOnboarding(c);
+    if (typeof renderOnboarding === "function" && state.page === "onboarding") renderOnboarding();
+    try { await DataLayer.update("clients", c.id, { ad_platforms: next }); } catch (err){ console.warn("Couldn't save ad platforms:", err?.message); }
+    return true;
+  }
   if (action === "onb-toggle"){
     const key = btn.dataset.task;
     const on = !(c.onboarding_progress || {})[key];
@@ -7871,8 +7896,8 @@ async function handleOnbAction(action, id, btn){
 function clientStagePrompt(c){
   const stage = c.stage || "onboarding";
   if (stage === "onboarding"){
-    const done = ONBOARDING_STEPS.filter(s => onbStepDone(c, s)).length;
-    if (done < ONBOARDING_STEPS.length) return null;
+    const steps = onbStepsFor(c);
+    if (steps.some(s => !onbStepDone(c, s))) return null;
     const next = postOnboardingStage(c);
     return { text: `Onboarding's all done. Move ${c.name} to ${CLIENT_STAGE_MAP[next].label}?`, action: "onb-finish", label: `Move to ${CLIENT_STAGE_MAP[next].label}` };
   }
