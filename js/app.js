@@ -13448,8 +13448,7 @@ function stPanelHtml(){
         <h2>Collected in ${escapeHtml(monthName)}</h2>
         <div class="st-big" data-count>${stMoney(Math.round(month.net))}</div>
         <div class="st-sub">${stMoney(Math.round(month.gross))} in${month.fees ? ` · ${stMoney(Math.round(month.fees))} Stripe fees` : ""}${month.refunds ? ` · ${stMoney(Math.round(month.refunds))} refunded` : ""} · ${month.paid.length} payment${month.paid.length === 1 ? "" : "s"} · ${stMoney(Math.round(last.net))} in ${escapeHtml(lastName)}</div>
-        <div class="st-hero-actions"><button type="button" class="btn gold sm" data-st-sync>Check Stripe now</button><button type="button" class="btn sm rc-ghost" data-st-manual>${document.getElementById("page-receipts")?.classList.contains("st-manual") ? "Hide manual receipts" : "Manual receipts &amp; billing"}</button></div>
-        ${sbBarHtml()}
+        <div class="st-hero-actions"><button type="button" class="btn gold sm" data-st-sync>Check Stripe now</button><button type="button" class="btn sm rc-ghost" data-st-manual>${document.getElementById("page-receipts")?.classList.contains("st-manual") ? "Hide manual receipts" : "Manual receipts &amp; billing"}</button>${sbBarHtml()}</div>
       </div>
       <div class="st-hero-stats">
         <div><span>Monthly recurring</span><b>${stMoney(Math.round(mrr))}</b><small>${subsOn.length} client${subsOn.length === 1 ? "" : "s"} on a monthly payment</small></div>
