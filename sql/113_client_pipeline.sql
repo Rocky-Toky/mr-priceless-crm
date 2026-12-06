@@ -673,6 +673,8 @@ begin
           'scope', l.job_scope,
           'ad', nullif(coalesce(l.ad_info ->> 'ad', ''), ''),
           'campaign', nullif(coalesce(l.ad_info ->> 'campaign', l.ad_info ->> 'form', ''), ''),
+          -- From Google Ads (a gclid, or a Google source / form name): the app always shows these as Hot (Rocky, 6 Dec 2026).
+          'google', (coalesce(l.ad_info ->> 'gclid', '') <> '' or coalesce(l.ad_info ->> 'source', '') ~* 'google|adwords' or coalesce(l.form_name, '') ~* 'google|adwords'),
           'status', coalesce(l.follow_status, 'new'),
           'stage', public.portal_lead_stage(l),
           'stage_at', case when public.portal_lead_stage(l) = 'won' and l.ghl_status = 'won' then coalesce(l.ghl_closed_at, l.client_stage_at, l.last_attempt_at) else coalesce(l.client_stage_at, l.last_attempt_at) end,
