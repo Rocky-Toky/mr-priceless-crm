@@ -143,6 +143,8 @@ function adInfoFrom(...blobs: any[]) {
       else if (/^(campaignname|campaign|utmcampaign)$/.test(lk)) take("campaign", v);
       else if (/^(campaignid|utmcampaignid)$/.test(lk)) take("campaign_id", v);
       else if (/^(utmcontent)$/.test(lk)) take("content", v);
+      else if (/^(gclid|gbraid|wbraid)$/.test(lk)) take("gclid", v);
+      else if (/^(utmsource|source|sessionsource|medium|utmmedium)$/.test(lk) && /google|adwords/i.test(valueText(v))) take("source", v);
     }
   }
   return out;

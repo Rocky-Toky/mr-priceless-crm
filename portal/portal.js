@@ -174,7 +174,9 @@ function rate(l){
   if (qa.length >= 3){ score += 1; if (why.length < 3) why.push("Filled in the whole form"); }
   if (l.address || l.city) score += 1;
   if (!l.phone){ score -= 5; warn.push("No phone number"); }
-  const tier = score >= 7 ? "hot" : score >= 4 ? "warm" : "cool";
+  // Google Ads leads always come through as Hot (Rocky, 6 Dec 2026).
+  if (l.google) why.unshift("Google Ads lead");
+  const tier = l.google || score >= 7 ? "hot" : score >= 4 ? "warm" : "cool";
   return { score, tier, label: { hot: "Hot", warm: "Warm", cool: "Cool" }[tier], why, warn };
 }
 
@@ -1725,7 +1727,7 @@ let demoSeq = 0;
 function demoLead(i, j, o){
   const P = demoPlace(), name = P.names[i % P.names.length], first = name.split(" ")[0].toLowerCase().replace(/[^a-z]/g, "");
   return { email: `${first}@${P.mail}`, log: [], notes: [], client_calls: true, ours: false, status: "new", stage: "new",
-    id: "d" + i, name, phone: P.phone(i), city: P.suburbs[i % P.suburbs.length], form: j[0], ad: demoPack().ad[i % 2],
+    id: "d" + i, name, phone: P.phone(i), city: P.suburbs[i % P.suburbs.length], form: j[0], ad: demoPack().ad[i % 2], google: i % 6 === 4,
     answers: [{ q: "What do you need done?", a: j[1] }, { q: "How big is the job?", a: j[2] }, { q: "What are you looking to invest?", a: o.budget || j[3] },
       { q: "When are you hoping to get it done?", a: o.timing || "In the next month" }, { q: "Do you own the property?", a: o.own || "Yes" }], ...o.extra };
 }
