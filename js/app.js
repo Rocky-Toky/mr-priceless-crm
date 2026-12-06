@@ -23336,6 +23336,8 @@ function setupModals(){
     };
     if (!row.title) return;
     const stageBefore = id ? state.deals.find(d => d.id === id)?.stage : null;
+    // A stage the picker doesn't list must never save as blank - a blank stage hides the deal from every column.
+    if (!row.stage) row.stage = stageBefore || "new_lead";
     if (row.contract_type === "adhoc" && row.stage === "closed_won") row.stage = ADHOC_STAGE;
     // Meeting Booked only through the booking form: save it where it was, then book.
     const curDeal = id ? state.deals.find(d => d.id === id) : null;
