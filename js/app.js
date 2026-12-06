@@ -13266,8 +13266,18 @@ async function stLoad(){
     ]);
     const err = c.error || s.error || p.error;
     if (err){ stErr = /relation|does not exist/i.test(err.message || "") ? "Stripe is still being set up. Refresh in a few minutes." : "Couldn't load Stripe payments. Refresh to try again."; stData = stData || null; }
-    else { stErr = ""; stData = { customers: c.data || [], subs: s.data || [], pays: p.data || [], payouts: po.data || [], names: nm.error ? [] : (nm.data || []), status: st.data || { connected: false } }; }
+    else { stErr = ""; stData = stDropTests({ customers: c.data || [], subs: s.data || [], pays: p.data || [], payouts: po.data || [], names: nm.error ? [] : (nm.data || []), status: st.data || { connected: false } }); }
   } finally { stLoading = false; }
+}
+// Our own team testing Stripe (Rocky, 6 Dec 2026: "Max was just a test you can remove him"): anything billed
+// to a @mrpriceless.com email is a test, so it's left out of every payer list, total and Today row.
+const stIsOurs = (e) => /@mrpriceless\.com$/i.test(String(e || "").trim());
+function stDropTests(d){
+  const ours = new Set(d.customers.filter(c => stIsOurs(c.email)).map(c => c.id));
+  return { ...d,
+    customers: d.customers.filter(c => !ours.has(c.id)),
+    subs: d.subs.filter(x => !ours.has(x.customer_id)),
+    pays: d.pays.filter(x => !ours.has(x.customer_id) && !stIsOurs(x.customer_email)) };
 }
 function stEnsure(){
   // Demo: the sample payments are built from the sample clients, which may not be there on the first call.
