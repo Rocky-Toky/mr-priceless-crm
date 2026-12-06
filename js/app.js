@@ -14820,7 +14820,9 @@ const WL_CATS = [
   { k: "meetings", l: "Meetings", c: "#3d6b96" },
   { k: "sales", l: "Sales follow-ups", c: "#b8862a" },
   { k: "clients", l: "Client work", c: "#2f7d4f" },
-  { k: "ads", l: "Ads", c: "#7b4fb8" },
+  { k: "meta_ads", l: "Meta Ads", c: "#1d4ed8" },   // Ads split into Meta / Google (Rocky, 6 Dec 2026)
+  { k: "google_ads", l: "Google Ads", c: "#7b4fb8" },
+  { k: "ads", l: "Ads", c: "#a78bfa", old: true },  // older half hours logged before the split; not offered any more
   { k: "trade", l: "Trade business", c: "#0e7490" }, // Rocky's own trade businesses (Rocky, 2 Dec 2026)
   { k: "admin", l: "Admin", c: "#64748b" },
   { k: "break", l: "Break", c: "#a8a29e", easy: true },
@@ -14962,7 +14964,7 @@ function wlRender(box){
     const r = wlLogFor(who, ms), mine = who === me, cur = ms <= now && now < ms + WL_SLOT;
     if (wlEdit && wlEdit.who === who && wlEdit.ms === ms){
       const cat = wlEdit.cat ?? r?.category ?? "";
-      return `<div class="wl-cell edit"><div class="wl-cats sm">${WL_CATS.map(c => `<button type="button" class="wl-cat${cat === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-edcat="${c.k}">${escapeHtml(c.l)}</button>`).join("")}</div>
+      return `<div class="wl-cell edit"><div class="wl-cats sm">${WL_CATS.filter(c => !c.old).map(c => `<button type="button" class="wl-cat${cat === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-edcat="${c.k}">${escapeHtml(c.l)}</button>`).join("")}</div>
         <input class="wl-in" data-wl-input maxlength="300" placeholder="What did you do?" value="${escapeHtml(wlEdit.note ?? r?.note ?? "")}">
         <div class="wl-ed-acts"><button type="button" class="btn ghost sm" data-wl-cancel>Cancel</button><button type="button" class="btn gold sm" data-wl-save>Save</button></div></div>`;
     }
@@ -15037,7 +15039,7 @@ function wlLockRender(missed){
       ${list.length > 1 ? `<label class="wl-same"><input type="checkbox" id="wl-same"${same ? " checked" : ""}> Same for all ${list.length}</label>` : ""}
       <div class="wl-lock-list">${list.map((ms, i) => `<div class="wl-lock-row${same && i ? " hidden" : ""}" data-wl-row="${ms}">
         <span class="wl-lock-when">${escapeHtml(wlRange(ms))}</span>
-        <div class="wl-cats">${WL_CATS.map(c => `<button type="button" class="wl-cat${wlLockCats[ms] === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-cat="${c.k}" data-ms="${ms}">${escapeHtml(c.l)}</button>`).join("")}</div>
+        <div class="wl-cats">${WL_CATS.filter(c => !c.old).map(c => `<button type="button" class="wl-cat${wlLockCats[ms] === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-cat="${c.k}" data-ms="${ms}">${escapeHtml(c.l)}</button>`).join("")}</div>
         <input type="text" data-wl-lock-in="${ms}" maxlength="300" placeholder="What did you do? e.g. rang 20 builders, booked 1 meeting" value="${escapeHtml(keep[ms] || "")}" autocomplete="off">
       </div>`).join("")}</div>
       <button type="button" class="btn gold wl-lock-save" data-wl-lock-save>Save and open the CRM</button>
