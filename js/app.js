@@ -13271,13 +13271,14 @@ async function stLoad(){
 }
 // Our own team testing Stripe (Rocky, 6 Dec 2026: "Max was just a test you can remove him"): anything billed
 // to a @mrpriceless.com email is a test, so it's left out of every payer list, total and Today row.
-const stIsOurs = (e) => /@mrpriceless\.com$/i.test(String(e || "").trim());
+const stIsOurs = (e) => /@mrpriceless\.com|maximus/i.test(String(e || ""));
 function stDropTests(d){
   const ours = new Set(d.customers.filter(c => stIsOurs(c.email)).map(c => c.id));
   return { ...d,
     customers: d.customers.filter(c => !ours.has(c.id)),
     subs: d.subs.filter(x => !ours.has(x.customer_id)),
-    pays: d.pays.filter(x => !ours.has(x.customer_id) && !stIsOurs(x.customer_email)) };
+    pays: d.pays.filter(x => !ours.has(x.customer_id) && !stIsOurs(x.customer_email)),
+    names: (d.names || []).filter(n => !stIsOurs(n.key)) };
 }
 function stEnsure(){
   // Demo: the sample payments are built from the sample clients, which may not be there on the first call.
@@ -13364,7 +13365,8 @@ function stPayersBuild(){
     else if (x.sub && ["past_due", "unpaid"].includes(x.sub.status)) x.problem = { pay: null, failed: true, since: Date.parse(x.sub.current_period_end) || now };
     x.state = x.problem ? "bad" : x.sub && ["active", "trialing"].includes(x.sub.status) ? (x.sub.cancel_at_period_end ? "ending" : "ok") : x.sub && x.sub.status === "canceled" ? "cancelled" : x.lastPaid ? "paid" : "none";
   });
-  return [...payers.values()];
+  // Second net for team tests: any payer whose email (from Stripe or a payment) is ours.
+  return [...payers.values()].filter(x => !stIsOurs(x.email) && !x.pays.some(p => stIsOurs(p.customer_email)) && ![...x.keys].some(k => stIsOurs(k)));
 }
 // Has this client paid anything through Stripe since `since` (ms)? Clears their invoice reminder.
 function stPaidSince(c, since){
