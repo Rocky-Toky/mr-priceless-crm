@@ -7296,6 +7296,9 @@ function dealIsClient(c){
 const inOnboardingSection = (c) => {
   if ((c.stage || "") === "churned") return false;
   if (holdOnboarding(c)) return true;
+  // Moved to Live by hand (Move to Live / dragged to Live): a client now, whatever stage the deal is
+  // still at (Max, 7 Dec 2026: a client stayed on Onboarding because its deal was still at Onboarding).
+  if (!isOnboardingClient(c) && (c.onboarding_progress || {}).onb_stage === "live") return false;
   if (clientStillSelling(c)) return false;
   if (dealIsClient(c)) return false;
   return isOnboardingClient(c) || dealBeforeClient(c);
@@ -7391,8 +7394,18 @@ async function finishOnboarding(c){
   if (!c.ad_start_date) patch.ad_start_date = localDayStr();
   patch.onboarding_progress = { ...(c.onboarding_progress || {}), onb_stage: "live", live_at: (c.onboarding_progress || {}).live_at || now, touched_at: now, hold_onboarding: false };
   if (state.onbOpenId === c.id){ state.onbOpenId = null; closeModal("onb-modal"); }
+  const deal = clientDeal(c);
   await DataLayer.update("clients", c.id, patch);
+  await dealToClientStage(deal);
   if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
+}
+// Going live moves the client's deal on from the Onboarding stage to Pending Results, so the
+// pipeline agrees they're a client now (Rocky's rule: Pending Results / Closed Won = a client).
+async function dealToClientStage(deal){
+  if (!deal || deal.stage !== "onboarding") return;
+  const before = deal.stage;
+  const updated = await DataLayer.update("deals", deal.id, { stage: "pending_results", updated_at: new Date().toISOString() });
+  await onDealStageChanged(updated || { ...deal, stage: "pending_results" }, before);
 }
 function clientAsksMessage(c, ls){
   const p = c.onboarding_progress || {};
@@ -7929,7 +7942,9 @@ async function finishOnboardingTo(c, stage){
   const patch = { stage, stage_changed_at: now, updated_at: now };
   if (!c.ad_start_date) patch.ad_start_date = localDayStr();
   patch.onboarding_progress = { ...(c.onboarding_progress || {}), onb_stage: "live", live_at: (c.onboarding_progress || {}).live_at || now, touched_at: now, hold_onboarding: false };
+  const deal = clientDeal(c);
   await DataLayer.update("clients", c.id, patch);
+  await dealToClientStage(deal);
   if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); } else renderClients();
 }
 function renderClientOnboarding(c){
