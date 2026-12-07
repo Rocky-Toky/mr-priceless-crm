@@ -353,6 +353,16 @@ function monthsBetween(anchor, ref){
 function clientForDeal(dealId){
   return state.clients.find(c => c.source_deal_id === dealId) || null;
 }
+// The date a client's ads went live is one date, editable from the Edit deal
+// form or the client (Rocky, 7 Dec 2026). Saving it on a client copies it onto
+// the deal it came from, so both stay the same.
+async function syncDealAdsLive(c, date){
+  const deal = c?.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+  const v = date || null;
+  if (!deal || (deal.commission_invoice_date || null) === v) return;
+  deal.commission_invoice_date = v;
+  try { await DataLayer.update("deals", deal.id, { commission_invoice_date: v }); } catch (e) { console.warn("ads live date -> deal", e); }
+}
 // Returns null for a deal with no commission set up yet. monthsIn is how
 // many full months have passed since the client's invoice date - once that
 // hits 6, the rate drops from the deal's own elevated amount to the flat
@@ -7820,6 +7830,10 @@ async function saveOnbField(c, field, value){
     c[key] = value || null;
     await DataLayer.update("clients", c.id, { [key]: value || null, updated_at: new Date().toISOString() });
     if (key === "meta_ad_account_id" && value && value !== before) autoSyncAds(c.id);
+    if (key === "ad_start_date" && (value || "") !== before){
+      if (value){ c.renewal_date = value; await DataLayer.update("clients", c.id, { renewal_date: value }); }
+      await syncDealAdsLive(c, value);
+    }
     return;
   }
   if (field === "kickoff_at") return saveLaunchProgress(c, { kickoff_at: value || null, kickoff_booked: value ? true : (c.onboarding_progress || {}).kickoff_booked || null });
@@ -23391,8 +23405,11 @@ function setupModals(){
     // Deals or Clients, instead of two fields that can drift apart.
     if (deal){
       const linkedClient = clientForDeal(deal.id);
-      if (linkedClient && linkedClient.ad_start_date !== row.commission_invoice_date){
-        await DataLayer.update("clients", linkedClient.id, { ad_start_date: row.commission_invoice_date });
+      if (linkedClient && (linkedClient.ad_start_date || null) !== row.commission_invoice_date){
+        const cRow = { ad_start_date: row.commission_invoice_date };
+        // The review date follows the ads live date, same as Edit details.
+        if (row.commission_invoice_date) cRow.renewal_date = row.commission_invoice_date;
+        await DataLayer.update("clients", linkedClient.id, cRow);
       }
     }
     closeModal("deal-modal");
@@ -23522,6 +23539,7 @@ function setupModals(){
     if (IS_CONFIGURED) renderAll();
     if (enteredOnboarding && savedId) openWelcomePack(savedId);
     if (row.meta_ad_account_id && row.meta_ad_account_id !== (existing?.meta_ad_account_id || "")) autoSyncAds(savedId);
+    if (existing && row.ad_start_date !== (existing.ad_start_date || null)) await syncDealAdsLive(existing, row.ad_start_date);
   });
 
   $("#client-info-form")?.addEventListener("submit", async (e) => {
