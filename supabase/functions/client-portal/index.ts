@@ -59,6 +59,7 @@ const TWILIO_FROM = Deno.env.get("TWILIO_FROM") || "";
 const GHL_TOKEN = Deno.env.get("GHL_PRECALL_TOKEN") || "";
 const GHL_LOCATION = Deno.env.get("GHL_PRECALL_LOCATION_ID") || "";
 const GHL = "https://services.leadconnectorhq.com";
+const TNZ_TOKEN = Deno.env.get("TNZ_API_TOKEN") || "";
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const cleanEmail = (s: unknown) => String(s || "").trim().toLowerCase();
@@ -138,7 +139,8 @@ function e164(phone: string): string | null {
   if (d.startsWith("0")) return "+64" + d.slice(1);
   return null;
 }
-// Texts: Twilio first when set up, else our GoHighLevel number (sendText). Each returns null when sent, else why not.
+// Texts (sendText): TNZ first (an NZ short code the NZ networks accept), then our GoHighLevel
+// number, then Twilio. Each returns null when sent, else why not.
 const ghlContacts = new Map<string, string>();
 async function ghlText(to: string, body: string, name: string): Promise<string | null> {
   const call = async (path: string, payload: unknown, version: string) => {
@@ -160,7 +162,7 @@ async function ghlText(to: string, body: string, name: string): Promise<string |
     return null;
   } catch (e) { return String((e as any)?.message || e); }
 }
-// Which way the last text went (ghl / twilio), for the texts log.
+// Which way the last text went (tnz / ghl / twilio), for the texts log.
 let lastVia: string | null = null;
 async function twilioText(to: string, body: string): Promise<string | null> {
   try {
@@ -176,6 +178,35 @@ async function twilioText(to: string, body: string): Promise<string | null> {
     return String(out?.message || `Twilio returned ${res.status}`).slice(0, 200);
   } catch (e) { return String((e as any)?.message || e).slice(0, 200); }
 }
+// TNZ (tnz.co.nz, 8 Dec 2026): NZ networks only take business texts from an NZ short code, and
+// overseas numbers (our GoHighLevel / Twilio ones) arrive from a random short code each time and
+// land in spam. Format from TNZ's own library (tnzapi): v2.04, "Basic <token>", body MessageData.
+// If TNZ refuses that login it tries their newer v3.00 format; a refused login sent nothing,
+// so the retry can't text twice.
+async function tnzText(to: string, body: string): Promise<string | null> {
+  const post = async (url: string, auth: string, payload: unknown) => {
+    const res = await fetch(url, { method: "POST", body: JSON.stringify(payload),
+      headers: { Authorization: auth, Accept: "application/json", "Content-Type": "application/json" } });
+    const out = await res.json().catch(() => ({}));
+    return { status: res.status, out };
+  };
+  const why = (r: { status: number; out: any }) => {
+    const m = r.out?.ErrorMessage ?? r.out?.Message ?? r.out?.message;
+    return String((Array.isArray(m) ? m.join(" ") : m) || `TNZ returned ${r.status}`).slice(0, 200);
+  };
+  const msg = body.slice(0, 480);
+  try {
+    let r = await post("https://api.tnz.co.nz/api/v2.04/sms", "Basic " + TNZ_TOKEN,
+      { MessageData: { Message: msg, Destinations: [{ Recipient: to }], SubAccount: "Mr Priceless app" } });
+    if (r.out?.Result === "Success") return null;
+    if (r.status === 401 || r.status === 403 || r.status === 404) {
+      r = await post("https://api.tnz.co.nz/api/v3.00/sms", "Bearer " + TNZ_TOKEN,
+        { Message: msg, Destination: to, SubAccount: "Mr Priceless app" });
+      if (r.out?.Result === "Success" || (r.status >= 200 && r.status < 300 && !r.out?.ErrorMessage)) return null;
+    }
+    return why(r);
+  } catch (e) { return String((e as any)?.message || e).slice(0, 200); }
+}
 // TWILIO_FIRST: Twilio before our GoHighLevel number. Off since 30 Nov 2026: Twilio's overseas
 // number reaches NZ phones from a different short code each time and lands in spam, so
 // GoHighLevel sends first again and Twilio is only the back-up.
@@ -183,15 +214,17 @@ const TWILIO_FIRST = false;
 async function sendText(to: string, body: string, name = ""): Promise<string | null> {
   const twilioOn = !!(TWILIO_SID && TWILIO_TOKEN && TWILIO_FROM);
   const ghlOn = !!(GHL_TOKEN && GHL_LOCATION);
-  const order: ("twilio" | "ghl")[] = TWILIO_FIRST ? ["twilio", "ghl"] : ["ghl", "twilio"];
+  const order: ("tnz" | "twilio" | "ghl")[] = ["tnz", ...(TWILIO_FIRST ? ["twilio", "ghl"] as const : ["ghl", "twilio"] as const)];
+  const on = { tnz: !!TNZ_TOKEN, twilio: twilioOn, ghl: ghlOn };
+  const label = { tnz: "TNZ", twilio: "Twilio", ghl: "GoHighLevel" };
   const errs: string[] = [];
   lastVia = null;
   for (const via of order) {
-    if (via === "twilio" ? !twilioOn : !ghlOn) continue;
+    if (!on[via]) continue;
     lastVia = via;
-    const err = via === "twilio" ? await twilioText(to, body) : await ghlText(to, body, name);
+    const err = via === "tnz" ? await tnzText(to, body) : via === "twilio" ? await twilioText(to, body) : await ghlText(to, body, name);
     if (!err) return null;
-    errs.push(`${via === "twilio" ? "Twilio" : "GoHighLevel"}: ${err}`);
+    errs.push(`${label[via]}: ${err}`);
   }
   return errs.length ? errs.join(" / ") : "Texts aren't set up";
 }
