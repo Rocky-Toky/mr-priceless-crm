@@ -224,7 +224,7 @@ function callNow(){
     { k: "call", title: "Call now", sub: "Best ones at the top. Ring them fast - it wins more jobs.",
       list: [...st("new").filter(l => mine(l) && !l.checkin && !inGhl(l)).sort(byRank),
              ...L.filter(l => mine(l) && callAgainDue(l)).sort((a, b) => t(a.call_due_at) - t(b.call_due_at)), ...due] },
-    { k: "noanswer", title: "Didn't answer", sub: "They'll come back up here when it's time to try again.",
+    { k: "noanswer", title: "Didn't answer", sub: "They'll move back up to Call now when it's time to try again.",
       // Every lead with the red "Did they get back to you?" question goes here too,
       // even one still at New (they tapped Call but never said what happened).
       list: L.filter(l => mine(l) && !inGhl(l) && ((stageOf(l) === "no_answer" && !callAgainDue(l)) || l.checkin)).sort((a, b) => (b.checkin ? 1 : 0) - (a.checkin ? 1 : 0) || (timerFor(a)?.until ?? Infinity) - (timerFor(b)?.until ?? Infinity)) },
@@ -354,7 +354,7 @@ function renderPreview(){
   el.hidden = false;
   el.classList.toggle("team", readOnly());
   const pick = `<select id="pp-preview-client" aria-label="Business">${list.map(c => `<option value="${esc(c.id)}"${c.id === S.client.id ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>`;
-  el.innerHTML = readOnly() ? `<b>Team preview</b><span>This is what the client sees. Saving is switched off.</span>${pick}` : `<span>Business</span>${pick}`;
+  el.innerHTML = readOnly() ? `<b>Team preview</b><span>This is what the client sees. Anything you change here is saved for real and shows to them as Mr Priceless.</span>${pick}` : `<span>Business</span>${pick}`;
 }
 
 function stageChip(l){
@@ -390,7 +390,7 @@ function leadCardHtml(l, section){
       </button>
       ${l.phone ? `<a class="pp-call-round" href="${esc(telHref(l.phone))}" data-dial="${esc(l.id)}" aria-label="Call ${esc(l.name || "them")}">☎</a>` : ""}
     </div>
-    ${quick && !readOnly() ? `<button type="button" class="pp-quick" data-quick="${quick[0]}" data-id="${esc(l.id)}">${esc(quick[1])}</button>` : ""}
+    ${quick ? `<button type="button" class="pp-quick" data-quick="${quick[0]}" data-id="${esc(l.id)}">${esc(quick[1])}</button>` : ""}
   </li>`;
 }
 
@@ -565,7 +565,7 @@ function boardHtml(){
       ${CLOSED.has(s.k) ? `<p class="pp-col-note">Last 60 days</p>` : ""}
     </section>`;
   }).join("");
-  return `<p class="pp-board-tip">${readOnly() ? "Clients drag leads between stages here." : isPhone() ? "Press and hold a lead, then drag it to another stage. Tap to open it." : "Drag a lead to another stage. Click to open it."}</p>
+  return `<p class="pp-board-tip">${isPhone() ? "Press and hold a lead, then drag it to another stage. Tap to open it." : "Drag a lead to another stage. Click to open it."}</p>
     <div class="pp-board" id="pp-board">${cols}</div>`;
 }
 // One short line per lead in the phone Pipeline: name, the one detail that
@@ -601,7 +601,6 @@ function boardCardHtml(l){
 async function moveLead(id, k){
   const l = S.leads.find(x => x.id === id);
   if (!l || stageOf(l) === k) return;
-  if (readOnly()){ toast("Preview only - the client moves leads from their login."); return; }
   // Stages that need a time, amount or reason: open the lead with that stage picked.
   if (ASK_ON_DROP.has(k)){ openLead(id, { pick: k }); return; }
   const note = await askNote(l, k);
@@ -778,7 +777,7 @@ function renderSheet(){
 
     <details class="pp-block pp-fold"${S.drafts["note:" + l.id] ? " open" : ""}>
       <summary>Notes and history</summary>
-      ${readOnly() ? "" : `<div class="pp-addnote"><textarea id="pp-newnote" rows="2" placeholder="Add a note - e.g. wants it done before Christmas">${esc(S.drafts["note:" + l.id] || "")}</textarea><button type="button" class="pp-btn pp-btn-light" data-act="save-note">Save note</button></div>`}
+      ${`<div class="pp-addnote"><textarea id="pp-newnote" rows="2" placeholder="Add a note - e.g. wants it done before Christmas">${esc(S.drafts["note:" + l.id] || "")}</textarea><button type="button" class="pp-btn pp-btn-light" data-act="save-note">Save note</button></div>`}
       ${historyHtml(l)}
     </details>`;
   calRefresh();
@@ -890,7 +889,6 @@ const askNothing = (k) => { const o = STAGE[k]; return !o.when && !o.amount && !
 async function saveStage(){
   const l = S.leads.find(x => x.id === S.openId), o = S.pick ? STAGE[S.pick] : null;
   if (!l || !o || S.saving) return;
-  if (readOnly()){ toast("Preview only - the client saves this from their login."); return; }
   const whenVal = $("#pp-when")?.value, amt = $("#pp-amount")?.value, reason = $("#pp-reason")?.value || null;
   if (o.whenNeeded && !whenVal){ toast(o.k === "site_visit" ? "Pick when the visit is." : "Pick when you'll ring them."); $("#pp-when")?.focus(); return; }
   const addr = o.job ? ($("#pp-addr")?.value || "").trim() : null, scope = o.job ? ($("#pp-scope")?.value || "").trim() : null;
@@ -955,7 +953,6 @@ async function saveNote(){
   const l = S.leads.find(x => x.id === S.openId), el = $("#pp-newnote");
   const note = (el?.value || "").trim();
   if (!l || !note) return toast("Type a note first.");
-  if (readOnly()) return toast("Preview only - the client saves this from their login.");
   try {
     await rpc("portal_update_lead", { p_lead: l.id, p_stage: null, p_note: note, p_when: null, p_amount: null, p_reason: null });
     delete S.drafts["note:" + l.id];
@@ -967,7 +964,6 @@ async function saveNote(){
 async function passToUs(id){
   const l = S.leads.find(x => x.id === id);
   if (!l) return;
-  if (readOnly()) return toast("Preview only - the client answers this from their login.");
   try {
     const r = await rpc("portal_checkin", { p_lead: id, p_answer: "no" });
     await refreshAfterSave();
@@ -1424,7 +1420,7 @@ function bind(){
     const pick = e.target.closest("[data-pick]");
     if (pick){
       const k = pick.dataset.pick;
-      if (askNothing(k) && !readOnly()){ S.pick = k; renderSheet(); saveStage(); return; }
+      if (askNothing(k)){ S.pick = k; renderSheet(); saveStage(); return; }
       S.pick = S.pick === k ? null : k; renderSheet();
       setTimeout(() => $("#pp-out-form, .pp-out-form")?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 30);
       return;
@@ -1927,7 +1923,7 @@ async function demoRpc(fn, args){
     if (st === "site_visit" && !String(args.p_address || l.address || "").trim()) throw new Error("Add the job's address");
     if (args.p_address) l.address = args.p_address;
     if (args.p_scope) l.scope = args.p_scope;
-    l.notes.push(Object.fromEntries(Object.entries({ at: now, stage: st, from: st ? l.stage : null, note: args.p_note, when: args.p_when, amount: args.p_amount, reason: args.p_reason }).filter(([, v]) => v != null && v !== "")));
+    l.notes.push(Object.fromEntries(Object.entries({ at: now, stage: st, from: st ? l.stage : null, note: args.p_note, when: args.p_when, amount: args.p_amount, reason: args.p_reason, by: d.me?.viewer === "team" ? "Mr Priceless" : null }).filter(([, v]) => v != null && v !== "")));
     if (st){
       const finalAsk = l.checkin && l.checkin_final !== false;
       if (l.checkin){ l.checkin = false; if (st === "no_answer" && finalAsk){ l.ours = true; l.handed_over_at = now; l.handover_reason = "client_no"; } }
