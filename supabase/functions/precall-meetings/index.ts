@@ -36,6 +36,7 @@
 // (@mrpriceless.com) or on the test list. Logs carry no client details.
 
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { hasBlanks, OPT_OUT, render, shouldSend, Step } from "./nurture.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -359,13 +360,16 @@ async function syncGhl(admin: SupabaseClient, m: any, by = "") {
     if (!contactId) throw new GhlError("GHL didn't send back a contact");
     // Exactly one precall-* tag: take the others off first, so a workflow
     // listening for the new one never sees two at once.
-    const state = tagState(m), tag = TAGS[state];
-    const others = TAG_STATES.filter((k) => k !== state).map((k) => TAGS[k]);
+    // While the CRM sends the nurture itself (precall_settings.nurture_on), every precall-* tag
+    // comes off and none goes on, so GHL's "Pre-call - nurture" workflow doesn't send as well.
+    const crmSends = await nurtureOn(admin);
+    const state = tagState(m), tag = crmSends ? "" : TAGS[state];
+    const others = TAG_STATES.filter((k) => crmSends || k !== state).map((k) => TAGS[k]);
     await ghl(`/contacts/${contactId}/tags`, { method: "DELETE", body: JSON.stringify({ tags: others }) });
-    await ghl(`/contacts/${contactId}/tags`, { method: "POST", body: JSON.stringify({ tags: [tag] }) });
+    if (tag) await ghl(`/contacts/${contactId}/tags`, { method: "POST", body: JSON.stringify({ tags: [tag] }) });
     if (m.contact_id) await admin.from("contacts").update({ ghl_contact_id: contactId }).eq("id", m.contact_id);
-    if (m.ghl_tag !== tag || dateNote) await logEvent(admin, m, "ghl_tag", by || "crm", { tag, from: m.ghl_tag || null, note: dateNote || null });
-    return await save(admin, m, { ghl_contact_id: contactId, ghl_status: "ok", ghl_error: null, ghl_tag: tag, ghl_synced_at: nowIso(), ghl_attempts: 0 });
+    if ((m.ghl_tag || "") !== tag || dateNote) await logEvent(admin, m, "ghl_tag", by || "crm", { tag: tag || null, from: m.ghl_tag || null, note: dateNote || (crmSends ? "CRM sends the messages" : null) });
+    return await save(admin, m, { ghl_contact_id: contactId, ghl_status: "ok", ghl_error: null, ghl_tag: tag || null, ghl_synced_at: nowIso(), ghl_attempts: 0 });
   } catch (e) {
     const msg = String((e as Error)?.message || e).slice(0, 400);
     console.log(`ghl sync error for meeting ${m.id}: ${msg}`);
@@ -693,7 +697,117 @@ async function poll(admin: SupabaseClient) {
   for (const m of [...(retry || []), ...(retryGone || [])]) await syncGhl(admin, m, "retry");
   if (alertsQueued) await kickEmailSender(admin);
   const messages = await syncAllMessages(admin);
-  return { checked, changed, errors, alerts: alertsQueued, ghl_retried: (retry || []).length + (retryGone || []).length, messages };
+  let nurtured: any = null;
+  try { nurtured = await nurture(admin); } catch (e) { nurtured = { error: String((e as Error)?.message || e).slice(0, 200) }; }
+  return { checked, changed, errors, alerts: alertsQueued, ghl_retried: (retry || []).length + (retryGone || []).length, messages, nurture: nurtured };
+}
+
+/* ───────── Pre-call nurture sent by the CRM (8 Dec 2026) ─────────
+   Every text / email is a row in precall_nurture_steps (Sales → Meetings → Messages). While
+   precall_settings.nurture_on, each 5-minute poll sends whatever is due (rules in nurture.ts):
+   texts through TNZ (NZ short code), emails through scheduled_emails. Each step goes once per
+   meeting time (precall_nurture_sends is unique on meeting + step + starts_at, claimed before
+   sending, so two runs can't both send it). */
+const TNZ_TOKEN = Deno.env.get("TNZ_API_TOKEN") || "";
+const TNZ_SUB = "Mr Priceless sales";
+async function tnzText(to: string, body: string): Promise<string | null> {
+  if (!TNZ_TOKEN) return "TNZ isn't connected (TNZ_API_TOKEN isn't set).";
+  const post = async (url: string, auth: string, payload: unknown) => {
+    const res = await fetch(url, { method: "POST", body: JSON.stringify(payload),
+      headers: { Authorization: auth, Accept: "application/json", "Content-Type": "application/json" } });
+    const out = await res.json().catch(() => ({}));
+    return { status: res.status, out };
+  };
+  const why = (r: { status: number; out: any }) => {
+    const m = r.out?.ErrorMessage ?? r.out?.Message ?? r.out?.message;
+    return String((Array.isArray(m) ? m.join(" ") : m) || `TNZ returned ${r.status}`).slice(0, 200);
+  };
+  const msg = body.slice(0, 612);
+  try {
+    let r = await post("https://api.tnz.co.nz/api/v2.04/sms", "Basic " + TNZ_TOKEN,
+      { MessageData: { Message: msg, Destinations: [{ Recipient: to }], SubAccount: TNZ_SUB } });
+    if (r.out?.Result === "Success") return null;
+    if (r.status === 401 || r.status === 403 || r.status === 404) {
+      r = await post("https://api.tnz.co.nz/api/v3.00/sms", "Bearer " + TNZ_TOKEN, { Message: msg, Destination: to, SubAccount: TNZ_SUB });
+      if (r.out?.Result === "Success" || (r.status >= 200 && r.status < 300 && !r.out?.ErrorMessage)) return null;
+    }
+    return why(r);
+  } catch (e) { return String((e as any)?.message || e).slice(0, 200); }
+}
+
+let nurtureFlag: boolean | null = null;
+async function nurtureOn(admin: SupabaseClient) {
+  if (nurtureFlag !== null) return nurtureFlag;
+  const { data } = await admin.from("precall_settings").select("nurture_on").eq("id", 1).maybeSingle();
+  nurtureFlag = !!data?.nurture_on;
+  return nurtureFlag;
+}
+
+// Sends one rendered message. Returns { error, to, via }.
+async function sendNurture(admin: SupabaseClient, channel: string, to: string, subject: string, body: string) {
+  if (channel === "sms") return { error: await tnzText(toE164(to), body), to: toE164(to), via: "tnz" };
+  const { error } = await admin.from("scheduled_emails").insert({
+    kind: "precall_nurture", to_email: to, subject: subject || "Your call with Mr Priceless", body,
+    send_at: nowIso(), created_by: "precall-nurture",
+  });
+  return { error: error ? String(error.message).slice(0, 200) : null, to, via: "email" };
+}
+
+async function nurture(admin: SupabaseClient) {
+  nurtureFlag = null;
+  if (!(await nurtureOn(admin))) return { on: false };
+  const now = Date.now();
+  const { data: steps } = await admin.from("precall_nurture_steps").select("*").eq("enabled", true).order("sort");
+  const live = (steps || []).filter((s: any) => !hasBlanks(s.body) && !hasBlanks(s.subject || "")) as Step[];
+  if (!live.length) return { on: true, sent: 0, failed: 0 };
+  const sel = "*";
+  const [{ data: upcoming }, { data: noshows }] = await Promise.all([
+    admin.from("meetings").select(sel).eq("status", "scheduled")
+      .gt("starts_at", new Date(now - 3 * 3600e3).toISOString()).lt("starts_at", new Date(now + 14 * 86400e3).toISOString()).limit(400),
+    admin.from("meetings").select(sel).eq("outcome", "noshow").gt("outcome_at", new Date(now - 6 * 3600e3).toISOString()).limit(50),
+  ]);
+  let sent = 0, failed = 0, skipped = 0, emails = 0;
+  for (const m of [...(upcoming || []), ...(noshows || [])]) {
+    const due = live.map((s) => ({ s, r: shouldSend(s, m, now) })).filter((x) => x.r.ok);
+    if (!due.length) continue;
+    if (!(await ghlTestAllows(admin, m))) continue; // test mode: only our own emails and the test list
+    const { data: done } = await admin.from("precall_nurture_sends").select("channel, status").eq("meeting_id", m.id);
+    let textedBefore = (done || []).some((d: any) => d.channel === "sms" && d.status === "sent");
+    for (const { s, r } of due) {
+      const to = s.channel === "sms" ? String(m.phone || "").trim() : String(m.email || "").trim();
+      const text = render(s.body, m, now) + (s.channel === "sms" && !textedBefore ? OPT_OUT : "");
+      const subject = s.channel === "email" ? render(s.subject || "", m, now) : null;
+      const row = { meeting_id: m.id, step_key: s.key, starts_at: m.starts_at, channel: s.channel, to_addr: to || null,
+        subject, body: text, status: to ? "sending" : "skipped", error: to ? null : (s.channel === "sms" ? "No mobile on the meeting" : "No email on the meeting"),
+        due_at: new Date(r.due!).toISOString() };
+      const { data: claim } = await admin.from("precall_nurture_sends")
+        .upsert(row, { onConflict: "meeting_id,step_key,starts_at", ignoreDuplicates: true }).select("id");
+      if (!claim?.length) continue; // already sent (or being sent) for this meeting time
+      if (!to) { skipped++; continue; }
+      const out = await sendNurture(admin, s.channel, to, subject || "", text);
+      await admin.from("precall_nurture_sends").update({ status: out.error ? "failed" : "sent", error: out.error, via: out.via, to_addr: out.to, sent_at: out.error ? null : nowIso() }).eq("id", claim[0].id);
+      await logEvent(admin, m, "nurture", "crm", { step: s.key, name: s.name || s.key, channel: s.channel, status: out.error ? "failed" : "sent", error: out.error });
+      if (out.error) failed++; else { sent++; if (s.channel === "sms") textedBefore = true; else emails++; }
+    }
+  }
+  if (emails) await kickEmailSender(admin);
+  return { on: true, sent, failed, skipped };
+}
+
+// "Send me a test": one message, filled in with a made-up meeting, to the team member's own
+// phone / email.
+async function nurtureTest(admin: SupabaseClient, b: any, caller: string) {
+  const channel = b.channel === "email" ? "email" : "sms";
+  const to = clean(channel === "sms" ? b.phone : (b.email || caller), 200);
+  if (!to) return { error: channel === "sms" ? "Put in your mobile number." : "Put in your email." };
+  if (channel === "sms" && toE164(to).replace(/\D/g, "").length < 9) return { error: "That mobile number doesn't look right." };
+  const start = new Date(Date.now() + 2 * 86400e3); start.setUTCMinutes(0, 0, 0);
+  const sample = { first_name: "Sam", business_name: "Sam's Concrete", closer: clean(b.closer, 20) || "max", starts_at: start.toISOString(), meet_link: "https://meet.google.com/abc-defg-hij" };
+  const body = render(clean(b.body, 4000), sample, Date.now()) + (channel === "sms" ? OPT_OUT : "");
+  if (!body.trim()) return { error: "The message is empty." };
+  const out = await sendNurture(admin, channel, to, "[Test] " + render(clean(b.subject, 300), sample, Date.now()), body);
+  if (channel === "email" && !out.error) await kickEmailSender(admin);
+  return out.error ? { error: out.error } : { ok: true, to: out.to };
 }
 
 // What the setter does about a flag: take the new time from Google, put a
@@ -858,6 +972,18 @@ Deno.serve(async (req: Request) => {
     const m = await loadMeeting(admin, body.meeting_id);
     if (!m) return json({ error: "That meeting wasn't found." }, 404);
     try { return json({ meeting: m, ...(await syncMessages(admin, m)) }); } catch (e) { return json({ meeting: m, error_detail: String((e as Error)?.message || e) }); }
+  }
+  if (body.action === "nurture_test") return json(await nurtureTest(admin, body, email));
+  // Switching the CRM's own nurture on / off: re-tag everyone coming up so GHL's workflow
+  // starts (off) or stops (on) at the same time.
+  if (body.action === "nurture_switch") {
+    const on = !!body.on;
+    await admin.from("precall_settings").update({ nurture_on: on, updated_at: nowIso() }).eq("id", 1);
+    nurtureFlag = on;
+    const { data: list } = await admin.from("meetings").select("*").eq("status", "scheduled").gt("starts_at", nowIso()).limit(200);
+    let retagged = 0;
+    for (const m of list || []) { if (m.ghl_contact_id || m.ghl_status === "ok") { await syncGhl(admin, m, email); retagged++; } }
+    return json({ ok: true, on, retagged });
   }
   if (body.action === "task") {
     const r = await doTask(admin, body, email);
