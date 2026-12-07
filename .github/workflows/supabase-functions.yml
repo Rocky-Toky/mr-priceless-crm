@@ -234,6 +234,7 @@ jobs:
       MS_OAUTH_CLIENT_SECRET: ${{ secrets.MS_OAUTH_CLIENT_SECRET }}
       TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
       TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
+      TNZ_API_TOKEN: ${{ secrets.TNZ_API_TOKEN }}
       CLAUDE_MODEL_STRATEGY: ${{ vars.CLAUDE_MODEL_STRATEGY }}
       CLAUDE_MODEL_DEFAULT: ${{ vars.CLAUDE_MODEL_DEFAULT }}
       CREATIVE_JOB_COST_CEILING_USD: ${{ vars.CREATIVE_JOB_COST_CEILING_USD }}
@@ -365,6 +366,11 @@ jobs:
       - name: Pass the client portal its Twilio key
         if: steps.token.outputs.ok == 'true' && env.TWILIO_ACCOUNT_SID != '' && env.TWILIO_AUTH_TOKEN != '' && env.TWILIO_FROM != ''
         run: supabase secrets set TWILIO_ACCOUNT_SID="$TWILIO_ACCOUNT_SID" TWILIO_AUTH_TOKEN="$TWILIO_AUTH_TOKEN" TWILIO_FROM="$TWILIO_FROM" --project-ref "$PROJECT_REF" --yes > /dev/null
+      # Texts through TNZ (NZ short code; 8 Dec 2026): the client portal texts
+      # TNZ first, then our GoHighLevel number, then Twilio. Repo secret TNZ_API_TOKEN.
+      - name: Pass the client portal its TNZ key
+        if: steps.token.outputs.ok == 'true' && env.TNZ_API_TOKEN != ''
+        run: supabase secrets set TNZ_API_TOKEN="$TNZ_API_TOKEN" --project-ref "$PROJECT_REF" --yes > /dev/null
       # Client portal calendars (calendar.ts): one-click Google Calendar /
       # Outlook. Repo secrets GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET
       # and MS_OAUTH_CLIENT_ID / MS_OAUTH_CLIENT_SECRET; each button only shows
