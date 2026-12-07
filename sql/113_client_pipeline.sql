@@ -718,7 +718,7 @@ begin
   );
 end $$;
 
--- ───────── What the portal changes (client logins only - the team's preview is read-only) ─────────
+-- ───────── What the portal changes (client logins, and the team from its preview) ─────────
 -- Move a lead along their pipeline and/or add a note. A site visit needs a
 -- time and the job's address (p_address, saved on client_leads.address);
 -- p_scope (what the job is) goes on job_scope. Both go on to their GHL.
@@ -743,8 +743,10 @@ declare
   na int;
   dest text;
   open_fs boolean;
+  team boolean := public.is_allowlisted();
 begin
-  if not public.is_portal_user() then raise exception 'Only clients can update leads here'; end if;
+  -- The team can do it from "See what they see" too (Max, 7 Dec 2026); it shows as Mr Priceless in their history.
+  if not public.is_portal_user() and not team then raise exception 'Only clients can update leads here'; end if;
   select * into l from client_leads where id = p_lead for update;
   if not found then raise exception 'Not allowed'; end if;
   cid := public.portal_client_for(l.client_id);
@@ -777,7 +779,8 @@ begin
   update client_leads set
     client_log = coalesce(client_log, '[]'::jsonb) || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
       'at', now(), 'stage', dest, 'from', case when p_stage is not null then cur end,
-      'note', note, 'when', p_when, 'amount', p_amount, 'reason', reason))),
+      'note', note, 'when', p_when, 'amount', p_amount, 'reason', reason,
+      'by', case when team then 'Mr Priceless' end, 'team', case when team then true end))),
     call_log = case when call_out is not null
       then coalesce(call_log, '[]'::jsonb) || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
         'at', now(), 'by', 'client', 'outcome', call_out, 'note', coalesce(note, ''), 'when', p_when)))
@@ -830,7 +833,7 @@ begin
   perform public.portal_act(l.id, case when p_stage is not null then 'stage' else 'note' end, jsonb_strip_nulls(jsonb_build_object(
     'stage', dest, 'from', case when p_stage is not null then cur end, 'note', note, 'when', p_when,
     'amount', p_amount, 'reason', reason, 'address', addr, 'scope', scope,
-    'checkin', case when pending and p_stage is not null then true end)), 'client');
+    'checkin', case when pending and p_stage is not null then true end)), case when team then 'team' else 'client' end);
   -- Their GoHighLevel follows (stage, calendar, a note), straight away.
   if p_stage is not null then perform public.portal_push_ghl(l.id); end if;
   return jsonb_build_object('ok', true);
@@ -879,7 +882,7 @@ set search_path = public, auth
 as $$
 declare l client_leads; cid uuid;
 begin
-  if not public.is_portal_user() then raise exception 'Only clients can answer this'; end if;
+  if not public.is_portal_user() and not public.is_allowlisted() then raise exception 'Only clients can answer this'; end if;
   if p_answer <> 'no' then raise exception 'Pick where the lead is at instead'; end if;
   select * into l from client_leads where id = p_lead for update;
   if not found then raise exception 'Not allowed'; end if;
@@ -895,7 +898,7 @@ begin
         || to_char(coalesce(client_call_due_at, now()) at time zone 'Pacific/Auckland', 'FMDay FMDD FMMon'))),
       updated_at = now()
     where id = l.id;
-    perform public.portal_act(l.id, 'checkin_no', jsonb_build_object('again_at', l.client_call_due_at), 'client');
+    perform public.portal_act(l.id, 'checkin_no', jsonb_build_object('again_at', l.client_call_due_at), null);
     return jsonb_build_object('ok', true, 'again_at', l.client_call_due_at);
   end if;
   update client_leads set
@@ -903,7 +906,7 @@ begin
     client_log = coalesce(client_log, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('at', now(), 'note', 'Passed to Mr Priceless to follow up')),
     updated_at = now()
   where id = l.id;
-  perform public.portal_act(l.id, 'passed_to_us', '{"note": "Passed to Mr Priceless to follow up"}'::jsonb, 'client');
+  perform public.portal_act(l.id, 'passed_to_us', '{"note": "Passed to Mr Priceless to follow up"}'::jsonb, null);
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -1076,7 +1079,7 @@ insert into portal_activity (client_id, lead_id, lead_name, at, who, actor, acti
 select l.client_id, l.id, l.name, (e ->> 'at')::timestamptz,
   case when e ->> 'by' = 'Mr Priceless' then 'Mr Priceless' end,
   case when e ->> 'by' = 'Mr Priceless' then 'team' else 'client' end,
-  case when e ->> 'by' = 'Mr Priceless' then 'given'
+  case when e ->> 'by' = 'Mr Priceless' and not (e ? 'team') then 'given'
        when e ? 'stage' then 'stage'
        when e ->> 'note' = 'Passed to Mr Priceless to follow up' then 'passed_to_us'
        else 'note' end,
