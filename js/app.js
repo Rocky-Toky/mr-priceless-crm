@@ -3420,6 +3420,15 @@ function renderDealMonthPicker(){
       return `<button type="button" data-dmp-month="${mm}" class="${ym === cur ? "is-cur" : ""}${ym === now ? " is-now" : ""}">${new Date(2000, i, 1).toLocaleDateString("en-NZ", { month: "short" })}</button>`; }).join("")}</div>`;
 }
 function closeDealMonthPicker(){ const pop = $("#deal-month-pop"); if (pop) pop.hidden = true; dmpDealId = null; }
+// Pending Results cards show when the client's ads went live (Rocky, 7 Dec 2026).
+function dealAdsLiveHtml(d){
+  const day = String(clientForDeal(d.id)?.ad_start_date || d.commission_invoice_date || "").slice(0, 10);
+  if (!day) return `<div class="deal-adslive none">Ads live date not set</div>`;
+  const dt = new Date(day + "T00:00:00");
+  const days = Math.floor((Date.now() - dt.getTime()) / 864e5);
+  const ago = days < 0 ? `in ${-days} day${days === -1 ? "" : "s"}` : days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"} ago`;
+  return `<div class="deal-adslive"><span class="dot"></span>Ads live ${escapeHtml(dt.toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" }))} <em>· ${ago}</em></div>`;
+}
 function renderDealStageCol(stage, preview = KANBAN_PREVIEW_COUNT){
   const deals = pipelineDeals().filter(d => d.stage === stage.key);
   const expanded = !!state.expandedStages[stage.key];
@@ -3441,7 +3450,7 @@ function renderDealStageCol(stage, preview = KANBAN_PREVIEW_COUNT){
         return `
         <div class="deal-card" draggable="true" data-id="${d.id}" data-action="view-deal">
           ${dealTradeHtml(d)}<div class="deal-main"><h5>${isMetaDeal(d) ? `<span class="deal-meta" title="Facebook / Instagram lead form">${META_SVG}</span>` : ""}${escapeHtml(d.title)}</h5>
-          <div class="deal-contact">${[...new Set([d.contact_name, ...extraContacts.map(dc => dc.name)].map(x => String(x || "").trim()).filter(Boolean))].map(escapeHtml).concat(LEAD_STAGES.has(d.stage) ? [escapeHtml(timeAgo(d.created_at))] : d.deal_date ? [escapeHtml(new Date(d.deal_date + "T00:00:00").toLocaleDateString("en-NZ", { month: "short", year: "numeric" }))] : []).join(" · ")}</div></div>
+          <div class="deal-contact">${[...new Set([d.contact_name, ...extraContacts.map(dc => dc.name)].map(x => String(x || "").trim()).filter(Boolean))].map(escapeHtml).concat(LEAD_STAGES.has(d.stage) ? [escapeHtml(timeAgo(d.created_at))] : []).join(" · ")}</div>${d.stage === "pending_results" ? dealAdsLiveHtml(d) : ""}</div>
           <div class="deal-card-foot">
             <span class="deal-value">${dealValueLabel(d)}</span>
             ${d.assignee && ASSIGNEES[d.assignee] ? `<span class="badge ${ASSIGNEES[d.assignee].cls}">${ASSIGNEES[d.assignee].label}</span>` : ""}
