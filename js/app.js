@@ -14980,7 +14980,7 @@ function wlRender(box){
     if (wlEdit && wlEdit.who === who && wlEdit.ms === ms){
       const cat = wlEdit.cat ?? r?.category ?? "";
       return `<div class="wl-cell edit"><div class="wl-cats sm">${WL_CATS.filter(c => !c.old).map(c => `<button type="button" class="wl-cat${cat === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-edcat="${c.k}">${escapeHtml(c.l)}</button>`).join("")}</div>
-        <input class="wl-in" data-wl-input maxlength="300" placeholder="What did you do?" value="${escapeHtml(wlEdit.note ?? r?.note ?? "")}">
+        <input class="wl-in" data-wl-input maxlength="300" placeholder="What did you do?" value="${escapeHtml(wlEdit.note ?? r?.note ?? "")}"${WL_CAT[cat]?.easy ? " hidden" : ""}>
         <div class="wl-ed-acts"><button type="button" class="btn ghost sm" data-wl-cancel>Cancel</button><button type="button" class="btn gold sm" data-wl-save>Save</button></div></div>`;
     }
     const tag = mine ? `button type="button" data-wl-edit="${ms}"` : "div";
@@ -15008,7 +15008,7 @@ function wlRender(box){
   </section>`;
   box.querySelector(".wl-days")?.addEventListener("toggle", (e) => wlStore("mp_wl_open", e.target.open ? "1" : "0"));
   const inp = box.querySelector("[data-wl-input]");
-  if (inp && document.activeElement?.tagName !== "INPUT"){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  if (inp && !inp.hidden && document.activeElement?.tagName !== "INPUT"){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
 }
 async function wlSaveRows(rows){
   const now = new Date().toISOString(), who = pmMe();
@@ -15050,9 +15050,9 @@ function wlLockRender(missed){
   lock.innerHTML = `<div class="wl-lock-card" role="dialog" aria-modal="true" aria-labelledby="wl-lock-title">
       <div class="wl-lock-top"><span class="wl-lock-ico" aria-hidden="true">⏱</span>
         <div><h2 id="wl-lock-title">${list.length === 1 ? "What did you do this half hour?" : `Log your last ${list.length} half hours`}</h2>
-        <p>Pick what kind of work it was, then write what you did. The CRM opens again once ${list.length === 1 ? "it's" : "they're"} logged. ${escapeHtml(partner)} can see it.</p></div></div>
+        <p>Pick what kind of work it was, then write what you did (not needed for a break). The CRM opens again once ${list.length === 1 ? "it's" : "they're"} logged. ${escapeHtml(partner)} can see it.</p></div></div>
       ${list.length > 1 ? `<label class="wl-same"><input type="checkbox" id="wl-same"${same ? " checked" : ""}> Same for all ${list.length}</label>` : ""}
-      <div class="wl-lock-list">${list.map((ms, i) => `<div class="wl-lock-row${same && i ? " hidden" : ""}" data-wl-row="${ms}">
+      <div class="wl-lock-list">${list.map((ms, i) => `<div class="wl-lock-row${same && i ? " hidden" : ""}${WL_CAT[wlLockCats[ms]]?.easy ? " easy" : ""}" data-wl-row="${ms}">
         <span class="wl-lock-when">${escapeHtml(wlRange(ms))}</span>
         <div class="wl-cats">${WL_CATS.filter(c => !c.old).map(c => `<button type="button" class="wl-cat${wlLockCats[ms] === c.k ? " on" : ""}" style="--cc:${c.c}" data-wl-cat="${c.k}" data-ms="${ms}">${escapeHtml(c.l)}</button>`).join("")}</div>
         <input type="text" data-wl-lock-in="${ms}" maxlength="300" placeholder="What did you do? e.g. rang 20 builders, booked 1 meeting" value="${escapeHtml(keep[ms] || "")}" autocomplete="off">
@@ -15063,7 +15063,7 @@ function wlLockRender(missed){
   lock.hidden = false;
   document.body.classList.add("wl-locked");
   wlLockSync();
-  const first = [...lock.querySelectorAll("[data-wl-lock-in]")].find(i => !i.value && !i.closest(".hidden"));
+  const first = [...lock.querySelectorAll("[data-wl-lock-in]")].find(i => !i.value && !i.closest(".hidden") && !i.closest(".easy"));
   (first || lock.querySelector("[data-wl-lock-in]"))?.focus();
 }
 function wlLockNeed(){
@@ -15105,7 +15105,9 @@ function setupWorkLog(){
       wlLockCats[ms] = cat.dataset.wlCat;
       cat.parentElement.querySelectorAll(".wl-cat").forEach(b => b.classList.toggle("on", b === cat));
       const inp = lock.querySelector(`[data-wl-lock-in="${ms}"]`);
-      if (inp && !inp.value) inp.focus();
+      const easy = !!WL_CAT[cat.dataset.wlCat]?.easy;
+      cat.closest(".wl-lock-row")?.classList.toggle("easy", easy);
+      if (inp && !inp.value && !easy) inp.focus();
       wlLockSync(); return;
     }
     const save = e.target.closest("[data-wl-lock-save]");

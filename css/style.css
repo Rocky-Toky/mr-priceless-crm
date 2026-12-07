@@ -8539,3 +8539,4 @@ body.main-nav #page-clients .page-header p{color:#6b7280;}
 .obc-plat.unset{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.15);}
 .obc-plat.unset > span{color:#b45309;}
 .obc-plat > span{white-space:nowrap;}
+.wl-lock-row.easy input[data-wl-lock-in]{display:none;}
