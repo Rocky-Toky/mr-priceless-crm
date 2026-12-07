@@ -2885,7 +2885,7 @@ function pmGhlSchedule(m){
   return out.filter(x => x.at < M && x.at >= from - 60e3).sort((a, b) => a.at - b.at);
 }
 if (!IS_CONFIGURED) window.__pmGhlSchedule = pmGhlSchedule; // demo-mode tests only
-const pmNextTouch = (m) => m.status === "scheduled" ? pmGhlSchedule(m).find(x => x.at > Date.now()) : null;
+const pmNextTouch = (m) => m.status === "scheduled" ? (pmnOn() ? pmnSchedule(m) : pmGhlSchedule(m)).find(x => x.at > Date.now()) : null;
 
 let pmTl = { id: null, events: [], loading: false };
 const pmWhenShort = (t) => `${pmDayLabel(nzDayStr(new Date(t)))} ${pmTime(t)}`;
@@ -2907,7 +2907,8 @@ function pmEventLine(e, m){
     case "deleted_in_google": return ["bad", "Deleted from Google Calendar"];
     case "restored": return ["cal", "Invite put back"];
     case "flag_dismissed": return ["cal", `Flag cleared (${d.flag})${by ? ` · ${by}` : ""}`];
-    case "ghl_tag": return ["ghl", `GHL tag: ${d.tag}`];
+    case "ghl_tag": return ["ghl", d.tag ? `GHL tag: ${d.tag}` : "GHL tags taken off (the CRM sends the messages)"];
+    case "nurture": return [d.status === "failed" ? "bad" : "ghl", `${d.channel === "email" ? "Email" : "Text"} sent by the CRM: ${d.name || d.step}${d.status === "failed" ? ` - DIDN'T SEND${d.error ? `: ${d.error}` : ""}` : ""}`];
     case "ghl_error": return ["bad", `GHL sync failed: ${d.error || ""}`];
     case "task": return [d.status === "dismissed" ? "cal" : "good", `${T[d.task] || d.task}: ${d.status === "dismissed" ? "skipped" : d.result ? R[d.result] || d.result : "done"}${d.note ? ` (${d.note})` : ""}${by ? ` · ${by}` : ""}`];
     case "outcome": return [d.result === "showed" ? "good" : "bad", `Outcome: ${R[d.result] || d.result}${by ? ` · ${by}` : ""}`];
@@ -2925,7 +2926,7 @@ function renderTimeline(){
   const now = Date.now();
   const coming = [
     ...pmTasks(m).filter(t => t.state === "upcoming" || t.state === "due" || t.state === "late").map(t => ({ at: t.due, text: `${t.label} (${t.who === "setter" ? pmPerson(m.setter) : pmPerson(m.closer)})`, cls: t.state === "upcoming" ? "" : "due" })),
-    ...(m.status === "scheduled" ? pmGhlSchedule(m).filter(x => x.at > now).map(x => ({ at: x.at, text: `GHL: ${x.label}${x.note ? ` (${x.note})` : ""}`, cls: "ghl" })) : []),
+    ...(m.status === "scheduled" ? (pmnOn() ? pmnSchedule(m) : pmGhlSchedule(m)).filter(x => x.at > now).map(x => ({ at: x.at, text: `${pmnOn() ? "CRM" : "GHL"}: ${x.label}${x.note ? ` (${x.note})` : ""}`, cls: "ghl" })) : []),
   ].sort((a, b) => a.at - b.at);
   const items = [
     ...pmMessages(m).map(x => ({ at: Date.parse(x.at), cls: x.direction === "inbound" ? "reply" : /fail|undeliver/i.test(x.status || "") ? "bad" : "ghl",
@@ -3043,6 +3044,370 @@ function pmReportHtml(){
     <p class="pm-rep-note">Show rates only count meetings with an outcome recorded (Showed or No-show). Booked, rescheduled and cancelled count meetings booked between the dates; the rest count meetings that were due between them.</p>`;
 }
 
+/* ───────── Pre-call nurture: the CRM's own texts + emails (Max, 8 Dec 2026) ─────────
+   Every message a prospect gets between booking a sales call and the call is a row in
+   precall_nurture_steps, shown and edited on Sales → Meetings → Messages. The precall-meetings
+   function sends them every 5 minutes while precall_settings.nurture_on (texts through TNZ,
+   emails through the email sender; rules in supabase/functions/precall-meetings/nurture.ts -
+   pmnDue / pmnRender below are the same rules, keep them in step). While it's on, GHL gets no
+   precall-* tags, so its old workflow stops. The starting messages (PM_NURTURE_DEFAULTS) are
+   added the first time the tab opens. [Square brackets] are blanks: a message with any left
+   is never sent. */
+const PM_NURTURE_DEFAULTS = [
+  { key: "booked_email", channel: "email", name: "You're booked in", timing: "booked", minutes: 0, min_before: 30,
+    subject: "You're booked in with {closer} - {date}, {time}",
+    body: `Hi {first_name},
+
+Thanks for booking a time with us. You're locked in with {closer} on {date} at {time} (NZ time).
+
+[Join the call]({meet_link})
+
+It's a quick video call - about 15 minutes. We'll go over:
+- How you're getting work at the moment, and the jobs you'd like more of
+- How we run ads for tradies, with every enquiry going straight to an app on your phone so you can call them fast
+- What a guaranteed number of qualified enquiries could look like for {business}
+
+No prep needed. If you get a minute, have a think about the jobs you want more of and roughly what one is worth to you.
+
+If the time doesn't suit any more, just reply to this email and we'll move it.
+
+Cheers,
+{closer}
+Mr Priceless` },
+  { key: "case_study", channel: "email", name: "A tradie we've helped", timing: "after_booking_day", days: 1, at_time: "09:00", min_before: 180, enabled: false,
+    subject: "How [client's business] got [the result] in [how long]",
+    body: `Hi {first_name},
+
+Before our chat {day}, thought you'd like to see what this looks like for a business like yours.
+
+[Client's business] is a [trade] in [town]. Before working with us, [what they were dealing with - one or two lines].
+
+Here's what changed:
+- [Result 1, e.g. 38 qualified enquiries in the first month]
+- [Result 2, e.g. $120k of work quoted]
+- [Result 3, e.g. booked out 6 weeks ahead]
+
+[One line from them, in their words, if you have it]
+
+We'll go through how that could work for {business} on {date} at {time}.
+
+Cheers,
+{closer}
+Mr Priceless` },
+  { key: "prep_text", channel: "sms", name: "One question before the call", timing: "before_meeting_day", days: 2, at_time: "13:00", min_before: 600,
+    body: "Hi {first_name}, {closer} from Mr Priceless here. Looking forward to our chat {day} at {time}. Quick one so I can make it useful for you: what's the one type of job you'd love more of right now?" },
+  { key: "confirm_text", channel: "sms", name: "Day-before check", timing: "before_meeting_day", days: 1, at_time: "16:00", min_before: 120, only_if: "unconfirmed",
+    body: "Hi {first_name}, just checking you're still good for your call with {closer} from Mr Priceless {day} at {time}? Reply YES to lock it in, or let us know a better time." },
+  { key: "morning_text", channel: "sms", name: "Morning of the call", timing: "before_meeting_day", days: 0, at_time: "08:30", min_before: 150, only_if: "confirmed",
+    body: "Morning {first_name}, looking forward to our chat {day} at {time}. Here's the link to jump on: {meet_link}" },
+  { key: "soon_text", channel: "sms", name: "10 minutes before", timing: "before_meeting_min", minutes: 10, min_before: 5,
+    body: "Hi {first_name}, {closer} here - I'll be on our call in 10 minutes. Jump on here: {meet_link}" },
+  { key: "onehour_text", channel: "sms", name: "After the one-hour call wasn't answered", timing: "onehour_noanswer", minutes: 0,
+    body: "Hi {first_name}, tried to give you a quick call before our chat at {time}. Are we still good to go? Here's the link: {meet_link}" },
+  { key: "noshow_text", channel: "sms", name: "If they don't show", timing: "noshow", minutes: 10,
+    body: "Hi {first_name}, looks like we missed each other just now - no stress, things come up on the tools. Want to grab another time with {closer}? Just reply with a day that suits." },
+];
+const PMN_VARS = [["first_name", "First name"], ["business", "Business"], ["closer", "Closer"], ["day", "Day (tomorrow / on Thursday)"], ["date", "Date"], ["time", "Time"], ["meet_link", "Meet link"]];
+const PMN_TIMING = { booked: "Straight after booking", after_booking_day: "Days after booking", before_meeting_day: "Days before the call", before_meeting_min: "Minutes before the call", noshow: "After a no-show", onehour_noanswer: "After the one-hour call isn't answered" };
+let pmn = { steps: null, sends: [], loading: false, edit: null, draft: null, testTo: "", testEmail: "" };
+const pmnOn = () => !!state.precallSettings?.nurture_on;
+const pmnBlanks = (t) => /\[[^\]\n]+\](?!\()/.test(t || "");
+const PMN_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const pmnWeekday = (t) => new Intl.DateTimeFormat("en-NZ", { timeZone: NZ_TZ, weekday: "long" }).format(new Date(t));
+const PMN_STEP_DEFAULTS = { enabled: true, only_if: "any", days: 0, minutes: 0, at_time: "09:00", min_before: 30, subject: null };
+// Same as dueAt() in nurture.ts.
+function pmnDue(s, m){
+  const M = Date.parse(m.starts_at), from = Date.parse(m.tasks_from || m.booked_at || m.created_at);
+  if (!M || !from) return null;
+  let d = null;
+  const at = (day, time) => nzToDate(day, time || "09:00").getTime();
+  if (s.timing === "booked") d = from + (s.minutes || 0) * 60e3;
+  if (s.timing === "after_booking_day") d = at(nzAddDays(nzDayStr(new Date(from)), s.days || 0), s.at_time);
+  if (s.timing === "before_meeting_day") d = at(nzAddDays(nzDayStr(new Date(M)), -(s.days || 0)), s.at_time);
+  if (s.timing === "before_meeting_min") d = M - (s.minutes || 0) * 60e3;
+  if (s.timing === "noshow") d = m.outcome === "noshow" && m.outcome_at ? Date.parse(m.outcome_at) + (s.minutes || 0) * 60e3 : null;
+  if (s.timing === "onehour_noanswer") d = m.onehour_noanswer_at ? Date.parse(m.onehour_noanswer_at) + (s.minutes || 0) * 60e3 : null;
+  if (d == null || isNaN(d)) return null;
+  if (["booked", "after_booking_day", "before_meeting_day", "before_meeting_min"].includes(s.timing)){
+    if (d < from - 60e3) return null;
+    if ((s.timing === "after_booking_day" || s.timing === "before_meeting_day") && d - from < 2 * 3600e3) return null;
+    if (M - d < Math.max(1, s.min_before ?? 30) * 60e3) return null;
+  }
+  if (s.timing === "onehour_noanswer" && d >= M) return null;
+  return d;
+}
+// Same as render() in nurture.ts.
+function pmnRender(text, m, sendAt){
+  const M = Date.parse(m.starts_at), p = nzParts(new Date(M));
+  const gap = (Date.parse(nzDayStr(new Date(M))) - Date.parse(nzDayStr(new Date(sendAt)))) / 86400e3;
+  const vars = {
+    first_name: String(m.first_name || "").trim().split(/\s+/)[0] || "there", business: String(m.business_name || "").trim() || "your business",
+    closer: PM_NAME[m.closer] || (m.closer ? m.closer.charAt(0).toUpperCase() + m.closer.slice(1) : "the team"),
+    day: gap === 0 ? "today" : gap === 1 ? "tomorrow" : `on ${pmnWeekday(M)}`,
+    date: `${pmnWeekday(M)} ${p.d} ${PMN_MONTHS[p.m - 1]}`, time: pmTime(M),
+    meet_link: m.meet_link || "the link in your calendar invite",
+  };
+  return String(text || "").replace(/\{(\w+)\}/g, (all, k) => (k in vars ? vars[k] : all));
+}
+// What the CRM will still send this meeting (for the timeline), while it's on.
+function pmnSchedule(m){
+  if (!pmnOn() || !pmn.steps) return [];
+  return pmn.steps.filter(s => s.enabled && !pmnBlanks(s.body) && !pmnBlanks(s.subject))
+    .map(s => ({ s, at: pmnDue(s, m) })).filter(x => x.at)
+    .filter(x => !(x.s.only_if === "confirmed" && m.confirmation_status !== "confirmed") && !(x.s.only_if === "unconfirmed" && m.confirmation_status === "confirmed"))
+    .map(x => ({ at: x.at, label: `${x.s.channel === "email" ? "Email" : "Text"}: ${x.s.name || x.s.key}` }))
+    .sort((a, b) => a.at - b.at);
+}
+function pmnWhen(s){
+  const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+  const clock = (t) => { const [h, mi] = String(t || "09:00").split(":").map(Number); return `${h % 12 || 12}${mi ? ":" + String(mi).padStart(2, "0") : ""}${h < 12 ? "am" : "pm"}`; };
+  const cond = s.only_if === "confirmed" ? " · only if they've confirmed" : s.only_if === "unconfirmed" ? " · only if they haven't confirmed" : "";
+  const t = {
+    booked: s.minutes ? `${n(s.minutes, "minute", "minutes")} after they book` : "As soon as they book",
+    after_booking_day: `${s.days ? n(s.days, "day", "days") + " after booking" : "The day they book"}, ${clock(s.at_time)}`,
+    before_meeting_day: `${s.days ? s.days === 1 ? "The day before the call" : n(s.days, "day", "days") + " before the call" : "The day of the call"}, ${clock(s.at_time)}`,
+    before_meeting_min: `${n(s.minutes || 0, "minute", "minutes")} before the call`,
+    noshow: `${s.minutes ? n(s.minutes, "minute", "minutes") + " after" : "When"} they're marked a no-show`,
+    onehour_noanswer: `${s.minutes ? n(s.minutes, "minute", "minutes") + " after" : "When"} the one-hour call isn't answered`,
+  }[s.timing] || s.timing;
+  return t + cond;
+}
+async function pmnLoad(force){
+  if (pmn.loading || (pmn.steps && !force)) return;
+  pmn.loading = true;
+  try {
+    if (!IS_CONFIGURED){
+      if (!pmn.steps) pmn.steps = PM_NURTURE_DEFAULTS.map((s, i) => ({ sort: i, ...PMN_STEP_DEFAULTS, ...s }));
+      return;
+    }
+    let { data, error } = await supabase.from("precall_nurture_steps").select("*").order("sort");
+    if (error){ pmn.steps = []; pmn.err = error.message; return; }
+    if (!data.length && !state.precallSettings?.nurture_seeded){
+      const rows = PM_NURTURE_DEFAULTS.map((s, i) => ({ sort: i, ...PMN_STEP_DEFAULTS, ...s, updated_by: state.user?.email || null }));
+      const ins = await supabase.from("precall_nurture_steps").upsert(rows, { onConflict: "key", ignoreDuplicates: true });
+      if (!ins.error){
+        await supabase.from("precall_settings").update({ nurture_seeded: true }).eq("id", 1);
+        if (state.precallSettings) state.precallSettings.nurture_seeded = true;
+        data = (await supabase.from("precall_nurture_steps").select("*").order("sort")).data || [];
+      }
+    }
+    pmn.steps = data;
+    const r = await supabase.from("precall_nurture_sends").select("*").order("created_at", { ascending: false }).limit(60);
+    pmn.sends = r.data || [];
+  } finally {
+    pmn.loading = false;
+    setTimeout(() => { if (state.page === "meetings") renderMeetingsPage(); }); // never inside the render that asked
+  }
+}
+function pmnSample(){
+  const start = nzToDate(nzAddDays(nzDayStr(), 2), "14:30");
+  return { first_name: "", business_name: "", closer: pmMe() || "max", starts_at: start.toISOString(), meet_link: "https://meet.google.com/abc-defg-hij",
+    booked_at: nzToDate(nzDayStr(), "10:00").toISOString(), confirmation_status: "unconfirmed" };
+}
+function pmnPreview(s){
+  const m = pmnSample(), at = pmnDue(s, m) || Date.now();
+  const body = pmnRender(s.body, m, at) + (s.channel === "sms" ? " Reply STOP to opt out." : "");
+  const subj = s.channel === "email" ? pmnRender(s.subject || "", m, at) : "";
+  const mark = (t) => escapeHtml(t).replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '<span class="pmn-btn">$1</span>').replace(/\[[^\]\n]+\]/g, (b) => `<mark>${b}</mark>`).replace(/\n/g, "<br>");
+  const segs = s.channel === "sms" ? Math.ceil(body.length / (/[^\x00-\x7F’‘“”–—…]/.test(body) ? 67 : 153)) : 0;
+  return `<div class="pmn-prev ${s.channel}">
+    ${s.channel === "email" ? `<div class="pmn-prev-subj">${mark(subj) || "<i>No subject</i>"}</div>` : ""}
+    <div class="pmn-prev-body">${mark(body)}</div>
+    </div><p class="pmn-meta">${s.channel === "sms" ? `${body.length} characters · ${segs} text${segs === 1 ? "" : "s"} · ` : ""}Shown for a made-up prospect with a call ${escapeHtml(pmWhenLong(m.starts_at))}.${s.channel === "sms" ? " The opt-out line only goes on the first text they get." : ""}</p>`;
+}
+function pmnEditorHtml(){
+  const s = pmn.draft;
+  const num = (k, label, w = 70) => `<label>${label}<input type="number" min="0" data-pmn-f="${k}" value="${escapeHtml(s[k] ?? 0)}" style="width:${w}px"></label>`;
+  const dayT = s.timing === "after_booking_day" || s.timing === "before_meeting_day";
+  return `<div class="pmn-edit">
+    <div class="pmn-edit-l">
+      <label class="pmn-wide">Name (just for us)<input type="text" data-pmn-f="name" value="${escapeHtml(s.name || "")}"></label>
+      <div class="pmn-row">
+        <label>Send as<select data-pmn-f="channel"><option value="sms"${s.channel === "sms" ? " selected" : ""}>Text</option><option value="email"${s.channel === "email" ? " selected" : ""}>Email</option></select></label>
+        <label>When<select data-pmn-f="timing">${Object.entries(PMN_TIMING).map(([k, l]) => `<option value="${k}"${s.timing === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+        ${dayT ? num("days", s.timing === "before_meeting_day" ? "Days before" : "Days after") + `<label>At<input type="time" data-pmn-f="at_time" value="${escapeHtml(s.at_time || "09:00")}"></label>` : num("minutes", "Minutes")}
+      </div>
+      <div class="pmn-row">
+        <label>Only send<select data-pmn-f="only_if"><option value="any"${s.only_if === "any" ? " selected" : ""}>Either way</option><option value="unconfirmed"${s.only_if === "unconfirmed" ? " selected" : ""}>If they haven't confirmed</option><option value="confirmed"${s.only_if === "confirmed" ? " selected" : ""}>If they've confirmed</option></select></label>
+        ${["noshow", "onehour_noanswer"].includes(s.timing) ? "" : num("min_before", "Skip if the call is less than this many minutes away", 80)}
+      </div>
+      ${s.channel === "email" ? `<label class="pmn-wide">Subject<input type="text" data-pmn-f="subject" value="${escapeHtml(s.subject || "")}"></label>` : ""}
+      <label class="pmn-wide">Message<textarea data-pmn-f="body" rows="${s.channel === "email" ? 14 : 5}">${escapeHtml(s.body || "")}</textarea></label>
+      <div class="pmn-chips">Add: ${PMN_VARS.map(([k, l]) => `<button type="button" data-pmn-var="${k}">${l}</button>`).join("")}${s.channel === "email" ? `<button type="button" data-pmn-var="button">Button</button>` : ""}</div>
+      <p class="pmn-meta">Anything in [square brackets] is a blank to fill in - a message with one left isn't sent. In emails, [Button text](link) makes a gold button.</p>
+    </div>
+    <div class="pmn-edit-r">
+      <h4>What they'll get</h4>
+      <div id="pmn-preview">${pmnPreview(s)}</div>
+      <div class="pmn-test">
+        <input type="${s.channel === "sms" ? "tel" : "email"}" id="pmn-test-to" placeholder="${s.channel === "sms" ? "Your mobile" : "Your email"}" value="${escapeHtml(s.channel === "sms" ? pmn.testTo : pmn.testEmail)}">
+        <button type="button" class="btn ghost" data-pmn-act="test">Send me a test</button>
+      </div>
+    </div>
+    <div class="pmn-edit-foot">
+      ${s.key ? `<button type="button" class="btn ghost pmn-del" data-pmn-act="delete">Delete</button>` : ""}
+      <span></span>
+      <button type="button" class="btn ghost" data-pmn-act="close">Cancel</button>
+      <button type="button" class="btn gold" data-pmn-act="save">Save</button>
+    </div>
+  </div>`;
+}
+function pmnHtml(){
+  if (!pmn.steps){ pmnLoad(); return `<div class="card pmn-loading">Loading the messages…</div>`; }
+  const on = pmnOn();
+  const rows = pmn.steps.map(s => {
+    const blanks = pmnBlanks(s.body) || pmnBlanks(s.subject);
+    const editing = pmn.edit === s.key;
+    return `<div class="pmn-item${s.enabled ? "" : " off"}${editing ? " editing" : ""}">
+      <div class="pmn-line" data-pmn-open="${escapeHtml(s.key)}">
+        <span class="pmn-ch ${s.channel}">${s.channel === "email" ? "Email" : "Text"}</span>
+        <div class="pmn-what"><b>${escapeHtml(s.name || s.key)}</b><small>${escapeHtml(pmnWhen(s))}</small>
+          <span class="pmn-peek">${escapeHtml((s.channel === "email" ? (s.subject || "") : s.body).slice(0, 150))}</span></div>
+        ${blanks ? `<span class="pm-pill gold" title="Fill in the [square brackets] first">Blanks to fill in</span>` : ""}
+        <button type="button" class="pmn-tog${s.enabled ? " on" : ""}" data-pmn-toggle="${escapeHtml(s.key)}" aria-label="${s.enabled ? "On - tap to turn off" : "Off - tap to turn on"}" title="${s.enabled ? "On" : "Off"}"><i></i></button>
+      </div>
+      ${editing ? pmnEditorHtml() : ""}
+    </div>`;
+  }).join("");
+  const label = { sent: "Sent", failed: "Didn't send", skipped: "Skipped", sending: "Sending" };
+  const sends = pmn.sends.slice(0, 25).map(x => {
+    const m = state.meetings.find(y => y.id === x.meeting_id), st = pmn.steps.find(y => y.key === x.step_key);
+    return `<div class="pmn-sent ${x.status}"><span>${escapeHtml(pmWhenShort(Date.parse(x.sent_at || x.created_at)))}</span><b>${escapeHtml(m ? pmName(m) : "A prospect")}</b><span>${escapeHtml(st?.name || x.step_key)}</span><span class="pmn-st">${label[x.status] || x.status}${x.error ? `: ${escapeHtml(x.error)}` : ""}</span></div>`;
+  }).join("");
+  return `<div class="pmn">
+    <div class="card pmn-head${on ? " on" : ""}">
+      <div><b>${on ? "The CRM is sending these." : "Not sending yet."}</b>
+        <p>${on ? "Texts go from our NZ short code (TNZ), emails from our email. GHL's old pre-call workflow is switched off for these prospects." : "Right now GHL's old pre-call workflow still sends its messages. Check the messages below, fill in any blanks, then switch on - GHL's workflow stops at the same time."}${pmTestMode() ? " Test mode is on, so only our own emails / phones and the test list get them." : ""}</p></div>
+      <button type="button" class="btn ${on ? "ghost" : "gold"}" data-pmn-act="switch">${on ? "Switch off" : "Switch on"}</button>
+    </div>
+    ${pmn.err ? `<p class="pm-err">${escapeHtml(pmn.err)}</p>` : ""}
+    <div class="card pmn-list">
+      <div class="pmn-list-head"><h3>What every prospect gets</h3><button type="button" class="btn ghost" data-pmn-act="add">+ Add a message</button></div>
+      ${rows || emptyState("No messages yet.")}
+      ${pmn.edit === "__new" ? `<div class="pmn-item editing">${pmnEditorHtml()}</div>` : ""}
+      <p class="pmn-meta">Tap a message to read or change it. Texts only go between 7am and 9pm NZ. Each one goes once per meeting time; a reschedule starts them again from the new booking. Nothing goes once the call's cancelled or done.</p>
+    </div>
+    ${sends ? `<div class="card pmn-log"><h3>Sent lately</h3>${sends}</div>` : ""}
+  </div>`;
+}
+function pmnRedrawPreview(){
+  const box = $("#pmn-preview");
+  if (box && pmn.draft) box.innerHTML = pmnPreview(pmn.draft);
+}
+async function pmnSaveStep(s){
+  if (!IS_CONFIGURED) return null;
+  const { error } = await supabase.from("precall_nurture_steps").upsert({ ...s, updated_by: state.user?.email || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  return error ? error.message : null;
+}
+document.addEventListener("input", (e) => {
+  const f = e.target.closest("[data-pmn-f]");
+  if (!f || !pmn.draft) return;
+  pmn.draft[f.dataset.pmnF] = f.type === "number" ? Math.max(0, parseInt(f.value, 10) || 0) : f.value;
+  pmnRedrawPreview();
+});
+document.addEventListener("change", (e) => {
+  const f = e.target.closest("[data-pmn-f]");
+  if (f && ["channel", "timing"].includes(f.dataset.pmnF)){ document.activeElement?.blur(); renderMeetingsPage(); }
+  if (e.target.id === "pmn-test-to"){ if (pmn.draft?.channel === "sms") pmn.testTo = e.target.value.trim(); else pmn.testEmail = e.target.value.trim(); }
+});
+document.addEventListener("click", async (e) => {
+  const tog = e.target.closest("[data-pmn-toggle]");
+  if (tog){
+    e.stopPropagation();
+    const s = pmn.steps?.find(x => x.key === tog.dataset.pmnToggle);
+    if (!s) return;
+    if (!s.enabled && (pmnBlanks(s.body) || pmnBlanks(s.subject)) && !confirm("This one still has [blanks] to fill in, so it won't send until they're filled in. Turn it on anyway?")) return;
+    s.enabled = !s.enabled;
+    const err = await pmnSaveStep(s);
+    if (err){ s.enabled = !s.enabled; alert(err); }
+    renderMeetingsPage();
+    return;
+  }
+  const open = e.target.closest("[data-pmn-open]");
+  if (open){
+    const k = open.dataset.pmnOpen;
+    if (pmn.edit === k){ pmn.edit = null; pmn.draft = null; }
+    else { pmn.edit = k; pmn.draft = { ...pmn.steps.find(x => x.key === k) }; }
+    document.activeElement?.blur(); renderMeetingsPage();
+    return;
+  }
+  const v = e.target.closest("[data-pmn-var]");
+  if (v && pmn.draft){
+    const ta = $(".pmn-edit textarea[data-pmn-f='body']");
+    if (!ta) return;
+    const ins = v.dataset.pmnVar === "button" ? "[Join the call]({meet_link})" : `{${v.dataset.pmnVar}}`;
+    const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+    ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = a + ins.length;
+    pmn.draft.body = ta.value; pmnRedrawPreview();
+    return;
+  }
+  const act = e.target.closest("[data-pmn-act]");
+  if (!act) return;
+  const a = act.dataset.pmnAct;
+  if (a === "close"){ pmn.edit = null; pmn.draft = null; document.activeElement?.blur(); renderMeetingsPage(); return; }
+  if (a === "add"){
+    pmn.edit = "__new";
+    pmn.draft = { key: "", channel: "sms", name: "", timing: "before_meeting_day", days: 1, at_time: "10:00", minutes: 0, min_before: 60, only_if: "any", subject: "", body: "Hi {first_name}, ", enabled: true };
+    renderMeetingsPage(); return;
+  }
+  if (a === "switch"){
+    const on = !pmnOn();
+    if (on){
+      const live = (pmn.steps || []).filter(s => s.enabled && !pmnBlanks(s.body) && !pmnBlanks(s.subject));
+      if (!live.length){ alert("Turn at least one message on first."); return; }
+      if (!confirm(`Switch on? The CRM starts sending these ${live.length} messages${pmTestMode() ? " (test mode: only to our own emails / phones and the test list)" : " to every prospect with a meeting booked"}, and GHL's old pre-call workflow stops for them.`)) return;
+    } else if (!confirm("Switch off? The CRM stops sending these, and prospects go back to GHL's old pre-call workflow.")) return;
+    if (!IS_CONFIGURED){ state.precallSettings = { ...(state.precallSettings || {}), nurture_on: on }; renderMeetingsPage(); return; }
+    act.disabled = true;
+    const { data, error } = await supabase.functions.invoke("precall-meetings", { body: { action: "nurture_switch", on } });
+    if (error || data?.error){ alert(data?.error || error?.message || "That didn't work - nothing changed."); act.disabled = false; return; }
+    state.precallSettings = { ...(state.precallSettings || {}), nurture_on: on };
+    rcToast(on ? "Switched on. The CRM sends the pre-call messages from now." : "Switched off. GHL's workflow sends them again.");
+    renderMeetingsPage(); return;
+  }
+  const s = pmn.draft;
+  if (!s) return;
+  if (a === "test"){
+    const to = ($("#pmn-test-to")?.value || "").trim();
+    if (!to){ alert(s.channel === "sms" ? "Put in your mobile number." : "Put in your email."); return; }
+    if (s.channel === "sms") pmn.testTo = to; else pmn.testEmail = to;
+    if (!IS_CONFIGURED){ rcToast(`Demo: a test ${s.channel === "sms" ? "text" : "email"} would go to ${to}.`); return; }
+    act.disabled = true; act.textContent = "Sending…";
+    const { data, error } = await supabase.functions.invoke("precall-meetings", { body: { action: "nurture_test", channel: s.channel, subject: s.subject || "", body: s.body || "", closer: pmMe() || "max", phone: to, email: to } });
+    act.disabled = false; act.textContent = "Send me a test";
+    if (error || data?.error){ alert(data?.error || error?.message || "The test didn't send."); return; }
+    rcToast(`Test sent to ${data.to || to}.`);
+    return;
+  }
+  if (a === "delete"){
+    if (!confirm(`Delete "${s.name || "this message"}"? Prospects stop getting it. (Turning it off keeps it for later.)`)) return;
+    if (IS_CONFIGURED){ const { error } = await supabase.from("precall_nurture_steps").delete().eq("key", s.key); if (error){ alert(error.message); return; } }
+    pmn.steps = pmn.steps.filter(x => x.key !== s.key);
+    pmn.edit = null; pmn.draft = null; renderMeetingsPage(); return;
+  }
+  if (a === "save"){
+    if (!String(s.name || "").trim()){ alert("Give it a name."); return; }
+    if (!String(s.body || "").trim()){ alert("The message is empty."); return; }
+    if (s.channel === "email" && !String(s.subject || "").trim()){ alert("Emails need a subject."); return; }
+    const isNew = !s.key;
+    const row = { key: s.key || String(s.name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) + "_" + Date.now().toString(36),
+      sort: isNew ? Math.max(-1, ...pmn.steps.map(x => x.sort || 0)) + 1 : s.sort || 0,
+      channel: s.channel, name: String(s.name).trim(), timing: s.timing, days: s.days || 0, at_time: s.at_time || "09:00", minutes: s.minutes || 0,
+      min_before: s.min_before ?? 30, only_if: s.only_if || "any", subject: s.channel === "email" ? s.subject : null, body: s.body, enabled: s.enabled !== false };
+    act.disabled = true;
+    const err = await pmnSaveStep(row);
+    act.disabled = false;
+    if (err){ alert(err); return; }
+    pmn.steps = isNew ? [...pmn.steps, row] : pmn.steps.map(x => x.key === row.key ? row : x);
+    pmn.steps.sort((x, y) => (x.sort || 0) - (y.sort || 0));
+    pmn.edit = null; pmn.draft = null;
+    rcToast(pmnBlanks(row.body) || pmnBlanks(row.subject) ? "Saved. It still has [blanks], so it won't send until they're filled in." : "Saved.");
+    document.activeElement?.blur(); renderMeetingsPage();
+  }
+});
+if (!IS_CONFIGURED) window.__pmn = { pmnDue, pmnRender, pmnSchedule, PM_NURTURE_DEFAULTS }; // demo-mode tests only
+
 let pmTab = "upcoming";
 const PM_REASON_LABEL = { prospect_conflict: "Prospect couldn't make it", closer_conflict: "Closer couldn't make it", no_show: "No-show", other: "Other" };
 const pmName = (m) => [m.first_name, m.last_name].filter(Boolean).join(" ");
@@ -3066,7 +3431,8 @@ function renderMeetingsPage(){
   const root = $("#pm-root");
   if (!root) return;
   if (Date.now() - pmLastRefresh > 30e3) pmRefresh();
-  if (root.contains(document.activeElement) && document.activeElement.matches("input:not([data-pm-rep])")) return;
+  if (pmnOn() && !pmn.steps) pmnLoad(); // the timeline's "coming up" needs them
+  if (root.contains(document.activeElement) && document.activeElement.matches("input:not([data-pm-rep]), .pmn-edit textarea")) return;
   const all = state.meetings.slice().sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const upcoming = pmUpcoming().sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const past = all.filter(m => !upcoming.includes(m)).reverse().slice(0, 60);
@@ -3139,8 +3505,9 @@ function renderMeetingsPage(){
       <button type="button" data-pm-tab="upcoming" class="${pmTab === "upcoming" ? "active" : ""}">Upcoming (${upcoming.length})</button>
       <button type="button" data-pm-tab="past" class="${pmTab === "past" ? "active" : ""}">Past and cancelled</button>
       <button type="button" data-pm-tab="report" class="${pmTab === "report" ? "active" : ""}">Report</button>
+      <button type="button" data-pm-tab="nurture" class="${pmTab === "nurture" ? "active" : ""}">Messages${pmnOn() ? "" : " (off)"}</button>
     </div>
-    ${pmTab === "report" ? pmReportHtml() : days.length ? days.map(g => `<div class="card pm-day"><h3>${escapeHtml(pmDayLabel(g.day))}<span>${g.rows.length}</span></h3>${g.rows.map(row).join("")}</div>`).join("")
+    ${pmTab === "nurture" ? pmnHtml() : pmTab === "report" ? pmReportHtml() : days.length ? days.map(g => `<div class="card pm-day"><h3>${escapeHtml(pmDayLabel(g.day))}<span>${g.rows.length}</span></h3>${g.rows.map(row).join("")}</div>`).join("")
       : `<div class="card">${emptyState(pmTab === "past" ? "No past meetings yet." : "No meetings coming up. Book one with + Book Meeting.")}</div>`}`;
   pmNavCount();
 }
