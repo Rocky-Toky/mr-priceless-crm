@@ -183,6 +183,7 @@ const EMAIL_TO_ASSIGNEE = {
   "maximus.smith@mrpriceless.com": "max",
   "gabriel.irvan@mrpriceless.com": "gabriel",
   "thrkamhadi810@gmail.com": "thor",
+  "thor@mrpriceless.com": "thor", // his work login (Rocky, 9 Dec 2026)
   "raheem.raza.khawaja@gmail.com": "raheem",
 };
 // Gabriel is a sales-only hire - Service Delivery stays Rocky/Max only.
