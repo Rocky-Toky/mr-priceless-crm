@@ -5905,7 +5905,7 @@ function renderClients(){
     listView.style.display = "none";
     detailView.style.display = "";
     const back = detailView.querySelector(".cl-back");
-    if (back) back.textContent = state.clientBackTo === "onboarding" ? "‹ Onboarding" : "‹ Clients";
+    if (back) back.textContent = state.clientBackTo === "onboarding" ? "‹ Onboarding" : state.clientBackTo === "deals" ? "‹ Pipeline" : "‹ Clients";
     renderClientDetail(selected);
   }
 }
@@ -5934,22 +5934,27 @@ function pfSpark(weeks){
 // 0-100: what a quick look at this client says.
 function pfHealth(c, avgCpl){
   let score = 100;
-  const why = [];
+  const why = [], flags = [];
+  // Every reason also goes in flags with how serious it is (bad = red, watch = amber) for the Clients list.
+  const add = (t, tone, first) => { if (first){ why.unshift(t); flags.unshift({ t, tone }); } else { why.push(t); flags.push({ t, tone }); } };
   const stage = normalizeClientStage(c.stage);
-  if (stage === "at_risk"){ score -= 25; why.push("Marked at risk"); }
-  if (c.churn_risk === "high"){ score -= 30; why.push("High churn risk"); }
-  else if (c.churn_risk === "medium"){ score -= 12; why.push("Medium churn risk"); }
-  try { const st = stClientState(c); if (st?.state === "bad"){ score -= 20; why.unshift(st.problem.failed ? "Stripe payment failed" : "Payment overdue"); } } catch(e){}
-  getClientAlerts(c).filter(a => a.text !== "Marked At Risk").forEach(a => { score -= a.type === "danger" ? 18 : 8; why.push(a.text.replace(" - overdue to move on", "")); });
-  try { const am = amClientProgress(c); if (am.overdue){ score -= 15; why.push(`Ads ${am.live}/${am.target} live - behind`); } else if (am.live < am.target){ score -= 4; } } catch(e){}
-  try { const due = reportDueInfo(c); if (due.due){ score -= 10; why.push("Report due"); } } catch(e){}
+  if (stage === "at_risk"){ score -= 25; add("Marked at risk", "bad"); }
+  if (c.churn_risk === "high"){ score -= 30; add("High churn risk", "bad"); }
+  else if (c.churn_risk === "medium"){ score -= 12; add("Medium churn risk", "watch"); }
+  try { const st = stClientState(c); if (st?.state === "bad"){ score -= 20; add(st.problem.failed ? "Payment failed" : "Payment overdue", "bad", true); } } catch(e){}
+  getClientAlerts(c).filter(a => a.text !== "Marked At Risk").forEach(a => { score -= a.type === "danger" ? 18 : 8; add(a.text.replace(" - overdue to move on", ""), a.type === "danger" ? "bad" : "watch"); });
+  try { const am = amClientProgress(c); if (am.overdue){ score -= 15; add(`Ads ${am.live}/${am.target} live`, "watch"); } else if (am.live < am.target){ score -= 4; } } catch(e){}
+  try { const due = reportDueInfo(c); if (due.due){ score -= 10; add("Report due", "watch"); } } catch(e){}
   const weeks = pfLeadWeeks(c), last2 = weeks[6] + weeks[7], prev = weeks.slice(0, 6).reduce((a, b) => a + b, 0);
-  if (prev > 0 && last2 === 0){ score -= 18; why.push("No leads in 2 weeks"); }
-  else if (prev >= 6 && last2 * 3 < prev / 2){ score -= 8; why.push("Leads dropping"); }
+  if (prev > 0 && last2 === 0){ score -= 18; add("No leads in 2 weeks", "bad"); }
+  else if (prev >= 6 && last2 * 3 < prev / 2){ score -= 8; add("Leads dropping", "watch"); }
   const cpl = c.cost_per_lead;
-  if (avgCpl && cpl != null && cpl > avgCpl * 1.6){ score -= 8; why.push("Cost per lead high"); }
+  if (avgCpl && cpl != null && cpl > avgCpl * 1.6){ score -= 8; add("Cost per lead high", "watch"); }
+  // No Facebook ad account saved, unless we only run their Google ads.
+  if (!String(c.meta_ad_account_id || "").trim() && (!Array.isArray(c.ad_platforms) || !c.ad_platforms.length || c.ad_platforms.includes("meta"))){ score -= 10; add("No Facebook", "bad"); }
   score = Math.max(0, Math.min(100, Math.round(score)));
-  return { score, band: score >= 75 ? "good" : score >= 50 ? "watch" : "bad", label: score >= 75 ? "Healthy" : score >= 50 ? "Keep an eye" : "Needs you", why, weeks };
+  const tier = flags.some(f => f.tone === "bad") ? 0 : flags.length ? 1 : 2;
+  return { score, tier, band: score >= 75 ? "good" : score >= 50 ? "watch" : "bad", label: score >= 75 ? "Healthy" : score >= 50 ? "Keep an eye" : "Needs you", why, flags, weeks };
 }
 // Cost per quote: what's been spent on their ads (synced Meta ads) over the quotes they've sent
 // (the bigger of the quote guarantee count and the leads at Quote sent / Job won).
@@ -5986,25 +5991,30 @@ document.addEventListener("click", (e) => {
   // The client page's More menu closes on any click outside it, or after picking something in it.
   $$("details.cpx-more[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest(".cpx-menu [role=menuitem]")) d.open = false; });
 });
-// One client row on the Clients list: who they are, the one thing that's up, three numbers.
+// One client row on the Clients list (Rocky, 8 Dec 2026: just leads this month, the review date and
+// what needs attention): who they are with a health dot, the problems as small tags (red = sort it,
+// amber = keep an eye), leads this month, next review. Column names are written once, in the header.
+function clxLeadsMonth(c){
+  const ymNow = localDayStr().slice(0, 7);
+  return state.clientLeads.filter(l => l.client_id === c.id && l.created_at && localDayStr(new Date(l.created_at)).slice(0, 7) === ymNow).length;
+}
 function clxRowHtml(c, h){
   const stage = normalizeClientStage(c.stage);
-  const retainer = stClientMonthly(c) ?? clientRetainer(c);
-  let stState = null; try { stState = stClientState(c); } catch(e){}
-  const ymNow = localDayStr().slice(0, 7);
-  const leadsMonth = state.clientLeads.filter(l => l.client_id === c.id && l.created_at && localDayStr(new Date(l.created_at)).slice(0, 7) === ymNow).length;
+  const leadsMonth = clxLeadsMonth(c);
   const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
   const owner = ASSIGNEES[(c.onboarding_progress || {}).owner || deal?.assignee]?.label?.split(" ")[0] || "";
   const tag = stage === "quote_guarantee" && c.quote_target ? `Guarantee ${Number(c.quotes_sent || 0)}/${c.quote_target}`
     : stage === "at_risk" ? "At risk" : clientMonthNumber(c) ? `Month ${clientMonthNumber(c)}` : (CLIENT_STAGE_MAP[stage]?.label || "Live");
-  const cpq = pfCostPerQuote(c), why = h.why[0] || "All good";
-  return `<button type="button" class="clx-row ${h.band}" data-pf-open="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
-    <span class="clx-av" aria-hidden="true">${escapeHtml((c.name || "?").trim().charAt(0).toUpperCase())}</span>
-    <span class="clx-name"><b>${escapeHtml(inboxShortName(c.name))}</b><small><em class="pf-tag ${stage}">${escapeHtml(tag)}</em>${owner ? ` · ${escapeHtml(owner)}` : ""}${String(c.meta_ad_account_id || "").trim() ? "" : `<em class="clx-fb" title="No Facebook ad account linked">No Facebook</em>`}</small></span>
-    <span class="clx-why ${h.why.length ? (h.band === "good" ? "watch" : h.band) : "good"}"><i aria-hidden="true"></i>${escapeHtml(why)}</span>
-    <span class="clx-num"><b>${leadsMonth}</b><small>leads this month</small></span>
-    <span class="clx-num"><b>${cpq != null ? fmtMoney(cpq) : "-"}</b><small>per quote</small></span>
-    <span class="clx-num"><b>${retainer != null ? fmtMoney(retainer) : "-"}</b><small>${stState ? (stState.state === "bad" ? "payment failed" : "paid up") : "a month"}</small></span>
+  const tone = ["bad", "watch", "good"][h.tier];
+  const shown = h.flags.slice(0, 2), more = h.flags.slice(2);
+  const needs = h.flags.length
+    ? shown.map(f => `<em class="clx-flag ${f.tone}">${escapeHtml(f.t)}</em>`).join("") + (more.length ? `<em class="clx-flag more" title="${escapeHtml(more.map(f => f.t).join(", "))}">+${more.length}</em>` : "")
+    : `<span class="clx-ok">All good</span>`;
+  return `<button type="button" class="clx-row t-${tone}" data-pf-open="${c.id}" aria-label="Open ${escapeHtml(c.name)}">
+    <span class="clx-av" aria-hidden="true">${escapeHtml((c.name || "?").trim().charAt(0).toUpperCase())}<i class="clx-dot ${tone}"></i></span>
+    <span class="clx-name"><b>${escapeHtml(inboxShortName(c.name))}</b><small><span class="pf-tag ${stage}">${escapeHtml(tag)}</span>${owner ? ` · ${escapeHtml(owner)}` : ""}</small></span>
+    <span class="clx-needs">${needs}</span>
+    <span class="clx-leads${leadsMonth ? "" : " zero"}"><b>${leadsMonth}</b><small> lead${leadsMonth === 1 ? "" : "s"}<span class="clx-lm"> this month</span></small></span>
     ${clxReviewHtml(c)}
     <span class="clx-go" aria-hidden="true">›</span>
   </button>`;
@@ -6012,8 +6022,8 @@ function clxRowHtml(c, h){
 // The review / renewal date on each client row (clientReview).
 function clxReviewHtml(c){
   const r = clientReview(c);
-  if (!r) return `<span class="clx-review none" title="Set their ads live date to get a review date"><b>No date</b><small>review</small></span>`;
-  return `<span class="clx-review ${reviewTone(r)}" title="Review / renewal: the ${ordinal(r.dom)} of each month (their ads live date)"><b>${escapeHtml(reviewDay(r.next))}</b><small>review ${escapeHtml(reviewWhen(r))}</small></span>`;
+  if (!r) return `<span class="clx-review none" title="Set their ads live date to get a review date"><b>Not set</b><small>no ads live date</small></span>`;
+  return `<span class="clx-review ${reviewTone(r)}" title="Review / renewal: the ${ordinal(r.dom)} of each month (their ads live date)"><b>${escapeHtml(reviewDay(r.next))}</b><small>${escapeHtml(reviewWhen(r))}</small></span>`;
 }
 function pfCardHtml(c, h){
   const stage = normalizeClientStage(c.stage);
@@ -6058,8 +6068,8 @@ function renderClientPortfolio(){
   const rows = clients.filter(c => !q || [c.name, c.email, c.website, c.phone].some(v => String(v || "").toLowerCase().includes(q))).map(c => ({ c, h: pfHealth(c, avg) }));
   const leadsOf = (c) => state.clientLeads.filter(l => l.client_id === c.id && Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3).length;
   const sorters = {
-    health: (a, b) => a.h.score - b.h.score || (a.c.name || "").localeCompare(b.c.name || ""),
-    leads: (a, b) => leadsOf(b.c) - leadsOf(a.c),
+    health: (a, b) => a.h.tier - b.h.tier || a.h.score - b.h.score || (a.c.name || "").localeCompare(b.c.name || ""),
+    leads: (a, b) => clxLeadsMonth(b.c) - clxLeadsMonth(a.c) || leadsOf(b.c) - leadsOf(a.c),
     retainer: (a, b) => ((stClientMonthly(b.c) ?? clientRetainer(b.c)) || 0) - ((stClientMonthly(a.c) ?? clientRetainer(a.c)) || 0),
     name: (a, b) => (a.c.name || "").localeCompare(b.c.name || ""),
     newest: (a, b) => (Date.parse(b.c.created_at) || 0) - (Date.parse(a.c.created_at) || 0),
@@ -6067,22 +6077,23 @@ function renderClientPortfolio(){
   };
   rows.sort(sorters[pfSort] || sorters.health);
   const all = clients.map(c => pfHealth(c, avg));
-  const needYou = all.filter(h => h.band === "bad").length, watch = all.filter(h => h.band === "watch").length;
+  const needYou = all.filter(h => h.tier === 0).length;
   const mrr = clients.map(c => stClientMonthly(c) ?? clientRetainer(c)).filter(v => v != null).reduce((a, b) => a + b, 0);
-  const leads30 = state.clientLeads.filter(l => Date.now() - (Date.parse(l.created_at) || 0) < 30 * 86400e3 && clients.some(c => c.id === l.client_id)).length;
+  const leadsMonth = clients.reduce((n, c) => n + clxLeadsMonth(c), 0);
   const onb = state.clients.filter(c => !c.is_test && inOnboardingSection(c)).length;
   const reviewsSoon = clients.filter(c => { const r = clientReview(c); return r && r.days <= 7; }).length;
-  // One calm list (Rocky, 30 Nov 2026: "way too much going on"): a summary line, find + sort,
-  // then the clients who need you, then everyone on track. One row each: who, what's up, three numbers.
+  // The totals live in the page header (instead of a subtitle), so the list starts straight away.
+  const hs = $("#clx-head-sum");
+  if (hs) hs.innerHTML = `<span><b>${clients.length}</b> client${clients.length === 1 ? "" : "s"}</span>${mrr ? `<span><b>${fmtMoney(mrr)}</b> a month</span>` : ""}<span><b>${leadsMonth}</b> lead${leadsMonth === 1 ? "" : "s"} this month</span>`;
+  // One clean list (Rocky, 8 Dec 2026: "something about this UI I just don't like"): find + sort and two
+  // shortcuts, then a single table - column names once, the worst problems at the top.
   const sortSel = `<label class="clx-sort"><span>Sort</span><select data-pf-sortsel aria-label="Sort clients">${PF_SORTS.map(([k, t]) => `<option value="${k}"${k === pfSort ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select></label>`;
   const head = `<div class="clx-bar">
-      <p class="clx-sum"><b>${clients.length}</b> client${clients.length === 1 ? "" : "s"}${mrr ? ` · <b>${fmtMoney(mrr)}</b> a month` : ""} · <b>${leads30}</b> leads in 30 days${reviewsSoon ? ` · <button type="button" class="clx-onb" data-clx-reviews><b>${reviewsSoon}</b> review${reviewsSoon === 1 ? "" : "s"} this week ›</button>` : ""}${onb ? ` · <button type="button" class="clx-onb" data-clx-onb>${onb} being set up ›</button>` : ""}</p>
-      <div class="clx-tools"><input type="search" id="pf-search" class="clx-search" placeholder="Find a client" value="${escapeHtml(state.clientsGallerySearch || "")}" aria-label="Find a client">${sortSel}</div>
+      <div class="clx-tools"><span class="clx-search-w"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="pf-search" class="clx-search" placeholder="Find a client" value="${escapeHtml(state.clientsGallerySearch || "")}" aria-label="Find a client"></span>${sortSel}</div>
+      <div class="clx-chips">${needYou ? `<span class="clx-chip bad"><i></i>${needYou} need${needYou === 1 ? "s" : ""} you</span>` : ""}${reviewsSoon ? `<button type="button" class="clx-chip" data-clx-reviews>${reviewsSoon} review${reviewsSoon === 1 ? "" : "s"} this week</button>` : ""}${onb ? `<button type="button" class="clx-chip" data-clx-onb>${onb} being set up ›</button>` : ""}</div>
     </div>`;
-  const group = (title, cls, list) => list.length ? `<section class="clx-group ${cls}"><h3>${title} <span>${list.length}</span></h3><div class="clx-list">${list.map(r => clxRowHtml(r.c, r.h)).join("")}</div></section>` : "";
   const body = !rows.length ? `<div class="cl-empty">${q ? `No clients match "${escapeHtml(state.clientsGallerySearch.trim())}".` : state.clients.length ? "Everyone's still being set up - they'll show here once they're live." : "No clients yet. Add your first client to get started."}</div>`
-    : pfSort === "health" ? group("Needs you", "need", rows.filter(r => r.h.band !== "good")) + group("On track", "ok", rows.filter(r => r.h.band === "good"))
-    : group("All clients", "all", rows);
+    : `<div class="clx-list"><div class="clx-th" aria-hidden="true"><span></span><span>Client</span><span>Needs attention</span><span>Leads this month</span><span>Next review</span><span></span></div>${rows.map(r => clxRowHtml(r.c, r.h)).join("")}</div>`;
   const focused = document.activeElement?.id === "pf-search";
   list.innerHTML = head + body;
   if (focused){ const s = $("#pf-search"); if (s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -6701,7 +6712,9 @@ function renderClientDetail(c){
     // renewal date, and to access the app"): Edit details here, their app right under the header,
     // everything else folded under More details.
     void tel; void site;
-    qa.innerHTML = `<button type="button" class="btn ghost sm" data-action="edit-client-header">Edit details</button>`;
+    const cDeal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
+    qa.innerHTML = `<button type="button" class="btn ghost sm" data-action="edit-client-header">Edit details</button>`
+      + (cDeal ? `<button type="button" class="btn ghost sm" data-action="view-deal" data-id="${cDeal.id}" data-force-deal="1">Deal ›</button>` : "");
     const rb = $("#cpx-report-btn"); if (rb) rb.dataset.id = c.id;
   }
   // Leads this month and whether their Facebook ad account is linked, at the top (Rocky, 3 Dec 2026).
@@ -24341,7 +24354,16 @@ function setupModals(){
       renderPlaybooks();
     }
     if (action === "delete-deal" && confirm("Delete this deal?")) await DataLayer.remove("deals", id);
-    if (action === "view-deal"){ state.selectedDealId = id; if (state.page !== "deals") goPage("deals"); renderDeals(); }
+    if (action === "view-deal"){
+      // A deal that's already a client (Pending Results / Closed Won) opens the client's page, where
+      // everything about them lives (Rocky, 8 Dec 2026). "Deal ›" on that page opens the deal itself.
+      const dv = state.deals.find(x => x.id === id), cv = dv && CLIENT_FROM_DEAL_STAGES.has(dv.stage) ? clientForDeal(dv.id) : null;
+      if (cv && !btn.dataset.forceDeal){
+        state.clientBackTo = "deals"; state.selectedClientId = cv.id; renderClients(); $('.nav-item[data-page="clients"]')?.click();
+        return;
+      }
+      state.selectedDealId = id; if (state.page !== "deals") goPage("deals"); renderDeals();
+    }
     if (action === "view-meeting-deal"){ state.selectedDealId = id; $('.nav-item[data-page="deals"]')?.click(); renderDeals(); }
     if (action === "edit-deal"){
       const d = state.deals.find(x => x.id === (id || state.selectedDealId));
@@ -24464,7 +24486,7 @@ function setupModals(){
     }
     if (action === "view-client"){ state.clientBackTo = state.page === "onboarding" ? "onboarding" : null; state.selectedClientId = id; renderClients(); $('.nav-item[data-page="clients"]')?.click(); }
     if (action === "client-stage-to"){ await setClientStage(state.clients.find(x => x.id === id), btn.dataset.stage); return; }
-    if (action === "back-to-clients"){ state.selectedClientId = null; renderClients(); if (state.clientBackTo === "onboarding"){ state.clientBackTo = null; goPage("onboarding"); } }
+    if (action === "back-to-clients"){ state.selectedClientId = null; renderClients(); if (state.clientBackTo === "onboarding" || state.clientBackTo === "deals"){ const to = state.clientBackTo; state.clientBackTo = null; goPage(to); } }
     if (action === "toggle-board-col"){
       const key = btn.dataset.key;
       if (boardExpanded.has(key)) boardExpanded.delete(key); else boardExpanded.add(key);
