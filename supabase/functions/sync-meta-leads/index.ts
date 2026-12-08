@@ -245,19 +245,23 @@ export function clientLeadRow(l: any, clientId: string, formName: string) {
     details_at: new Date().toISOString(), lead_created_at: r.created_at, follow_status: "new",
   };
 }
-export async function clientLeadsSync(admin: any) {
+// A catch-up (Rocky, 8 Dec 2026: Meta had more leads than the clients' apps) reads further back: leads from
+// a Page that was only just shared, or from before the 3-day window. Leads older than 2 hours never send the
+// client a new-lead text or email (client_leads_portal_alert, sql/113), so a catch-up is quiet; they show in
+// the client's app and the next 9am / 3pm "leads to call" text.
+export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_MS) {
   const t = token();
   if (!t) return { error: "The Meta token isn't set up on the CRM yet." };
   const started = Date.now();
   const { data: pages } = await admin.from("client_meta_pages").select("client_id, page_id, checked_at").eq("can_read", true).neq("page_id", "");
   if (!pages?.length) return { pages: 0 };
   const mine = await pageList(t);
-  const since = Math.floor((Date.now() - CLIENT_LOOKBACK_MS) / 1000);
-  let saved = 0, seen = 0, errors = 0;
+  const since = Math.floor((Date.now() - lookbackMs) / 1000);
+  let saved = 0, seen = 0, errors = 0, cut = false;
   const byClient = new Map<string, string[]>();
   for (const p of pages) byClient.set(p.client_id, [...(byClient.get(p.client_id) || []), p.page_id]);
   for (const [clientId, pageIds] of byClient) {
-    if (Date.now() - started > 90e3) break;
+    if (Date.now() - started > 90e3) { cut = true; break; }
     const { data: have } = await admin.from("client_leads").select("external_lead_id, phone, email")
       .eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400e3).toISOString()).limit(5000);
     const ext = new Set((have || []).map((r: any) => r.external_lead_id));
@@ -298,9 +302,9 @@ export async function clientLeadsSync(admin: any) {
   // Once a day: re-check every client's Pages (new Pages, lost access, Meta vs CRM counts).
   const oldest = Math.min(...pages.map((p: any) => new Date(p.checked_at).getTime()));
   let rechecked = false;
-  if (Date.now() - oldest > 24 * 3600e3 && Date.now() - started < 30e3) { await clientCheck(admin); rechecked = true; }
+  if (lookbackMs === CLIENT_LOOKBACK_MS && Date.now() - oldest > 24 * 3600e3 && Date.now() - started < 30e3) { await clientCheck(admin); rechecked = true; }
   console.log(`client meta leads: ${saved} new of ${seen} seen, ${errors} errors`);
-  return { saved, seen, errors, rechecked };
+  return { saved, seen, errors, rechecked, cut };
 }
 
 Deno.serve(async (req: Request) => {
@@ -319,6 +323,10 @@ Deno.serve(async (req: Request) => {
     try { cb = (await req.json()) ?? {}; } catch { cb = {}; }
     if (cb.action === "client_check") return json(await clientCheck(admin));
     if (cb.action === "client_leads") return json(await clientLeadsSync(admin));
+    if (cb.action === "client_catchup") {
+      const days = Math.min(45, Math.max(1, Number(cb.days) || 30));
+      return json(await clientLeadsSync(admin, days * 86400e3));
+    }
     return json(await syncLeads(admin));
   }
 
