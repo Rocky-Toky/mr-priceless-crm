@@ -3793,9 +3793,7 @@ function dealAdsLiveHtml(d){
   const day = String(clientForDeal(d.id)?.ad_start_date || d.commission_invoice_date || "").slice(0, 10);
   if (!day) return `<div class="deal-adslive none">Ads live date not set</div>`;
   const dt = new Date(day + "T00:00:00");
-  const days = Math.floor((Date.now() - dt.getTime()) / 864e5);
-  const ago = days < 0 ? `in ${-days} day${days === -1 ? "" : "s"}` : days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"} ago`;
-  return `<div class="deal-adslive"><span class="dot"></span>Ads live ${escapeHtml(dt.toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" }))} <em>· ${ago}</em></div>`;
+  return `<div class="deal-adslive"><span class="dot"></span>Ads live ${escapeHtml(dt.toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" }))}</div>`;
 }
 function renderDealStageCol(stage, preview = KANBAN_PREVIEW_COUNT){
   const deals = pipelineDeals().filter(d => d.stage === stage.key);
