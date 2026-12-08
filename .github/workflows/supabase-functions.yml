@@ -213,6 +213,10 @@ on:
         description: "Check what every call outcome does in each client's GoHighLevel (read-only). Type yes for counts only, or paste a base64 public key to get the full per-client report encrypted"
         required: false
         default: ""
+      read_playbooks:
+        description: "Paste a base64 public key to get every playbook and rule (title + text) encrypted to it, e.g. to rebuild a script from the live wording (read-only; prints counts otherwise)"
+        required: false
+        default: ""
 
 jobs:
   deploy:
@@ -749,3 +753,23 @@ jobs:
           q "select relname as table, n_live_tup as rows, pg_size_pretty(pg_total_relation_size(relid)) as size from pg_stat_user_tables where schemaname = 'public' order by pg_total_relation_size(relid) desc limit 20" | jq -c '.[]'
           echo "Rows changed in the last hour (what triggers the CRM to reload):"
           q "select 'meetings' as t, count(*) from meetings where updated_at > now() - interval '1 hour' union all select 'client_leads', count(*) from client_leads where updated_at > now() - interval '1 hour' union all select 'dial_prospects', count(*) from dial_prospects where updated_at > now() - interval '1 hour'" | jq -c '.[]' || true
+      # Run by hand with read_playbooks: every playbook and rule as it's saved
+      # live (title, text, when it changed), encrypted to the base64 PEM public
+      # key given, since these logs are public. Read-only; counts in the clear.
+      - name: Read playbooks (encrypted)
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.read_playbooks != ''
+        env:
+          REPORT_KEY: ${{ inputs.read_playbooks }}
+        run: |
+          q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
+          q "select json_build_object('playbooks', (select coalesce(json_agg(json_build_object('id', id, 'title', title, 'sort_order', sort_order, 'updated_at', updated_at, 'content', content) order by sort_order, created_at), '[]'::json) from playbooks), 'rules', (select coalesce(json_agg(json_build_object('id', id, 'title', title, 'updated_at', updated_at, 'content', content) order by created_at), '[]'::json) from rules), 'usage', (select coalesce(json_agg(json_build_object('person', person, 'month', month, 'playbook_id', playbook_id) order by month desc), '[]'::json) from playbook_usage)) as r" | jq '.[0].r' > /tmp/report.json
+          jq -c '{playbooks: (.playbooks | length), rules: (.rules | length), usage_rows: (.usage | length)}' /tmp/report.json
+          if [ "$REPORT_KEY" != "yes" ]; then
+            echo "$REPORT_KEY" | base64 -d > /tmp/pub.pem
+            openssl rand -hex 32 > /tmp/k
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/report.json -out /tmp/report.enc -pass file:/tmp/k
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k -out /tmp/k.enc
+            echo "ENCRYPTED KEY:"; base64 -w0 /tmp/k.enc; echo
+            echo "ENCRYPTED REPORT:"; base64 -w0 /tmp/report.enc; echo
+          fi
+          rm -f /tmp/report.json /tmp/k
