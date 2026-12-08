@@ -1917,7 +1917,8 @@ const MAIN_NAV = [
   // folds under Clients > More. Off-menu pages still open from the search bar.
   { key: "sales", label: "Sales", icon: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>',
     firstAlways: true, // Pipeline first, and the Sales button always opens it (Rocky, 30 Nov 2026)
-    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
+    // Script = the main sales call script, the Meeting structure page (Rocky, 9 Dec 2026: "over here add on script ... our main sales call script only").
+    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"], ["meeting", "Script"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
   // Onboarding is its own section again (Rocky, 26 Nov 2026: "such an integral part of what we do").
   { key: "onboarding", label: "Onboarding", delivery: true, icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
     pages: [["onboarding", "Onboarding"]] },
