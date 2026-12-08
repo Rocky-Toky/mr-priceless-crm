@@ -41,6 +41,7 @@ GitHub repo secrets: `SUPABASE_ACCESS_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`, `E
 It can also be run by hand (`workflow_dispatch`):
 - `test_email`: sends a test email through the scheduled-email sender.
 - `create_login`: adds an email to the allowlist, creates a confirmed account, and emails a set-password link.
+- `read_playbooks`: paste a base64 PEM public key and it prints every playbook and rule as saved live (title, text, when changed) plus `playbook_usage`, encrypted to that key (RSA-OAEP key + AES-256-CBC pbkdf2, like `check_outcomes`), since the logs are public. Use it before rebuilding a script so the live wording is kept.
 
 A Claude session can't reach `*.supabase.co` directly (the sandbox proxy blocks it), so anything touching the live database or auth goes through this workflow.
 
