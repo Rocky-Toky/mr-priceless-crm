@@ -8463,6 +8463,13 @@ body.main-nav #page-clients .page-header p{color:#6b7280;}
 .obc-plat.unset{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.15);}
 .obc-plat.unset > span{color:#b45309;}
 .obc-plat > span{white-space:nowrap;}
+/* Going Live was blocked: the boxes still to fill (Rocky, 8 Dec 2026). */
+.obc-plat.miss{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.15);}
+.obc-plat.miss > span{color:#b91c1c;}
+.ob-input.miss{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.12);background:#fff;}
+.obc-miss{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px;padding:10px 14px;border:1px solid #fecaca;border-radius:12px;background:#fef2f2;color:#991b1b;font-size:13.5px;}
+.obc-miss b{font-weight:700;margin-right:4px;}
+.obc-miss span{padding:3px 9px;border-radius:999px;background:#fff;border:1px solid #fecaca;font-weight:600;font-size:12.5px;}
 .wl-lock-row.easy input[data-wl-lock-in]{display:none;}
 
 /* Pending Results cards: when their ads went live (7 Dec 2026) */
