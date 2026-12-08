@@ -8629,5 +8629,290 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
   #page-clients #clients-list-view > .page-header{padding:16px 18px;}
 }
 
-/* The main sales call script is a Sales tab now (Rocky, 9 Dec 2026), so its old "‹ Library" link goes. */
-body.main-nav #page-meeting > .lib-crumb{display:none;}
+/* ───────── Sales → Script: the cold call script, built to run a live call off (Rocky, 9 Dec 2026) ─────────
+   Who you're ringing on top, the steps on the left, ONE card with the words in the middle, objections on the
+   right, the outcome buttons along the bottom. On computers it fits the window; only the card scrolls if it must. */
+#page-script .cs{display:flex;flex-direction:column;gap:12px;}
+.cs-strip{display:flex;align-items:center;gap:18px;padding:14px 16px 14px 22px;border-radius:18px;color:var(--text-inverse);
+  background:radial-gradient(ellipse 60% 140% at 0% 0%,rgba(232,196,104,.18),transparent 60%),linear-gradient(160deg,var(--black) 0%,#141418 100%);
+  box-shadow:0 10px 30px rgba(10,8,4,.18);border:1px solid rgba(232,196,104,.16);}
+.cs-who{flex:1 1 auto;min-width:0;}
+.cs-eyebrow{display:block;font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-bright);}
+.cs-biz{font-size:clamp(20px,2.4vh + 6px,28px);font-weight:800;color:var(--white);margin:2px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cs-sub{display:flex;flex-wrap:wrap;gap:4px 0;font-size:13px;color:#d6d0c3;}
+.cs-sub > *{white-space:nowrap;}
+.cs-sub > * + *::before{content:"·";margin:0 8px;color:#7d786e;}
+.cs-sub a{color:var(--gold-bright);text-decoration:none;}
+.cs-sub a:hover{text-decoration:underline;}
+.cs-last{margin-top:5px;font-size:12.5px;color:#b9b3a6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cs-last b{color:var(--gold-bright);font-weight:700;margin-right:7px;text-transform:uppercase;letter-spacing:.1em;font-size:10px;}
+.cs-callbox{display:flex;align-items:center;gap:12px;flex-shrink:0;}
+.cs-timer{font-variant-numeric:tabular-nums;font-size:18px;font-weight:700;color:#8e897f;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);
+  padding:9px 12px;border-radius:11px;min-width:70px;text-align:center;}
+.cs-timer.on{color:var(--gold-bright);border-color:rgba(232,196,104,.35);}
+.cs-timer.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#e5484d;margin-right:7px;vertical-align:2px;animation:csPulse 1.4s ease-in-out infinite;}
+@keyframes csPulse{50%{opacity:.25;}}
+.cs-call{display:inline-flex;align-items:center;gap:10px;padding:13px 22px;border-radius:999px;border:0;cursor:pointer;text-decoration:none;font:inherit;font-size:15.5px;font-weight:700;color:var(--black);
+  background:linear-gradient(150deg,var(--gold-bright),var(--gold));box-shadow:0 10px 26px rgba(184,145,44,.38),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .2s cubic-bezier(.34,1.8,.64,1),box-shadow .2s;white-space:nowrap;}
+.cs-call:hover{transform:translateY(-1px) scale(1.02);}
+.cs-call:active{transform:scale(.98);}
+.cs-call[disabled]{opacity:.5;cursor:default;transform:none;}
+.cs-call svg{width:19px;height:19px;flex-shrink:0;}
+.cs-call b{font-weight:800;margin-left:2px;}
+.cs-strip.empty .cs-biz{font-size:20px;}
+
+.cs-grid{display:grid;grid-template-columns:196px minmax(0,1fr) 250px;gap:12px;align-items:stretch;}
+.cs-rail,.cs-objs{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:12px 10px;display:flex;flex-direction:column;gap:4px;}
+.cs-goal{font-size:12px;line-height:1.35;color:var(--text2);padding:2px 8px 12px;margin-bottom:6px;border-bottom:1px solid var(--line);}
+.cs-goal b{display:block;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-deep);margin-bottom:3px;}
+.cs-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
+.cs-steps button,.cs-detours button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 8px;border:0;border-radius:12px;background:none;font:inherit;font-size:14px;font-weight:650;color:var(--text2);text-align:left;cursor:pointer;transition:background .15s,color .15s;}
+.cs-steps button:hover,.cs-detours button:hover{background:var(--paper);color:var(--text);}
+.cs-steps i{flex:0 0 26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:800;border:1.5px solid var(--line);color:var(--text2);background:var(--white);}
+.cs-steps button.on{background:var(--gold-soft);color:var(--text);}
+.cs-steps button.on i{background:var(--black);border-color:var(--black);color:var(--gold-bright);}
+.cs-steps button.done i{background:var(--gold);border-color:var(--gold);color:var(--white);}
+.cs-steps button.paused{color:var(--text);}
+.cs-steps button.paused i{border-color:var(--gold);color:var(--gold-deep);}
+.cs-steps em{margin-left:auto;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-deep);}
+.cs-detours{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);}
+.cs-detours button{font-size:13px;font-weight:600;padding:7px 10px;}
+.cs-detours button::before{content:"↪";color:var(--gold-deep);}
+.cs-detours button.on{background:var(--gold-soft);color:var(--text);}
+.cs-rail-foot{margin-top:auto;padding-top:10px;display:flex;flex-direction:column;gap:4px;}
+.cs-mini-btn{border:1px solid var(--line);background:var(--white);border-radius:10px;padding:7px 10px;font:inherit;font-size:12.5px;font-weight:600;color:var(--text2);cursor:pointer;text-align:left;}
+.cs-mini-btn:hover{border-color:var(--gold-border);color:var(--text);}
+
+.cs-card{display:flex;flex-direction:column;min-width:0;background:var(--white);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);overflow:hidden;}
+.cs-card.is-obj{border-color:rgba(184,145,44,.55);box-shadow:0 0 0 3px rgba(232,196,104,.18),var(--shadow);}
+.cs-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 24px 4px;}
+.cs-card-t{min-width:0;}
+.cs-k{display:block;font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-deep);}
+.cs-card.is-obj .cs-k{color:#a2402d;}
+.cs-card-head h3{font-size:21px;font-weight:800;margin-top:2px;color:var(--text);}
+.cs-back{flex-shrink:0;display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:9px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;
+  background:var(--black);color:var(--white);box-shadow:0 6px 16px rgba(10,8,4,.18);}
+.cs-back:hover{background:#26262b;}
+.cs-back kbd,.cs-reply kbd{font:inherit;font-size:10.5px;font-weight:800;border-radius:6px;padding:1px 6px;}
+.cs-back kbd{background:rgba(255,255,255,.14);color:var(--gold-bright);}
+.cs-card-body{padding:6px 24px 14px;}
+.cs-say-label{font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--text2);margin:6px 0 8px;}
+.cs-say{border-left:4px solid var(--gold-bright);padding:2px 0 2px 18px;}
+.cs-say p{font-size:clamp(18px,1.05vw + 1.15vh,26px);line-height:1.42;font-weight:550;color:var(--text);margin:0 0 .5em;letter-spacing:-.005em;}
+.cs-say p:last-child{margin-bottom:0;}
+.cs-say p.cs-if{font-size:.84em;color:#3d3a33;}
+.cs-say p.cs-if b{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-deep);background:var(--gold-soft);border-radius:6px;padding:2px 7px;margin-right:9px;vertical-align:3px;}
+.cs-v{font-weight:700;background:linear-gradient(transparent 62%,rgba(232,196,104,.42) 62%);border-radius:2px;}
+.cs-blank{display:inline-block;font-size:.72em;font-weight:700;line-height:1.3;color:var(--gold-deep);border:1.5px dashed var(--gold);border-radius:7px;padding:0 6px;vertical-align:.12em;}
+.cs-tip{display:flex;gap:9px;align-items:flex-start;margin:14px 0 0;font-size:13.5px;line-height:1.45;color:var(--text2);}
+.cs-tip svg{flex:0 0 17px;height:17px;color:var(--gold);margin-top:1px;}
+.cs-open-opts{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px;margin-left:auto;}
+.cs-seg{display:inline-flex;background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:3px;}
+.cs-seg button{border:0;background:none;border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;font-weight:700;color:var(--text2);cursor:pointer;}
+.cs-seg button.on{background:var(--black);color:var(--gold-bright);}
+.cs-proof{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.08em;}
+.cs-proof select{font:inherit;font-size:13.5px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:var(--white);max-width:260px;}
+
+.cs-replies{border-top:1px solid var(--line);background:linear-gradient(180deg,#fbf9f4,#f7f4ec);padding:12px 16px 14px;}
+.cs-replies-label{font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--text2);margin:0 4px 8px;}
+.cs-reply-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.cs-reply-grid.four{grid-template-columns:repeat(2,minmax(0,1fr));}
+.cs-reply-grid.two{grid-template-columns:repeat(2,minmax(0,1fr));}
+.cs-reply{display:flex;align-items:center;gap:10px;min-height:52px;padding:9px 12px;border-radius:13px;border:1px solid var(--line);background:var(--white);font:inherit;text-align:left;cursor:pointer;
+  transition:transform .15s,box-shadow .15s,border-color .15s;}
+.cs-reply:hover{transform:translateY(-1px);border-color:var(--gold-border);box-shadow:0 6px 16px rgba(20,15,5,.08);}
+.cs-reply:active{transform:scale(.99);}
+.cs-reply kbd{flex-shrink:0;background:var(--paper);border:1px solid var(--line);color:var(--text2);}
+.cs-reply > span{display:flex;flex-direction:column;min-width:0;}
+.cs-reply b{font-size:14.5px;font-weight:700;color:var(--text);line-height:1.25;}
+.cs-reply em{font-style:normal;font-size:11.5px;font-weight:600;color:var(--text2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cs-reply.primary{background:var(--black);border-color:var(--black);}
+.cs-reply.primary b{color:var(--white);}
+.cs-reply.primary em{color:var(--gold-bright);}
+.cs-reply.primary kbd{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.14);color:var(--gold-bright);}
+.cs-reply.log{background:transparent;border-style:dashed;}
+.cs-reply.log em{color:#a2402d;}
+
+.cs-objs-head{font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-deep);padding:2px 8px 8px;}
+.cs-obj-list{display:flex;flex-direction:column;gap:5px;}
+.cs-obj{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:11px;border:1px solid transparent;background:var(--paper);font:inherit;font-size:14px;font-weight:650;color:var(--text);cursor:pointer;line-height:1.3;transition:border-color .15s,background .15s;}
+.cs-obj:hover{border-color:var(--gold-border);background:var(--white);}
+.cs-obj.on{background:var(--black);color:var(--white);border-color:var(--black);}
+.cs-objs .cs-mini-btn{margin-top:8px;}
+
+.cs-log{display:flex;align-items:center;gap:10px;background:var(--white);border:1px solid var(--line);border-radius:16px;padding:9px 10px;box-shadow:var(--shadow);}
+.cs-notes{flex:1 1 220px;min-width:0;display:flex;align-items:center;gap:8px;}
+.cs-notes span{font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--text2);padding-left:6px;}
+.cs-notes input{flex:1;min-width:0;padding:11px 13px;border:1px solid var(--line);border-radius:11px;background:var(--paper);font:inherit;font-size:14px;color:var(--text);}
+.cs-notes input:focus{outline:none;border-color:var(--gold);background:var(--white);box-shadow:0 0 0 3px var(--gold-soft);}
+.cs-outs{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
+.cs-out{padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:var(--white);font:inherit;font-size:13px;font-weight:650;color:var(--text);cursor:pointer;white-space:nowrap;transition:border-color .15s,transform .15s;}
+.cs-out:hover{border-color:var(--gold-border);transform:translateY(-1px);}
+.cs-out.gold{border:0;color:var(--black);font-weight:800;background:linear-gradient(150deg,var(--gold-bright),var(--gold));box-shadow:0 6px 16px rgba(184,145,44,.3);}
+.cs-out.ghost{color:var(--text2);border-style:dashed;}
+.cs-log.booked,.cs-log.cs-edbar{justify-content:space-between;}
+.cs-log.booked > span,.cs-log.cs-edbar > span{font-size:14px;color:var(--text2);padding-left:6px;}
+.cs-log.booked b,.cs-log.cs-edbar b{color:var(--text);margin-right:6px;}
+
+/* Book it: the closer's free times, their details */
+.cs-book{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--paper);display:flex;flex-direction:column;gap:10px;}
+.cs-closer{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text2);margin-right:4px;}
+.cs-closer select,.cs-other select,.cs-other input{font:inherit;font-size:14px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--white);}
+.cs-mini{font-size:12.5px;color:var(--text2);}
+.cs-times{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.cs-time{padding:9px 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--white);font:inherit;font-size:14px;font-weight:700;color:var(--text);cursor:pointer;transition:border-color .15s,background .15s;}
+.cs-time:hover{border-color:var(--gold);}
+.cs-time.on{background:var(--black);border-color:var(--black);color:var(--gold-bright);}
+.cs-time.other{border-style:dashed;color:var(--text2);font-weight:600;}
+.cs-time.other.on{background:var(--white);color:var(--text);border-color:var(--gold);}
+.cs-other{display:flex;gap:8px;flex-wrap:wrap;}
+.cs-warn,.cs-ok{margin:0;font-size:13px;font-weight:600;}
+.cs-warn{color:#a2402d;}
+.cs-ok{color:var(--success);}
+.cs-det{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.cs-det label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);}
+.cs-det input{font:inherit;font-size:14px;text-transform:none;letter-spacing:0;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--white);min-width:0;}
+.cs-det input:focus,.cs-box input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--gold-soft);}
+
+/* Lock it in: the sit rate numbers, a box beside each question */
+.cs-lock{margin-top:12px;display:flex;flex-direction:column;gap:8px;}
+.cs-lock-row{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:9px 12px;border:1px solid var(--line);border-radius:13px;background:var(--paper);}
+.cs-lock-row p{margin:0;font-size:15px;line-height:1.4;font-weight:550;color:var(--text);}
+.cs-box{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--text2);}
+.cs-box input{width:86px;font:inherit;font-size:15px;font-weight:700;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--white);text-align:right;}
+.cs-box.money input{width:110px;}
+.cs-box.text input{width:min(300px,30vw);text-align:left;font-weight:600;}
+.cs-pre,.cs-post{white-space:nowrap;}
+.cs-profit{font-size:14px;color:var(--text);background:var(--gold-soft);border:1px solid var(--gold-border);border-radius:12px;padding:9px 12px;}
+.cs-desc summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--text2);}
+.cs-desc pre{margin:6px 0 0;padding:10px 12px;border-radius:10px;background:var(--paper);border:1px solid var(--line);font:inherit;font-size:13px;line-height:1.5;white-space:pre-wrap;color:var(--text);}
+
+/* Invite accepted: tick them off */
+.cs-check{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;}
+.cs-check button{display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px;border:1px solid var(--line);border-radius:13px;background:var(--paper);font:inherit;font-size:15px;font-weight:650;color:var(--text);cursor:pointer;text-align:left;}
+.cs-check i{flex:0 0 24px;height:24px;border-radius:50%;border:2px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:13px;font-weight:800;color:var(--white);background:var(--white);}
+.cs-check button.on{background:rgba(63,125,85,.08);border-color:rgba(63,125,85,.35);}
+.cs-check button.on i{background:var(--success);border-color:var(--success);}
+
+/* Edit script */
+.cs-ed .cs-card-body{display:flex;flex-direction:column;gap:12px;padding-top:10px;}
+.cs-ed-f{display:flex;flex-direction:column;gap:6px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text2);}
+.cs-ed-f input,.cs-ed-f textarea,.cs-ed-f select{font:inherit;font-size:14.5px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:var(--white);}
+.cs-ed-f textarea{line-height:1.5;resize:vertical;}
+.cs-ed-help{margin:-4px 0 0;font-size:12px;color:var(--text2);line-height:1.45;}
+.cs-ed-reply{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;}
+.cs-ed-reply .cs-mini-btn{padding:7px 11px;}
+.cs.editing .cs-card{border-color:var(--gold);}
+
+/* Computers: the whole thing fits the window; only the card scrolls, and only if it really must. */
+@media (min-width:821px) and (min-height:560px){
+  #page-script.active{height:calc(100vh - 76px - var(--inbox-bar, 0px));display:flex;flex-direction:column;overflow:hidden;}
+  body.main-nav #page-script.active{height:calc(100vh - 78px - var(--inbox-bar, 0px));}
+  #page-script.active > *{flex-shrink:0;}
+  #page-script.active > #cs-root{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}
+  #page-script .cs{flex:1 1 auto;min-height:0;}
+  #page-script .cs-grid{flex:1 1 auto;min-height:0;}
+  #page-script .cs-card-body{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;}
+  #page-script .cs-rail,#page-script .cs-objs{min-height:0;overflow-y:auto;scrollbar-width:thin;}
+  /* Fit levels when the words don't fit (csFit adds f1..f4, each on top of the one before) */
+  #page-script .cs.f1 .cs-say p{font-size:clamp(17px,.9vw + 1vh,22px);}
+  #page-script .cs.f1 .cs-card-head{padding-top:12px;}
+  #page-script .cs.f2 .cs-say p{font-size:clamp(16px,.8vw + .8vh,20px);margin-bottom:.4em;}
+  #page-script .cs.f2 .cs-say-label{display:none;}
+  #page-script .cs.f2 .cs-card-body{padding-top:8px;}
+  #page-script .cs.f2 .cs-reply{min-height:44px;padding:7px 10px;}
+  #page-script .cs.f2 .cs-tip{margin-top:8px;}
+  #page-script .cs.f3 .cs-tip{display:none;}
+  #page-script .cs.f3 .cs-lock-row{padding:6px 10px;}
+  #page-script .cs.f3 .cs-book{padding:10px 12px;gap:8px;margin-top:10px;}
+  #page-script .cs.f3 .cs-lock{gap:6px;margin-top:8px;}
+  #page-script .cs.f3 .cs-lock-row p{font-size:14px;}
+  #page-script .cs.f3 .cs-time{padding:7px 12px;}
+  #page-script .cs.f3 .cs-det input{padding:6px 9px;}
+  #page-script .cs.f4 .cs-say p{font-size:15.5px;line-height:1.36;margin-bottom:.35em;}
+  #page-script .cs.f4 .cs-card-head h3{font-size:18px;}
+  #page-script .cs.f4 .cs-card-head .cs-k,#page-script .cs.f4 .cs-replies-label{display:none;}
+  #page-script .cs.f4 .cs-reply{min-height:40px;padding:6px 10px;}
+  #page-script .cs.f4 .cs-reply em{display:none;}
+  #page-script .cs.f4 .cs-card-body{padding-top:6px;}
+  #page-script .cs.f4 .cs-desc{display:none;}
+  #page-script .cs.f4 .cs-lock-row{padding:4px 10px;}
+  #page-script .cs.f4 .cs-box input{padding:5px 9px;}
+  #page-script .cs.f4 .cs-det label{font-size:10px;}
+  #page-script .cs.f4 .cs-profit{padding:6px 10px;font-size:13px;}
+}
+@media (min-width:821px) and (max-height:780px){
+  .cs-strip{padding:9px 12px 9px 18px;gap:14px;}
+  .cs-strip .cs-who{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:14px;align-items:baseline;}
+  .cs-strip .cs-eyebrow{grid-column:1 / -1;}
+  .cs-strip .cs-biz{font-size:20px;margin:0;}
+  .cs-strip .cs-sub{min-width:0;flex-wrap:nowrap;overflow:hidden;}
+  .cs-last{display:none;}
+  .cs-call{padding:10px 18px;font-size:14.5px;}
+  .cs-timer{padding:7px 10px;font-size:16px;}
+  .cs-grid{gap:10px;}
+  #page-script .cs{gap:10px;}
+  .cs-goal{display:none;}
+  .cs-steps button{padding:7px 8px;font-size:13.5px;}
+  .cs-steps i{flex-basis:24px;height:24px;}
+  .cs-obj{padding:7px 10px;font-size:13px;}
+  .cs-obj-list{gap:4px;}
+  .cs-card-head{padding:12px 20px 2px;}
+  .cs-card-body{padding:4px 20px 10px;}
+  .cs-card-head h3{font-size:19px;}
+  .cs-replies{padding:9px 12px 11px;}
+  .cs-reply{min-height:44px;padding:7px 10px;}
+  .cs-log{padding:7px 8px;}
+  .cs-notes input{padding:9px 12px;}
+  .cs-out{padding:9px 10px;}
+}
+/* Leave the Phone button's corner free */
+@media (min-width:821px){ #page-script .cs-log{margin-right:36px;} }
+@media (max-width:1240px) and (min-width:821px){
+  .cs-grid{grid-template-columns:170px minmax(0,1fr) 220px;}
+}
+@media (max-width:1060px) and (min-width:821px){ .cs-det{grid-template-columns:repeat(2,minmax(0,1fr));} }
+/* Narrower computers: the steps go along the top. */
+@media (max-width:1060px) and (min-width:821px){
+  .cs-grid{grid-template-columns:minmax(0,1fr) 210px;grid-template-rows:auto minmax(0,1fr);}
+  .cs-rail{grid-column:1 / -1;flex-direction:row;align-items:center;padding:6px 8px;overflow-x:auto;}
+  .cs-goal,.cs-detours{display:none;}
+  .cs-steps{flex-direction:row;gap:2px;}
+  .cs-steps button{white-space:nowrap;padding:6px 9px;}
+  .cs-rail-foot{margin:0 0 0 auto;padding:0;flex-direction:row;}
+  .cs-reply-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .cs-outs .cs-out{padding:9px 10px;font-size:12.5px;}
+}
+/* Phones: one column, the objections as chips under the card, the outcome buttons at the bottom. */
+@media (max-width:820px){
+  .cs-strip{flex-direction:column;align-items:stretch;gap:12px;padding:16px;}
+  .cs-biz{white-space:normal;}
+  .cs-callbox{justify-content:space-between;}
+  .cs-call{flex:1;justify-content:center;}
+  .cs-grid{grid-template-columns:minmax(0,1fr);}
+  .cs-rail{flex-direction:row;align-items:center;padding:6px;overflow-x:auto;}
+  .cs-goal,.cs-detours,.cs-rail-foot{display:none;}
+  .cs-steps{flex-direction:row;}
+  .cs-steps button{white-space:nowrap;padding:6px 9px;font-size:13px;}
+  .cs-steps i{flex-basis:22px;height:22px;font-size:11px;}
+  .cs-card-head{padding:14px 16px 2px;flex-direction:column;}
+  .cs-card-body{padding:6px 16px 14px;}
+  .cs-say p{font-size:19px;}
+  .cs-reply-grid,.cs-reply-grid.four{grid-template-columns:minmax(0,1fr);}
+  .cs-reply kbd{display:none;}
+  .cs-objs{order:3;}
+  .cs-obj-list{flex-direction:row;flex-wrap:wrap;}
+  .cs-obj{width:auto;font-size:13px;padding:8px 11px;}
+  .cs-log{flex-direction:column;align-items:stretch;}
+  .cs-notes{flex:0 0 auto;}
+  .cs-notes span{display:none;}
+  .cs-outs{justify-content:flex-start;}
+  .cs-outs .cs-out{flex:1 1 30%;}
+  .cs-det{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .cs-lock-row{flex-direction:column;align-items:flex-start;}
+  .cs-box.text input{width:100%;}
+  .cs-ed-reply{grid-template-columns:minmax(0,1fr) auto;}
+  .cs-ed-reply select{grid-column:1 / -1;grid-row:2;}
+}
+/* Dialler only logins (Thor, sql/168): no search bar - their three pages are all they get */
+body.dialler-only #cmd-bar{display:none !important;}

@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=563">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=563">
-<link rel="stylesheet" href="css/priorities.css?v=563">
-<link rel="stylesheet" href="css/fx.css?v=563">
+<link rel="stylesheet" href="css/style.css?v=564">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=564">
+<link rel="stylesheet" href="css/priorities.css?v=564">
+<link rel="stylesheet" href="css/fx.css?v=564">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -378,6 +378,7 @@
         <span>To Do</span>
       </button>
       <button class="nav-item nav-hidden" data-page="meeting" data-workspace="sales"><span>Meeting structure</span></button>
+      <button class="nav-item nav-hidden" data-page="script" data-workspace="sales"><span>Cold call script</span></button>
       <button class="nav-item nav-hidden" data-page="sit-rate" data-workspace="sales"><span>Meeting Sit Rate Process</span></button>
       <button class="nav-item nav-hidden" data-page="playbooks" data-workspace="sales">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
@@ -905,6 +906,11 @@
         </div>
       </div>
       <div id="tr-root"></div>
+    </section>
+
+    <!-- Sales → Script: the cold call script, built for using on a live call (Rocky, 9 Dec 2026) -->
+    <section class="page" id="page-script">
+      <div id="cs-root"></div>
     </section>
 
     <!-- Contacts -->
@@ -3037,18 +3043,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=563"></script>
-<script src="js/supabaseClient.js?v=563"></script>
-<script src="js/report-pdf.js?v=563"></script>
-<script src="js/plan-pdf.js?v=563"></script>
-<script src="js/workshop-pdf.js?v=563"></script>
-<script src="js/receipt-pdf.js?v=563"></script>
-<script src="js/welcome-pdf.js?v=563"></script>
-<script src="js/builtin-playbooks.js?v=563"></script>
-<script src="js/builtin-email-templates.js?v=563"></script>
-<script src="js/app.js?v=563"></script>
-<script src="js/meetings-tracker.js?v=563"></script>
-<script src="js/todo.js?v=563"></script>
-<script src="js/fx.js?v=563"></script>
+<script src="js/config.js?v=564"></script>
+<script src="js/supabaseClient.js?v=564"></script>
+<script src="js/report-pdf.js?v=564"></script>
+<script src="js/plan-pdf.js?v=564"></script>
+<script src="js/workshop-pdf.js?v=564"></script>
+<script src="js/receipt-pdf.js?v=564"></script>
+<script src="js/welcome-pdf.js?v=564"></script>
+<script src="js/builtin-playbooks.js?v=564"></script>
+<script src="js/builtin-email-templates.js?v=564"></script>
+<script src="js/app.js?v=564"></script>
+<script src="js/meetings-tracker.js?v=564"></script>
+<script src="js/todo.js?v=564"></script>
+<script src="js/fx.js?v=564"></script>
 </body>
 </html>

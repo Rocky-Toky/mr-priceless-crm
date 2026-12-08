@@ -7,7 +7,8 @@
 // set by the deploy workflow from the GOOGLE_SERVICE_ACCOUNT_JSON repo secret),
 // so nobody has to connect their own calendar.
 //
-//   Signed-in allowlisted user:
+//   Signed-in full-access team member (Dialler only logins, sql/168, may use every one of these
+//   except my_calendar and the nurture actions - DIALLER_ACTIONS):
 //     { action: "book", ... }            saves the meeting, then makes the events
 //     { action: "retry_calendar", meeting_id }  tries the calendar again after a failure
 //     { action: "reschedule", meeting_id, starts_at, reason, note }  moves the invite + buffer
@@ -187,10 +188,17 @@ async function makeEvents(admin: SupabaseClient, m: any, by: string) {
 const clean = (v: unknown, max = 200) => (v == null ? "" : String(v).trim().slice(0, max));
 async function allowlisted(admin: SupabaseClient, email: string) {
   if (!email) return false;
-  // Lead Follow Up only logins (allowlist.access = "leads") don't count.
+  // Full access only: Lead Follow Up only logins (allowlist.access = "leads") and anything else don't count.
   const { data } = await admin.from("allowlist").select("email, access").ilike("email", email).maybeSingle();
-  return !!data && data.access !== "leads";
+  return !!data && (data.access || "full") === "full";
 }
+// Dialler only logins (sql/168, e.g. Thor) aren't on the allowlist: they may book and look after meetings, nothing else.
+async function diallerUser(admin: SupabaseClient, email: string) {
+  if (!email) return false;
+  const { data } = await admin.from("dialler_users").select("email").ilike("email", email).maybeSingle();
+  return !!data;
+}
+const DIALLER_ACTIONS = new Set(["book", "retry_calendar", "reschedule", "cancel", "retry_ghl", "confirm", "resolve_flag", "log", "messages", "task"]);
 
 async function book(admin: SupabaseClient, b: any, caller: string) {
   const startsAt = new Date(b.starts_at);
@@ -215,7 +223,7 @@ async function book(admin: SupabaseClient, b: any, caller: string) {
     closer: clean(b.closer, 40),
     closer_email: closerEmail,
     setter: clean(b.setter, 40) || null,
-    setter_email: (await allowlisted(admin, setterEmail)) ? setterEmail : caller,
+    setter_email: (await allowlisted(admin, setterEmail)) || (await diallerUser(admin, setterEmail)) ? setterEmail : caller,
     starts_at: startsAt.toISOString(),
     description: clean(b.description, 4000) || null,
     booked_at: bookedAt.toISOString(),
@@ -930,7 +938,8 @@ Deno.serve(async (req: Request) => {
   const authed = createClient(SUPABASE_URL, ANON, { auth: { persistSession: false }, global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
   const { data: userData } = await authed.auth.getUser();
   const email = userData?.user?.email?.toLowerCase();
-  if (!email || !userData?.user?.email_confirmed_at || !(await allowlisted(admin, email))) return json({ error: "Unauthorized." }, 401);
+  if (!email || !userData?.user?.email_confirmed_at) return json({ error: "Unauthorized." }, 401);
+  if (!(await allowlisted(admin, email)) && !(DIALLER_ACTIONS.has(body.action) && (await diallerUser(admin, email)))) return json({ error: "Unauthorized." }, 401);
 
   if (body.action === "my_calendar") {
     try { return json(await myCalendar(email)); } catch (e) { return json({ ok: false, reason: "error", error: String((e as Error)?.message || e), events: [] }); }
