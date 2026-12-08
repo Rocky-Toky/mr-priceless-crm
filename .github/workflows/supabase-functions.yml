@@ -196,7 +196,7 @@ on:
         required: false
         default: ""
       check_meta_pages:
-        description: "Type yes to check which client Facebook Pages we can read leads from directly (counts only; details show in the CRM on Clients -> App usage)"
+        description: "Type yes to check which client Facebook Pages we can read leads from directly, or catchup to also pull in the last 30 days of Facebook leads the clients' apps missed (quiet - no new-lead texts; counts only)"
         required: false
         default: ""
       check_ads_live:
@@ -629,7 +629,7 @@ jobs:
       # Run by hand with check_meta_pages=yes: which client Pages we can read
       # leads from straight from Meta (taking GHL out). Counts only - public logs.
       - name: Check client Facebook Pages for leads
-        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.check_meta_pages == 'yes'
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && (inputs.check_meta_pages == 'yes' || inputs.check_meta_pages == 'catchup')
         run: |
           q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
           secret=$(q "select value from app_secrets where name = 'inbound_cron_secret'" | jq -r '.[0].value')
@@ -637,6 +637,16 @@ jobs:
           curl -sS -m 300 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/sync-meta-leads" \
             -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
             -H "x-cron-secret: $secret" --data '{"action":"client_check"}' | jq -c '{clients, pages, readable, not_readable, no_page, error}'
+          if [ "${{ inputs.check_meta_pages }}" = "catchup" ]; then
+            echo "Catching up on the last 30 days (leads older than 2 hours send no texts):"
+            for i in 1 2 3 4 5; do
+              r=$(curl -sS -m 150 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/sync-meta-leads" \
+                -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
+                -H "x-cron-secret: $secret" --data '{"action":"client_catchup","days":30}')
+              echo "$r" | jq -c '{saved, seen, errors, cut, error}'
+              if [ "$(echo "$r" | jq -r '.cut')" != "true" ] && [ "$(echo "$r" | jq -r '.saved // 0')" = "0" ]; then break; fi
+            done
+          fi
           echo "Per client (counts only):"
           q "select count(distinct client_id) as clients, count(*) filter (where can_read) as pages_readable, count(*) filter (where not can_read and page_id <> '') as pages_not_readable, count(*) filter (where page_id = '') as clients_no_page, sum(meta_leads_30d) filter (where can_read) as meta_leads_30d from client_meta_pages" | jq -c '.[0]'
           echo "Leads that came straight from Meta (not via GHL):"
