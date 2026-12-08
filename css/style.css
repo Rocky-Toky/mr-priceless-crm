@@ -8548,7 +8548,13 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 .clx-th{display:grid;grid-template-columns:var(--clx-cols);gap:16px;align-items:center;height:38px;padding:0 20px;background:#fafafa;border-bottom:1px solid #eee;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#6b7280;}
 .clx-th span:nth-child(4),.clx-th span:nth-child(5){text-align:right;}
 .clx-row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:var(--clx-cols);gap:16px;align-items:center;width:100%;min-height:64px;padding:10px 20px;border-top:1px solid #f2f2f2;cursor:pointer;transition:background .12s;}
-.clx-th + .clx-row{border-top:0;}
+.clx-th + .clx-row,.clx-grp + .clx-row{border-top:0;}
+/* By month: a heading per "Month N", newest first (Rocky, 8 Dec 2026). */
+.clx-grp{display:flex;align-items:baseline;gap:10px;padding:16px 20px 8px;border-top:1px solid #eee;background:#fff;}
+.clx-th + .clx-grp{border-top:0;padding-top:14px;}
+.clx-grp b{font-family:var(--font-display);font-size:14px;font-weight:700;color:#111;}
+.clx-grp span{font-size:12.5px;color:#9ca3af;font-weight:500;}
+.clx-grp.none b{color:#b45309;}
 .clx-row:hover{background:#fafafa;}
 .clx-row:focus-visible{outline:2px solid #111;outline-offset:-2px;}
 .clx-av{position:relative;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#f4f4f5;color:#111;font-family:var(--font-display);font-weight:700;font-size:14px;}
@@ -8582,6 +8588,7 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 .clx-row:hover .clx-go{color:#111;transform:translateX(2px);}
 @media (max-width:900px){
   .clx-th{display:none;}
+  .clx-grp{padding:14px 16px 6px;}
   .clx-row{grid-template-columns:36px minmax(0,1fr) auto 12px;grid-template-areas:"av name leads go" "av name rev go" "av needs needs go";gap:2px 12px;padding:12px 16px;}
   .clx-av{grid-area:av;align-self:start;}
   .clx-name{grid-area:name;align-self:center;}

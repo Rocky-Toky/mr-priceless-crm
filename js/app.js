@@ -812,13 +812,13 @@ function seedDemo(){
   ];
   const cl1 = uid(), cl2 = uid();
   state.clients = [
-    { id:cl1, name:"Kauri Property Group", notes:"Real estate. Wants weekly listing videos.", cost_per_lead:38, monthly_ad_spend:1250, meta_ad_account_id:"act_1234567890", report_email:"aroha@kauriproperty.co.nz", last_report_sent_at:new Date(Date.now()-86400e3*32).toISOString(), created_at:new Date(Date.now()-86400e3*60).toISOString(), updated_at:new Date().toISOString(),
+    { id:cl1, name:"Kauri Property Group", notes:"Real estate. Wants weekly listing videos.", cost_per_lead:38, monthly_ad_spend:1250, meta_ad_account_id:"act_1234567890", report_email:"aroha@kauriproperty.co.nz", last_report_sent_at:new Date(Date.now()-86400e3*32).toISOString(), created_at:new Date(Date.now()-86400e3*60).toISOString(), ad_start_date:new Date(Date.now()-86400e3*160).toISOString().slice(0,10), updated_at:new Date().toISOString(),
       services:"Meta Ads management, weekly listing video content, monthly performance report.",
       qualified_lead_structure:"Full name, phone number, and confirmed budget range. Must have viewed at least one listing page before enquiring.",
       key_contacts:"Aroha Ngata - Owner, final approval on everything. Reachable by phone, prefers calls over email.",
       renewal_date:new Date(Date.now()+86400e3*45).toISOString().slice(0,10),
       stage:"established", stage_changed_at:new Date(Date.now()-86400e3*20).toISOString() },
-    { id:cl2, name:"Summit Dental", notes:"Healthcare. Focused on Meta lead ads.", cost_per_lead:22, monthly_ad_spend:1250, meta_ad_account_id:"", report_email:"", last_report_sent_at:null, created_at:new Date(Date.now()-86400e3*40).toISOString(), updated_at:new Date().toISOString(),
+    { id:cl2, name:"Summit Dental", notes:"Healthcare. Focused on Meta lead ads.", cost_per_lead:22, monthly_ad_spend:1250, meta_ad_account_id:"", report_email:"", last_report_sent_at:null, created_at:new Date(Date.now()-86400e3*40).toISOString(), ad_start_date:new Date(Date.now()-86400e3*33).toISOString().slice(0,10), updated_at:new Date().toISOString(),
       services:"Meta Ads lead generation.",
       qualified_lead_structure:"Name and phone number, must live within 15km of the practice.",
       key_contacts:"Ben Whitfield - Practice manager, main point of contact.",
@@ -831,7 +831,7 @@ function seedDemo(){
       renewal_date:null,
       stage:"onboarding", stage_changed_at:new Date(Date.now()-86400e3*5).toISOString(),
       onboarding_progress:{ "0_0":true, "0_1":true, "0_2":true, "1_0":true } },
-    { id:uid(), name:"Reeve Builders", notes:"On the 10 quote guarantee - 4 of 10 delivered so far.", cost_per_lead:65, monthly_ad_spend:1250, meta_ad_account_id:"", report_email:"", last_report_sent_at:new Date(Date.now()-86400e3*5).toISOString(), created_at:new Date(Date.now()-86400e3*140).toISOString(), updated_at:new Date().toISOString(),
+    { id:uid(), name:"Reeve Builders", notes:"On the 10 quote guarantee - 4 of 10 delivered so far.", cost_per_lead:65, monthly_ad_spend:1250, meta_ad_account_id:"", report_email:"", last_report_sent_at:new Date(Date.now()-86400e3*5).toISOString(), created_at:new Date(Date.now()-86400e3*140).toISOString(), ad_start_date:new Date(Date.now()-86400e3*40).toISOString().slice(0,10), updated_at:new Date().toISOString(),
       services:"Meta Ads + SEO, quote guarantee.",
       qualified_lead_structure:"",
       key_contacts:"Marlon Reeve - Owner.",
@@ -5915,8 +5915,11 @@ function renderClients(){
    report, and whether leads are still flowing), a sparkline of their leads
    over the last 8 weeks, three key numbers and the one thing to do next.
    The ones that need you sort to the top. */
-let pfSort = (() => { try { return localStorage.getItem("mp_pf_sort") || "health"; } catch(e){ return "health"; } })();
-const PF_SORTS = [["health", "Needs you first"], ["review", "Next review"], ["leads", "Most leads"], ["retainer", "Biggest retainer"], ["name", "Name"], ["newest", "Newest"]];
+// Default: grouped by month with ads live, newest first (Rocky, 8 Dec 2026: "longest standing clients
+// sit at the end since they are lowest risk"). New key so everyone starts on it once.
+let pfSort = (() => { try { return localStorage.getItem("mp_clx_sort") || "month"; } catch(e){ return "month"; } })();
+const pfSaveSort = () => { try { localStorage.setItem("mp_clx_sort", pfSort); } catch(e){} };
+const PF_SORTS = [["month", "By month"], ["health", "Needs you first"], ["review", "Next review"], ["leads", "Most leads"], ["name", "Name"]];
 function pfLeadWeeks(c){
   const weeks = Array(8).fill(0), now = Date.now();
   state.clientLeads.forEach(l => {
@@ -5998,13 +6001,22 @@ function clxLeadsMonth(c){
   const ymNow = localDayStr().slice(0, 7);
   return state.clientLeads.filter(l => l.client_id === c.id && l.created_at && localDayStr(new Date(l.created_at)).slice(0, 7) === ymNow).length;
 }
-function clxRowHtml(c, h){
+// The date their ads went live (what "Month N" counts from), as YYYY-MM-DD, else "".
+function clxLiveDate(c){
+  const s = String(c.ad_start_date || (c.onboarding_progress || {}).live_at || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+}
+function clxRowHtml(c, h, byMonth){
   const stage = normalizeClientStage(c.stage);
   const leadsMonth = clxLeadsMonth(c);
   const deal = c.source_deal_id ? state.deals.find(d => d.id === c.source_deal_id) : null;
   const owner = ASSIGNEES[(c.onboarding_progress || {}).owner || deal?.assignee]?.label?.split(" ")[0] || "";
+  // Grouped by month the heading already says "Month N", so the tag says when their ads went live.
+  const live = clxLiveDate(c);
   const tag = stage === "quote_guarantee" && c.quote_target ? `Guarantee ${Number(c.quotes_sent || 0)}/${c.quote_target}`
-    : stage === "at_risk" ? "At risk" : clientMonthNumber(c) ? `Month ${clientMonthNumber(c)}` : (CLIENT_STAGE_MAP[stage]?.label || "Live");
+    : stage === "at_risk" ? "At risk"
+    : byMonth && live ? `Ads live ${localDateOnly(live).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: live.slice(0, 4) === localDayStr().slice(0, 4) ? undefined : "numeric" })}`
+    : clientMonthNumber(c) ? `Month ${clientMonthNumber(c)}` : (CLIENT_STAGE_MAP[stage]?.label || "Live");
   const tone = ["bad", "watch", "good"][h.tier];
   const shown = h.flags.slice(0, 2), more = h.flags.slice(2);
   const needs = h.flags.length
@@ -6072,10 +6084,10 @@ function renderClientPortfolio(){
     leads: (a, b) => clxLeadsMonth(b.c) - clxLeadsMonth(a.c) || leadsOf(b.c) - leadsOf(a.c),
     retainer: (a, b) => ((stClientMonthly(b.c) ?? clientRetainer(b.c)) || 0) - ((stClientMonthly(a.c) ?? clientRetainer(a.c)) || 0),
     name: (a, b) => (a.c.name || "").localeCompare(b.c.name || ""),
-    newest: (a, b) => (Date.parse(b.c.created_at) || 0) - (Date.parse(a.c.created_at) || 0),
     review: (a, b) => (clientReview(a.c)?.days ?? 9999) - (clientReview(b.c)?.days ?? 9999) || (a.c.name || "").localeCompare(b.c.name || ""),
   };
-  rows.sort(sorters[pfSort] || sorters.health);
+  const byMonth = pfSort === "month" || !sorters[pfSort];
+  rows.sort(sorters[byMonth ? "health" : pfSort]);
   const all = clients.map(c => pfHealth(c, avg));
   const needYou = all.filter(h => h.tier === 0).length;
   const mrr = clients.map(c => stClientMonthly(c) ?? clientRetainer(c)).filter(v => v != null).reduce((a, b) => a + b, 0);
@@ -6092,20 +6104,32 @@ function renderClientPortfolio(){
       <div class="clx-tools"><span class="clx-search-w"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="pf-search" class="clx-search" placeholder="Find a client" value="${escapeHtml(state.clientsGallerySearch || "")}" aria-label="Find a client"></span>${sortSel}</div>
       <div class="clx-chips">${needYou ? `<span class="clx-chip bad"><i></i>${needYou} need${needYou === 1 ? "s" : ""} you</span>` : ""}${reviewsSoon ? `<button type="button" class="clx-chip" data-clx-reviews>${reviewsSoon} review${reviewsSoon === 1 ? "" : "s"} this week</button>` : ""}${onb ? `<button type="button" class="clx-chip" data-clx-onb>${onb} being set up ›</button>` : ""}</div>
     </div>`;
+  // By month: one group per "Month N" (counted from their ads live date), newest first, so the
+  // longest-standing (lowest risk) clients sit at the end; worst problems first inside each month.
+  // No ads live date yet goes first - it needs setting.
+  let rowsHtml;
+  if (byMonth){
+    const groups = new Map();
+    rows.forEach(r => { const n = clientMonthNumber(r.c) || 0; if (!groups.has(n)) groups.set(n, []); groups.get(n).push(r); });
+    rowsHtml = [...groups.keys()].sort((a, b) => a - b).map(n => {
+      const g = groups.get(n);
+      return `<div class="clx-grp${n ? "" : " none"}"><b>${n ? `Month ${n}` : "Ads live date not set"}</b><span>${g.length} client${g.length === 1 ? "" : "s"}</span></div>${g.map(r => clxRowHtml(r.c, r.h, true)).join("")}`;
+    }).join("");
+  } else rowsHtml = rows.map(r => clxRowHtml(r.c, r.h)).join("");
   const body = !rows.length ? `<div class="cl-empty">${q ? `No clients match "${escapeHtml(state.clientsGallerySearch.trim())}".` : state.clients.length ? "Everyone's still being set up - they'll show here once they're live." : "No clients yet. Add your first client to get started."}</div>`
-    : `<div class="clx-list"><div class="clx-th" aria-hidden="true"><span></span><span>Client</span><span>Needs attention</span><span>Leads this month</span><span>Next review</span><span></span></div>${rows.map(r => clxRowHtml(r.c, r.h)).join("")}</div>`;
+    : `<div class="clx-list"><div class="clx-th" aria-hidden="true"><span></span><span>Client</span><span>Needs attention</span><span>Leads this month</span><span>Next review</span><span></span></div>${rowsHtml}</div>`;
   const focused = document.activeElement?.id === "pf-search";
   list.innerHTML = head + body;
   if (focused){ const s = $("#pf-search"); if (s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
   if (!list.dataset.pfWired){
     list.dataset.pfWired = "1";
     list.addEventListener("input", (e) => { if (e.target.id === "pf-search"){ state.clientsGallerySearch = e.target.value; renderClientPortfolio(); } });
-    list.addEventListener("change", (e) => { if (e.target.matches("[data-pf-sortsel]")){ pfSort = e.target.value; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} renderClientPortfolio(); } });
+    list.addEventListener("change", (e) => { if (e.target.matches("[data-pf-sortsel]")){ pfSort = e.target.value; pfSaveSort(); renderClientPortfolio(); } });
     list.addEventListener("click", (e) => {
-      if (e.target.closest("[data-clx-reviews]")){ pfSort = "review"; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} return renderClientPortfolio(); }
+      if (e.target.closest("[data-clx-reviews]")){ pfSort = "review"; pfSaveSort(); return renderClientPortfolio(); }
       if (e.target.closest("[data-clx-onb]")) return goPage("onboarding");
       const s = e.target.closest("[data-pf-sort]");
-      if (s){ pfSort = s.dataset.pfSort; try { localStorage.setItem("mp_pf_sort", pfSort); } catch(err){} return renderClientPortfolio(); }
+      if (s){ pfSort = s.dataset.pfSort; pfSaveSort(); return renderClientPortfolio(); }
       if (e.target.closest("[data-action]")) return;
       const card = e.target.closest("[data-pf-open]");
       if (card){ const b = document.createElement("button"); b.dataset.action = "view-client"; b.dataset.id = card.dataset.pfOpen; b.hidden = true; document.body.appendChild(b); b.click(); b.remove(); }
