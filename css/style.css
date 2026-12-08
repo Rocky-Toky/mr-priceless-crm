@@ -2990,6 +2990,7 @@ body.jv-open .jv-fab{display:none;}
    takes the space; Recent calls scrolls inside itself when it's open. */
 @media (min-width:821px) and (min-height:560px){
   #page-dialer.active{height:calc(100vh - 76px - var(--inbox-bar, 0px));display:flex;flex-direction:column;overflow:hidden;}
+  body.main-nav #page-dialer.active{height:calc(100vh - 78px - var(--inbox-bar, 0px));} /* main's padding is 30 + 48: no 2px page scroll */
   #page-dialer.active > *{flex-shrink:0;}
   /* Everything sizes off the window height so Up Now always fits whole. */
   #page-dialer .dl-header{margin-bottom:clamp(10px,2vh,20px);}

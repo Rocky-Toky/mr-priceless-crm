@@ -2138,7 +2138,7 @@ function setupNav(){
       acFabSync();
       syncPageGroup();
       mainNavRender();
-      requestAnimationFrame(dlFit);
+      dlFitSoon();
       empNavRender(); // lights up (or clears) the person picked in the Employees menu
       $$(".nav-dropdown.open").forEach(d => d.classList.remove("open"));
     });
@@ -4542,17 +4542,34 @@ let dialerLastAutoClaimedId = null;
 // render (and on resize) the Dialler checks whether the last button fits and,
 // if not, tightens step by step: 1 smaller counters, 2 no counters, 3 a
 // tighter Up Now card (no notes or extra lines), 4 smallest.
+// Fits = the last button's bottom is inside what's actually visible: the window, and every box around it that
+// cuts off or scrolls its content (the Dialler page itself stops ~50px above the window's bottom, so checking
+// only the window let buttons sit cut off in that gap - Rocky, 9 Dec 2026: "the cropping still sometimes
+// doesn't work").
 function dlFit(){
   const page = $("#page-dialer");
   if (!page || state.page !== "dialer" || !page.classList.contains("active")) return;
-  const fits = () => { const b = page.querySelectorAll(".dl-outcome"); if (!b.length) return true; const r = b[b.length - 1].getBoundingClientRect(); return r.bottom <= innerHeight - 6; };
+  const fits = () => {
+    const b = page.querySelectorAll(".dl-outcome"); if (!b.length) return true;
+    const last = b[b.length - 1], r = last.getBoundingClientRect();
+    let edge = innerHeight - 6;
+    for (let p = last.parentElement; p && p !== document.body; p = p.parentElement){
+      const cs = getComputedStyle(p);
+      if (cs.overflowY !== "visible") edge = Math.min(edge, p.getBoundingClientRect().bottom - 4);
+      if (p === page) break;
+    }
+    return r.bottom <= edge;
+  };
   page.dataset.fit = "0";
   if (innerWidth < 821) return; // phones and narrow windows scroll instead
   for (let lvl = 1; lvl <= 4 && !fits(); lvl++) page.dataset.fit = String(lvl);
 }
+// Check again once things have settled: the page's fade-in, late fonts, the Phone sign-in nudge.
+function dlFitSoon(){ requestAnimationFrame(dlFit); clearTimeout(dlFitSoon.t); dlFitSoon.t = setTimeout(dlFit, 800); }
 addEventListener("resize", () => { clearTimeout(dlFit.t); dlFit.t = setTimeout(dlFit, 120); });
+try { document.fonts?.ready?.then(() => dlFit()); } catch(e){}
 function renderDialer(){
-  requestAnimationFrame(dlFit);
+  dlFitSoon();
   renderDialerFilters();
   // Registering here (rather than only when a call is placed) means a
   // prospect calling back can actually reach whoever has the Dialer open -
@@ -5219,7 +5236,7 @@ function acFabSync(){
   fab.title = acReady ? "Aircall phone (signed in)" : "Aircall phone - sign in to make and take calls";
   // On the Dialler: say so when the phone isn't signed in, since then calls to the Aircall number can't ring here.
   const nudge = $("#dl-ac-nudge");
-  if (nudge) nudge.hidden = acReady || !acWs || (IS_CONFIGURED && !state.user);
+  if (nudge){ const hide = acReady || !acWs || (IS_CONFIGURED && !state.user); if (nudge.hidden !== hide){ nudge.hidden = hide; if (state.page === "dialer") dlFitSoon(); } }
 }
 function acShow(open){
   const p = $("#ac-panel");
