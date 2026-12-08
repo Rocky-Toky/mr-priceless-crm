@@ -2045,7 +2045,7 @@ function mainNavRender(){
     try {
       // Only Today and Plastering leads show a number (Rocky, 14 Nov 2026).
       if (key !== "today" && key !== "plastering") return 0;
-      if (key === "today") return todayMine().filter(x => x.tone !== "ok").length;
+      if (key === "today") return tdListOff() ? 0 : todayMine().filter(x => x.tone !== "ok").length;
       if (key === "leads") return state.clientLeads.filter(l => lqDue(l) && !lqWithClient(l)).length;
       if (key === "plastering") return plNewCount();
       if (key === "ads") return Number($("#nav-ads-count")?.textContent) || 0;
@@ -8053,6 +8053,7 @@ function obhCardHtml(c, { ls, op }){
     <div class="obh-card-top">
       <div class="obh-ringwrap">${onbRingSvg(op.pct, 46, 5)}<b>${op.pct}%</b></div>
       <div class="obh-id"><b>${escapeHtml(c.name)}</b><small>Day ${ls.daysIn + 1}${a ? ` · ${escapeHtml(a.label)}` : ""}</small></div>
+      ${onbPicked(c) ? `<span class="obh-plat">${onbPlats(c).map(k => `<i class="obh-plat-i ${k}" title="${PF_PLAT[k][0]} ads">${PF_PLAT[k][1]}</i>`).join("")}</span>` : ""}
     </div>
     ${void vchip, void ready, ""}
   </article>`;
@@ -9139,6 +9140,25 @@ function setupNurture(){
 /* ───────── Auto-create a Client (Onboarding) when a deal wins ───────── */
 // The business a deal is for: the linked contact's company, else the part
 // after " - " in "Person - Business", else the deal title before " - ".
+// The business part of a deal title ("Zeta Roofing - Retainer" -> "Zeta Roofing").
+const dealTitleName = (t) => String(t || "").split(" - ")[0].trim();
+// The new name for a deal's client card after the deal was saved, or "" for no change:
+// the deal's title was renamed -> the new title's name; a card still being set up (made from the deal)
+// -> whatever name the deal gives now, so a rename made before this fix comes through on the next save.
+function dealNameForClient(deal, titleBefore, c){
+  if (!c || !deal) return "";
+  const cur = String(c.name || "").trim();
+  let nm = "";
+  if (dealTitleName(deal.title) !== dealTitleName(titleBefore)) nm = dealTitleName(deal.title);
+  else if (inOnboardingSection(c)) nm = dealBusinessName(deal);
+  return nm && nm !== cur ? nm : "";
+}
+// Renaming a client renames its deal too, when the deal's title carried the old name.
+function clientNameToDealTitle(c, oldName, newName){
+  const d = c?.source_deal_id ? state.deals.find(x => x.id === c.source_deal_id) : null;
+  if (!d || !newName || oldName === newName || dealTitleName(d.title) !== String(oldName || "").trim()) return null;
+  return { deal: d, title: newName + String(d.title).slice(String(d.title).split(" - ")[0].length) };
+}
 function dealBusinessName(deal){
   const contact = deal.contact_id ? state.contacts.find(c => c.id === deal.contact_id) : null;
   const fromContactName = (deal.contact_name || "").split(" - ")[1];
@@ -14828,6 +14848,10 @@ function tdRowHtml(x, ticked){
     <div class="tdl-acts">${ticked ? `<button type="button" class="td-btn" data-td-untick="${id}">Undo</button>` : acts}</div>
   </li>`;
 }
+// The Low priority tasks list is off Today for now (Rocky, 8 Dec 2026: "just remove the low priority task
+// thing altogether for now"), with the Today menu badge and the "N things left" line that count it.
+// The code stays - return false to bring it back.
+function tdListOff(){ return true; }
 function renderToday(){
   const root = $("#today-root");
   if (!root) return;
@@ -14852,7 +14876,7 @@ function renderToday(){
   }
   root.querySelector(".td-date").textContent = dateLine;
   root.querySelector(".td-hero h2").textContent = `${hello}${first ? `, ${first}` : ""}`;
-  root.querySelector(".td-sum").innerHTML = urgent ? `<b>${urgent}</b> thing${urgent === 1 ? "" : "s"} left to tick off${done ? ` · <b>${done}</b> done` : ""}` : (done ? `All done - <b>${done}</b> ticked off today` : "You're all caught up.");
+  root.querySelector(".td-sum").innerHTML = tdListOff() ? "" : urgent ? `<b>${urgent}</b> thing${urgent === 1 ? "" : "s"} left to tick off${done ? ` · <b>${done}</b> done` : ""}` : (done ? `All done - <b>${done}</b> ticked off today` : "You're all caught up.");
   // Meetings, not tasks, in the banner (Rocky, 2 Dec 2026): to go, and done once a meeting's time has passed.
   { const nowMs = Date.now(), todayStr = nzDayStr(new Date()), ms = tdSchedule().filter(x => nzDayStr(new Date(x.t)) === todayStr);
     const mDone = ms.filter(x => x.t + 15 * 60e3 <= nowMs).length;
@@ -14861,7 +14885,7 @@ function renderToday(){
   void pct;
   // Folded to one line by default - it's low priority now (Rocky, 1 Dec 2026); the arrow opens it.
   const tdlOpen = (() => { try { return localStorage.getItem("mp_tdl_open") === "1"; } catch { return false; } })();
-  root.querySelector(".tdx-list").innerHTML = open.length || doneList.length ? `<section class="tdl${tdlOpen ? "" : " shut"}">
+  root.querySelector(".tdx-list").innerHTML = tdListOff() ? "" : open.length || doneList.length ? `<section class="tdl${tdlOpen ? "" : " shut"}">
       <header class="tdl-head" data-tdl-toggle role="button" tabindex="0" aria-expanded="${tdlOpen}"><div><h3>Low priority tasks <span class="tdl-count">${open.length}</span></h3><p>${open.length ? "Tick each one off as you go." : "Everything's ticked off for today. Nice work."}</p></div>
         <button type="button" class="tdl-prog"${doneList.length ? ` data-td-showdone title="See what you've ticked off today - undo any by mistake"` : " disabled"}><b>${done}<small>/${total}</small></b><span class="tdl-bar"><i style="width:${Math.round(pct * 100)}%"></i></span>${doneList.length ? `<em>See done ›</em>` : ""}</button>
         <span class="tdl-chev" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></header>
@@ -23865,6 +23889,7 @@ function setupModals(){
     };
     if (!row.title) return;
     const stageBefore = id ? state.deals.find(d => d.id === id)?.stage : null;
+    const titleBefore = id ? state.deals.find(d => d.id === id)?.title || "" : "";
     // A stage the picker doesn't list must never save as blank - a blank stage hides the deal from every column.
     if (!row.stage) row.stage = stageBefore || "new_lead";
     if (row.contract_type === "adhoc" && row.stage === "closed_won") row.stage = ADHOC_STAGE;
@@ -23895,6 +23920,9 @@ function setupModals(){
         if (row.commission_invoice_date) cRow.renewal_date = row.commission_invoice_date;
         await DataLayer.update("clients", linkedClient.id, cRow);
       }
+      // One name everywhere (Rocky, 8 Dec 2026: renamed a deal and its Onboarding card kept the old name).
+      const nm = dealNameForClient(deal, titleBefore, linkedClient);
+      if (linkedClient && nm) await DataLayer.update("clients", linkedClient.id, { name: nm, updated_at: new Date().toISOString() });
     }
     closeModal("deal-modal");
     if (needBook && deal) openBookForDeal(state.deals.find(d => d.id === deal.id) || deal);
@@ -23993,6 +24021,7 @@ function setupModals(){
     e.preventDefault();
     const id = $("#client-form-id").value;
     const existing = id ? state.clients.find(x => x.id === id) : null;
+    const existingName = existing?.name || "";
     const stage = $("#client-stage").value || "onboarding";
     const row = {
       name: $("#client-name").value.trim(),
@@ -24024,6 +24053,8 @@ function setupModals(){
     if (enteredOnboarding && savedId) openWelcomePack(savedId);
     if (row.meta_ad_account_id && row.meta_ad_account_id !== (existing?.meta_ad_account_id || "")) autoSyncAds(savedId);
     if (existing && row.ad_start_date !== (existing.ad_start_date || null)) await syncDealAdsLive(existing, row.ad_start_date);
+    const ren = existing && clientNameToDealTitle({ ...existing }, existingName, row.name);
+    if (ren){ await DataLayer.update("deals", ren.deal.id, { title: ren.title, updated_at: new Date().toISOString() }); if (IS_CONFIGURED) renderAll(); }
   });
 
   $("#client-info-form")?.addEventListener("submit", async (e) => {

@@ -256,12 +256,26 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
   const { data: pages } = await admin.from("client_meta_pages").select("client_id, page_id, checked_at").eq("can_read", true).neq("page_id", "");
   if (!pages?.length) return { pages: 0 };
   const mine = await pageList(t);
-  const since = Math.floor((Date.now() - lookbackMs) / 1000);
+  // No lead missed (Rocky, 8 Dec 2026: "ensure no leads get lost from now on"): each Page is read from the
+  // last time it was read OK (client_meta_page_sync, sql/166), less an hour, so a Page that stopped working
+  // for a while catches up once it's back - at least the last 3 days, at most 30. A Page read for the first
+  // time only gets the last 3 days, never older leads.
+  const { data: okRows } = await admin.from("client_meta_page_sync").select("client_id, page_id, last_ok_at");
+  const lastOk = new Map<string, number>((okRows || []).map((r: any) => [r.client_id + "|" + r.page_id, new Date(r.last_ok_at).getTime()]));
+  const sinceFor = (clientId: string, pid: string) => {
+    const ok = lastOk.get(clientId + "|" + pid);
+    const from = lookbackMs === CLIENT_LOOKBACK_MS && ok ? Math.max(started - 30 * 86400e3, Math.min(started - lookbackMs, ok - 3600e3)) : started - lookbackMs;
+    return Math.floor(from / 1000);
+  };
   let saved = 0, seen = 0, errors = 0, cut = false;
   const byClient = new Map<string, string[]>();
   for (const p of pages) byClient.set(p.client_id, [...(byClient.get(p.client_id) || []), p.page_id]);
-  for (const [clientId, pageIds] of byClient) {
+  // The ones read longest ago go first, so a run that runs out of time never leaves the same clients out.
+  const staleness = (clientId: string, pids: string[]) => Math.min(...pids.map(pid => lastOk.get(clientId + "|" + pid) || 0));
+  const order = [...byClient].sort((a, b) => staleness(a[0], a[1]) - staleness(b[0], b[1]));
+  for (const [clientId, pageIds] of order) {
     if (Date.now() - started > 90e3) { cut = true; break; }
+    const okPages: string[] = [];
     const { data: have } = await admin.from("client_leads").select("external_lead_id, phone, email")
       .eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400e3).toISOString()).limit(5000);
     const ext = new Set((have || []).map((r: any) => r.external_lead_id));
@@ -270,13 +284,14 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
     const rows: any[] = [];
     for (const pid of pageIds) {
       const pt = mine.find(m => m.id === pid)?.token || t;
+      const since = sinceFor(clientId, pid);
       try {
         const forms = await graphAll(`${pid}/leadgen_forms`, { fields: "id,name", limit: "100" }, pt, 3);
         for (const f of forms) {
           const leads = await graphAll(`${f.id}/leads`, {
             fields: "id,created_time,field_data,ad_id,ad_name,campaign_name,form_id",
             filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]), limit: "100",
-          }, pt, 5);
+          }, pt, 20);
           for (const l of leads) {
             seen++;
             const row = clientLeadRow(l, clientId, f.name);
@@ -288,15 +303,23 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
             rows.push(row);
           }
         }
+        okPages.push(pid);
       } catch (e) {
         errors++;
         await admin.from("client_meta_pages").update({ error: String((e as any)?.message || e).slice(0, 200) }).eq("client_id", clientId).eq("page_id", pid);
       }
     }
+    let stored = true;
     if (rows.length) {
       const { error } = await admin.from("client_leads").insert(rows);
-      if (error) { errors++; console.log("couldn't save client leads: " + error.message.slice(0, 120)); }
+      if (error) { errors++; stored = false; console.log("couldn't save client leads: " + error.message.slice(0, 120)); }
       else saved += rows.length;
+    }
+    // Only a Page whose leads were all read and saved moves on; anything else is read again next time.
+    if (stored && okPages.length && lookbackMs === CLIENT_LOOKBACK_MS) {
+      const at = new Date(started).toISOString();
+      const { error } = await admin.from("client_meta_page_sync").upsert(okPages.map(pid => ({ client_id: clientId, page_id: pid, last_ok_at: at })), { onConflict: "client_id,page_id" });
+      if (error) console.log("couldn't note the page sync time: " + error.message.slice(0, 120));
     }
   }
   // Once a day: re-check every client's Pages (new Pages, lost access, Meta vs CRM counts).

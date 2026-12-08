@@ -5378,6 +5378,7 @@ body.leads-only .page-tabs{display:none !important;}
 .td-date{margin:0;font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text2);}
 .td-head h2{margin:6px 0 4px;font-family:var(--font-display);font-size:38px;font-weight:800;letter-spacing:-.025em;line-height:1.05;color:var(--black);}
 .td-sum{margin:0;font-size:16px;color:var(--text2);}
+.td-sum:empty{display:none;}
 .td-sum b{color:var(--black);font-size:18px;}
 .td-who{display:inline-flex;gap:2px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--white);}
 .td-who button{font:inherit;font-size:14px;font-weight:700;border:0;background:none;color:var(--text);padding:8px 16px;border-radius:999px;cursor:pointer;}
@@ -7257,6 +7258,11 @@ body.page-entering #page-today .tdx-cards .tdx-card:nth-child(n+4){animation-del
 .obh-id{min-width:0;display:flex;flex-direction:column;}
 .obh-id b{font-size:15px;font-weight:800;color:var(--black);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .obh-id small{font-size:12.5px;color:var(--text2);}
+/* Meta / Google, once picked on their checklist (Rocky, 8 Dec 2026). */
+.obh-plat{margin-left:auto;display:flex;gap:5px;flex-shrink:0;align-self:flex-start;}
+.obh-plat-i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#fff;border:1px solid #e8e8e8;box-shadow:0 1px 2px rgba(0,0,0,.06);}
+.obh-plat-i svg{width:15px;height:15px;}
+.obh-plat-i.meta{color:#0866ff;}
 .obh-next{margin:0;font-size:13px;line-height:1.4;color:var(--text);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
 .obh-next small{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--pc);margin-bottom:2px;}
 .obh-finish{align-self:flex-start;}
