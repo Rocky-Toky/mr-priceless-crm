@@ -5421,6 +5421,7 @@ function mapImportRows(rows){
   if (!rows.length) return [];
   const headers = rows[0].map(h => String(h||"").trim().toLowerCase());
   const findCol = (...names) => headers.findIndex(h => names.some(n => h === n || h.includes(n)));
+  importRegionList = null; // rebuilt for each import, with the cities on file now
   const nameIdx = findCol("name","full name","contact");
   const phoneIdx = findCol("phone","mobile","number","tel","cell");
   const companyIdx = findCol("company","organisation","organization","business");
@@ -5456,8 +5457,18 @@ function mapImportRows(rows){
     email: emailIdx>-1 ? String(r[emailIdx]||"").trim() : "",
     website: websiteIdx>-1 ? String(r[websiteIdx]||"").trim() : "",
     google_rating: combineRating(ratingIdx>-1 ? r[ratingIdx] : "", reviewsIdx>-1 ? r[reviewsIdx] : ""),
-    listRegion: importRegionFrom(cityIdx>-1 ? r[cityIdx] : "") || importRegionFrom(addressIdx>-1 ? r[addressIdx] : ""),
+    listRegion: importRegionFrom(cityIdx>-1 ? r[cityIdx] : "") || importRegionFrom(addressIdx>-1 ? r[addressIdx] : "") || importNewCity(cityIdx>-1 ? r[cityIdx] : ""),
   })).filter(p => p.name || p.phone);
+}
+// A city in the City column we don't have yet becomes a new region as it is
+// (Rocky, 8 Dec 2026: "if its a city you dont have yet the CRM should just add
+// it"), tidied: postcode dropped, ALL CAPS / lower case made Title Case.
+// Anything that looks like an address (commas, a street number) is left out.
+function importNewCity(raw){
+  let t = String(raw || "").replace(/\s+/g, " ").trim().replace(/\s+\d{3,5}$/, "").trim();
+  if (!t || t.length > 40 || /[,\d@/]/.test(t)) return "";
+  if (t === t.toUpperCase() || t === t.toLowerCase()) t = t.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+  return t;
 }
 // Finds one of our Dialler regions in a city / suburb / address cell: an exact
 // name first, else the longest region name that appears in the text as whole
@@ -5469,15 +5480,18 @@ function importRegionFrom(raw){
   if (!t) return "";
   if (!importRegionList){
     const m = new Map();
-    ALL_REGIONS.forEach(r => m.set(r.toLowerCase(), r));
-    Object.entries(IMPORT_REGION_ALIASES).forEach(([k, v]) => { if (ALL_REGIONS.includes(v)) m.set(k, v); });
-    importRegionList = [...m.entries()].sort((a, b) => b[0].length - a[0].length);
+    // Cities already added by earlier imports count too, so the same spelling is reused.
+    // (those only match a whole City cell, never inside an address)
+    (state.prospects || []).forEach(p => { const r = String(p.region || "").trim(); if (r) m.set(r.toLowerCase(), [r, false]); });
+    ALL_REGIONS.forEach(r => m.set(r.toLowerCase(), [r, true]));
+    Object.entries(IMPORT_REGION_ALIASES).forEach(([k, v]) => { if (ALL_REGIONS.includes(v)) m.set(k, [v, true]); });
+    importRegionList = [...m.entries()].map(([k, [v, built]]) => [k, v, built]).sort((a, b) => b[0].length - a[0].length);
   }
   const exact = importRegionList.find(([k]) => k === t);
   if (exact) return exact[1];
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // Short state codes (WA, SA...) only count as the whole cell, never inside an address.
-  const hit = importRegionList.find(([k]) => k.length > 3 && new RegExp(`(^|[^a-zāēīōū])${esc(k)}($|[^a-zāēīōū])`).test(t));
+  const hit = importRegionList.find(([k, , built]) => built && k.length > 3 && new RegExp(`(^|[^a-zāēīōū])${esc(k)}($|[^a-zāēīōū])`).test(t));
   return hit ? hit[1] : "";
 }
 const digitsOnly = (s) => (s||"").replace(/\D/g,"");
@@ -5526,7 +5540,12 @@ async function importProspectRows(prospects){
     // form does, so numbers came in exactly as scraped (e.g. "021 555 0111")
     // and only got a country code guessed at call time - normalize to E.164
     // right away instead, so what's on file is what actually gets dialed.
-    p.phone = toE164(p.phone, countryCodeForRegion(p.region));
+    // A city added by the import (not one of ours) has no country yet: an
+    // Australian-looking number (+61 / 04xx xxx xxx) is AU, anything else NZ.
+    const known = NZ_REGIONS.includes(p.region) || AU_REGIONS.includes(p.region);
+    const d0 = digitsOnly(p.phone);
+    const cc = known ? countryCodeForRegion(p.region) : (/^61/.test(d0) || /^04\d{8}$/.test(d0) ? "61" : "64");
+    p.phone = toE164(p.phone, cc);
     const phoneDigits = digitsOnly(p.phone);
     const nameKey = (p.company || p.name || "").trim().toLowerCase();
     const match = (phoneDigits && byPhone.get(phoneDigits)) || (nameKey && byName.get(nameKey));
@@ -5602,7 +5621,7 @@ function importDetailsSync(){
   const wrap = $("#import-details-fallback-field");
   if (wrap) wrap.hidden = !(fromList && left);
   const lab = $("#import-details-fallback-label");
-  if (lab) lab.textContent = `${left} with no city we know - put them in`;
+  if (lab) lab.textContent = `${left} with no city on the list - put them in`;
 }
 function setupProspectFileImport(btnId, inputId){
   const input = $(inputId);
@@ -13085,7 +13104,7 @@ function renderTerritory(){
     }).join("")}</div></section>`).join("")}</div>`;
   } else {
     body = `<div class="tr-gridwrap${focus ? ` f-${focus}` : ""}"><table class="tr-grid"><thead><tr><th class="tr-corner">Region</th>${industries.map(i => `<th><span>${escapeHtml(i || "No industry")}</span></th>`).join("")}</tr></thead>
-      <tbody>${regions.map((r, ix) => (country === "NZ" && ix === TR_NI_CITIES.length && ix < regions.length ? `<tr class="tr-div"><th colspan="${industries.length + 1}">South Island &amp; other</th></tr>` : "")
+      <tbody>${regions.map((r, ix) => (country === "NZ" && ix === TR_NI_CITIES.length && ix < regions.length ? `<tr class="tr-div"><th colspan="${industries.length + 1}">Other places</th></tr>` : "")
         + `<tr><th>${escapeHtml(r || "Region not set")}</th>${industries.map(i => trCellHtml(byKey.get(trKey(r, i)), r, i)).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   root.innerHTML = head + `<div class="tr-legend"><span class="s-hot"></span>This month<span class="s-hit"></span>1-6 months<span class="s-ready"></span>Ready again (6+ months)<span class="s-fresh"></span>Not started</div>`
