@@ -500,7 +500,7 @@ const ONBOARDING_SECTIONS = [
     { key: "good_lead_1", text: "Ask what they consider a job they're happy to quote for.", answerable: true, fieldLabel: "What Counts As A Good Lead" },
     { key: "good_lead_3", text: "Confirm their average job value.", answerable: true, fieldLabel: "Average Job Value" },
     { key: "good_lead_5", text: "Confirm how far out from their base they're willing to quote.", answerable: true, fieldLabel: "Service Radius" },
-    { key: "good_lead_margin", text: "Ask roughly what margin they make on a typical job, after materials and labour.", answerable: true, fieldLabel: "Rough Margin", targetField: "margin" },
+    { key: "good_lead_margin", text: "Ask roughly what margin they make on a typical job, after materials and labour.", answerable: true, fieldLabel: "Rough Margin (optional)", targetField: "margin", optional: true },
   ]},
   { section: "Meta Access", items: [
     { key: "meta_partner_access", plat: "meta", text: "Get full partner access on their Meta ad account." },
@@ -553,7 +553,22 @@ const ONBOARDING_STEPS = ONBOARDING_SECTIONS.flatMap((s) => s.items.map((item) =
   targetField: item.targetField || null,
   video: item.video || null,
   plat: item.plat || null,
+  optional: Boolean(item.optional),
 })));
+// What has to be filled in before a client can go Live (Rocky, 8 Dec 2026: "make it so it doesn't allow me to
+// drag it into live unless every non optional field is filled"): which ads we run, and every box on their
+// checklist for their platform except optional ones (Rough margin) and the ads live date (going Live sets it).
+const ONB_FIELD_NAMES = { website: "Their website", phone: "Their phone number", email: "Their email", meta_ad_account_id: "Meta ad account ID" };
+function onbMissing(c){
+  const miss = [];
+  if (!onbPicked(c)) miss.push({ key: "plat", label: "Meta, Google or both", phase: 0 });
+  onbStepsFor(c).forEach(s => {
+    if (s.optional || !(s.derivedFrom || s.answerable) || s.derivedFrom === "ad_start_date" || onbStepDone(c, s)) return;
+    const phase = Math.max(0, ONB_PHASES.findIndex(p => p.sections.includes(s.section)));
+    miss.push({ key: s.key, label: s.derivedFrom ? ONB_FIELD_NAMES[s.derivedFrom] || s.derivedFrom : String(s.fieldLabel || s.key).toLowerCase().replace(/^\w/, x => x.toUpperCase()), phase });
+  });
+  return miss;
+}
 // Meta, Google or both (Rocky, 4 Dec 2026: "select whether they are a Meta or Google Ads client or both -
 // then the onboarding things we fill out will be based on what we select"). Saved as clients.ad_platforms;
 // until it's picked every step shows.
@@ -2043,8 +2058,10 @@ function mainNavRender(){
   const cur = mainSectionOf(state.page)?.key;
   const count = (key) => {
     try {
-      // Only Today and Plastering leads show a number (Rocky, 14 Nov 2026).
-      if (key !== "today" && key !== "plastering") return 0;
+      // Only Today, Onboarding and Plastering leads show a number (Rocky, 14 Nov 2026; Onboarding added
+      // 8 Dec 2026: "add the number notification thing on the nav bar for onboarding" = clients being set up).
+      if (key !== "today" && key !== "plastering" && key !== "onboarding") return 0;
+      if (key === "onboarding") return state.clients.filter(inOnboardingSection).length;
       if (key === "today") return tdListOff() ? 0 : todayMine().filter(x => x.tone !== "ok").length;
       if (key === "leads") return state.clientLeads.filter(l => lqDue(l) && !lqWithClient(l)).length;
       if (key === "plastering") return plNewCount();
@@ -7881,6 +7898,16 @@ async function moveOnbStage(c, stageKey){
 // The step after onboarding: the quote guarantee if they're on one, otherwise Month 1.
 function postOnboardingStage(c){ return c.quote_target ? "quote_guarantee" : "live"; }
 async function finishOnboarding(c){
+  // Not until every box that matters is filled: open their checklist on the first empty one, boxes in red.
+  const miss = onbMissing(c);
+  if (miss.length){
+    state.onbMissShow = c.id;
+    state.onbPhaseSel = { ...(state.onbPhaseSel || {}), [c.id]: miss[0].phase };
+    if (state.onbOpenId === c.id) renderOnbModal(); else openOnbModal(c.id);
+    if (state.page === "clients" && state.selectedClientId === c.id) renderClients();
+    rcToast(`${c.name} can't go Live yet - fill in the ${miss.length === 1 ? "box" : `${miss.length} boxes`} in red first`);
+    return;
+  }
   const next = postOnboardingStage(c);
   if (!confirm(`Move ${c.name} to Live? They'll come off Onboarding and onto the Clients board${next === "live" ? "" : ` (on their ${CLIENT_STAGE_MAP[next].label})`}.${c.ad_start_date ? "" : " Their ads start date will be set to today."}`)) return;
   const now = new Date().toISOString();
@@ -8174,11 +8201,11 @@ function onbVideoStepHtml(c, s){
     </div>
   </div>`;
 }
-function onbPlatPickHtml(c){
+function onbPlatPickHtml(c, red){
   const on = onbPicked(c) ? onbPlats(c) : [];
   const cur = on.length === 2 ? "both" : on[0] || "";
   const b = (k, label) => `<button type="button" class="obc-plat-b${cur === k ? " on" : ""}" data-action="onb-plat" data-id="${c.id}" data-plat="${k}">${label}</button>`;
-  return `<div class="obc-plat${cur ? "" : " unset"}" role="group" aria-label="Which ads we run for them"><span>${cur ? "Ads on" : "Pick their ads"}</span>${b("meta", "Meta")}${b("google", "Google")}${b("both", "Both")}</div>`;
+  return `<div class="obc-plat${cur ? "" : " unset"}${red && !cur ? " miss" : ""}" role="group" aria-label="Which ads we run for them"><span>${cur ? "Ads on" : "Pick their ads"}</span>${b("meta", "Meta")}${b("google", "Google")}${b("both", "Both")}</div>`;
 }
 function onbChecklistHtml(c, inline = false){
   const p = c.onboarding_progress || {};
@@ -8186,21 +8213,25 @@ function onbChecklistHtml(c, inline = false){
   const sel = Math.min(ONB_PHASES.length - 1, Math.max(0, state.onbPhaseSel?.[c.id] ?? op.current));
   const ph = op.phases[sel];
   let n = op.phases.slice(0, sel).reduce((t, x) => t + x.total, 0);
+  // After a blocked move to Live, the boxes still empty are red until they're filled.
+  const missing = state.onbMissShow === c.id ? onbMissing(c) : [];
+  const missKeys = new Set(missing.map(m => m.key));
   const stepRow = (s) => {
     n++;
     const isDone = onbStepDone(c, s);
+    const red = missKeys.has(s.key) ? " miss" : "";
     let extra = "";
     if (s.derivedFrom){
       const type = OB_FIELD_INPUT[s.derivedFrom] || "text";
       const val = type === "date" ? String(c[s.derivedFrom] || "").slice(0, 10) : (c[s.derivedFrom] || "");
-      extra = `<input class="ob-input" type="${type}" data-onb-field="client:${s.derivedFrom}" value="${escapeHtml(val)}" placeholder="${escapeHtml(s.derivedFrom === "meta_ad_account_id" ? "e.g. act_1234567890" : "Type it here")}">`;
+      extra = `<input class="ob-input${red}" type="${type}" data-onb-field="client:${s.derivedFrom}" value="${escapeHtml(val)}" placeholder="${escapeHtml(s.derivedFrom === "meta_ad_account_id" ? "e.g. act_1234567890" : "Type it here")}">`;
     } else if (s.answerable){
-      extra = `<input class="ob-input" type="text" data-onb-field="ess:${s.key}" value="${escapeHtml(p[s.key + ONBOARDING_ANSWER_SUFFIX] || "")}" placeholder="${escapeHtml(s.fieldLabel || "Their answer")}">`;
+      extra = `<input class="ob-input${red}" type="text" data-onb-field="ess:${s.key}" value="${escapeHtml(p[s.key + ONBOARDING_ANSWER_SUFFIX] || "")}" placeholder="${escapeHtml(s.fieldLabel || "Their answer")}">`;
     } else if (s.video){
       extra = onbVideoStepHtml(c, s);
     }
     const check = `<span class="ob-check">${TASK_CHECK_SVG}</span>`;
-    return `<li class="ob-step obc-step ${isDone ? "done" : ""}">
+    return `<li class="ob-step obc-step ${isDone ? "done" : ""}${red}">
       ${s.derivedFrom ? `<span class="ob-tick auto" title="Ticks itself once this is filled in">${check}</span>`
         : `<button type="button" class="ob-tick" data-action="onb-toggle" data-id="${c.id}" data-task="${s.key}" aria-pressed="${isDone}" aria-label="${isDone ? "Untick" : "Tick"} step ${n}">${check}</button>`}
       <div class="ob-step-main"><p><span class="ob-n">${n}</span>${escapeHtml(s.label)}</p>${extra}</div>
@@ -8208,7 +8239,8 @@ function onbChecklistHtml(c, inline = false){
   };
   const stepper = op.phases.map((x, i) => `<button type="button" class="obc-ph${i === sel ? " on" : ""}${x.complete ? " done" : i === op.current ? " now" : ""}" style="--pc:${ONB_PHASE_COLORS[i]}" data-action="onb-phase" data-id="${c.id}" data-phase="${i}">
       <span class="obc-ph-dot">${x.complete ? TASK_CHECK_SVG : i + 1}</span><span class="obc-ph-txt"><b>${escapeHtml(x.label)}</b><small>${x.done}/${x.total}</small></span></button>`).join("")
-    + `<button type="button" class="obc-ph obc-ph-live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}" data-action="onb-finish" data-id="${c.id}"><span class="obc-ph-dot">✓</span><span class="obc-ph-txt"><b>Live</b><small>Move them over</small></span></button>`;
+    + (() => { const left = onbMissing(c).length;
+      return `<button type="button" class="obc-ph obc-ph-live" style="--pc:${ONB_PHASE_COLORS[ONB_PHASES.length]}" data-action="onb-finish" data-id="${c.id}"><span class="obc-ph-dot">✓</span><span class="obc-ph-txt"><b>Live</b><small>${left ? `${left} box${left === 1 ? "" : "es"} to fill first` : "Move them over"}</small></span></button>`; })();
   const sections = ph.sections.map(name => {
     const steps = ph.steps.filter(s => s.section === name);
     if (!steps.length) return "";
@@ -8223,10 +8255,11 @@ function onbChecklistHtml(c, inline = false){
         <div class="obc-head">
           <span class="obc-eyebrow">Onboarding · day ${launchState(c).daysIn + 1}</span>
           <h3>${escapeHtml(c.name || "")}</h3>
-          ${onbPlatPickHtml(c)}
+          ${onbPlatPickHtml(c, missKeys.has("plat"))}
           ${inline ? "" : `<div class="obc-acts"><button type="button" class="btn ghost sm" data-action="onb-client-page" data-id="${c.id}">Client page</button></div>`}
         </div>
       </section>
+      ${missing.length ? `<div class="obc-miss" role="alert"><b>Before ${escapeHtml(c.name || "they")} can go Live, fill in:</b> ${missing.map(m => `<span>${escapeHtml(m.label)}</span>`).join("")}</div>` : ""}
       <nav class="obc-steps" aria-label="Onboarding phases">${stepper}</nav>
       <section class="obc-phase" style="--pc:${ONB_PHASE_COLORS[sel]}">
         <header class="obc-phase-head"><div><span>Phase ${sel + 1} of ${ONB_PHASES.length}</span><h3>${escapeHtml(ph.label)}</h3><p>${escapeHtml(ph.blurb.replace("Meta and Google Ads", onbPlats(c).length === 2 ? "Meta and Google Ads" : onbPlats(c)[0] === "meta" ? "Meta" : "Google Ads"))}</p></div><b>${ph.done}/${ph.total}</b></header>
