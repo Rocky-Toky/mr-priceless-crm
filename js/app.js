@@ -14239,6 +14239,8 @@ function sbInvRow(x){
   if (x.status === "skipped") btns.push(`<button type="button" class="btn ghost sm" data-sb-act="unskip" data-id="${x.id}">Undo</button>`);
   if (x.stripe_pdf) btns.push(`<a class="btn ghost sm" href="${escapeHtml(x.stripe_pdf)}" target="_blank" rel="noopener" title="The invoice PDF the client gets">Invoice PDF</a>`);
   if (x.stripe_url) btns.push(`<a class="btn ghost sm" href="${escapeHtml(x.stripe_url)}" target="_blank" rel="noopener" title="Stripe's invoice page">Open in Stripe</a>`);
+  // Delete (Rocky, 8 Dec 2026): anything not paid. One already in Stripe is cancelled there first.
+  if (!["paid", "sending"].includes(x.status)) btns.push(`<button type="button" class="btn ghost sm sb-del" data-sb-act="delete" data-id="${x.id}" title="Delete this invoice${x.stripe_invoice_id || x.stripe_url ? " - it's cancelled in Stripe too, so the pay link stops working" : ""}" aria-label="Delete this invoice">Delete</button>`);
   return `<div class="sb-row ${st.cls}">
     <div class="sb-who"><b>${escapeHtml(sbName(x.client_id))}</b><span>${escapeHtml(x.period_label || "")} · due ${sbDay(x.due_date)}</span><small>${sbHow(x)}${x.error ? ` · <em class="sb-err">${escapeHtml(x.error)}</em>` : ""}</small></div>
     <div class="sb-amt"><b>${sbMoney(x.total)}</b><span>${Number(x.gst) ? "incl. GST" : "no GST"}</span></div>
@@ -14358,7 +14360,11 @@ function sbOpen(tab){
 async function sbCall(body){
   if (!IS_CONFIGURED) return { ok: true, demo: true };
   const { data, error } = await supabase.functions.invoke("stripe-billing", { body });
-  if (error || data?.error) throw new Error(data?.error || "Couldn't reach the invoicing just now. Try again.");
+  if (error || data?.error){
+    // A refusal (e.g. "It's been paid") comes back as an error with the reason in its body.
+    let why = data?.error; if (!why) try { why = (await error?.context?.json?.())?.error; } catch(_){}
+    throw new Error(why || "Couldn't reach the invoicing just now. Try again.");
+  }
   return data || {};
 }
 function sbDemoAct(act, id){
@@ -14368,6 +14374,7 @@ function sbDemoAct(act, id){
   if (act === "skip" && x) x.status = "skipped";
   if (act === "unskip" && x) x.status = "waiting";
   if (act === "retry" && x){ x.status = "sent"; x.error = null; }
+  if (act === "delete" && x){ sbData.invoices = sbData.invoices.filter(y => y !== x); sbData.reminders = sbData.reminders.filter(y => y.invoice_id !== id); }
   const r = sbData.reminders.find(y => y.id === id);
   if (act === "remind" && r) r.status = "sent";
   if (act === "skip_reminder" && r) r.status = "skipped";
@@ -14390,6 +14397,11 @@ async function sbClick(e){
     return;
   }
   if (act === "approve_all" && !confirm(`Approve all ${sbCounts().invoices} invoices? They go to Stripe now.`)) return;
+  if (act === "delete"){
+    const x = sbData.invoices.find(y => y.id === id);
+    const inStripe = x && (x.stripe_invoice_id || x.stripe_url);
+    if (!confirm(`Delete ${x ? `${sbName(x.client_id)}'s ${x.period_label || ""} invoice (${sbMoney(x.total)})` : "this invoice"}?${inStripe ? " It's cancelled in Stripe too, so the pay link stops working and no more reminders go out." : ""}`)) return;
+  }
   const label = b.textContent;
   b.disabled = true; b.textContent = "…";
   try {
@@ -14408,7 +14420,7 @@ async function sbClick(e){
     } else {
       await sbCall({ action: act, id });
       if (!IS_CONFIGURED) sbDemoAct(act, id);
-      rcToast({ skip: "Skipped - it won't go out", unskip: "Back in your list", retry: "Sent again", remind: "Reminder on its way", skip_reminder: "Skipped that reminder" }[act] || "Done");
+      rcToast({ skip: "Skipped - it won't go out", unskip: "Back in your list", retry: "Sent again", remind: "Reminder on its way", skip_reminder: "Skipped that reminder", delete: "Deleted" }[act] || "Done");
     }
   } catch(err){ rcToast(err.message); }
   finally {
@@ -14937,7 +14949,7 @@ function renderToday(){
    worth more the higher it sat; levels, streaks, combos, a weekly Rocky v Max race, confetti and a
    chime make it fun. Your top 3 also sit on Today (prTodayHtml). Live via its own channel (pr-live). */
 const PR_PEOPLE = ["rocky", "max"];
-const PR_LEVELS = ["Rookie", "Grinder", "Operator", "Closer", "Machine", "Beast", "Legend", "Mythic", "Godmode"];
+const PR_LEVELS = ["Rookie", "Grinder", "Operator", "Closer", "Machine"]; // levels 1-5; higher ones are PR_TIERS
 let prItems = null, prPromise = null, prLoadErr = false, prLive = false, prEditId = null, prDragging = false, prPending = false;
 // Two lists, one each (Rocky, 1 Dec 2026: "this current list isn't really fair because sometimes my task will be the top
 // or Max's will - maybe make 2 lists, 1 for each, like we are competing against each other"). No business list any more:
@@ -14953,12 +14965,22 @@ const prViewList = (v = prView) => v === "business" ? prOpen() : prMine(v);
 const prOwnPos = (it) => it && it.assignee ? prMine(it.assignee).findIndex(x => x.id === it.id) + 1 : 0;
 // Points: the higher it sat on its person's own list, the more it's worth.
 const prXp = (r) => !r ? 10 : r === 1 ? 50 : r <= 3 ? 40 : r <= 5 ? 30 : r <= 10 ? 20 : 10;
-// Level n needs 100 + 200 + ... + 100(n-1) points.
-const prNeed = (lvl) => 50 * lvl * (lvl - 1);
+// Levels 1-100, then Prestige (Rocky, 8 Dec 2026: "make this so it can go up to lvl 100 then after that it just
+// goes prestige - leave scores etc as is"). XP is never reset: each level costs 100 x its number, capped at 500
+// (so levels 1-5 are what they always were), 49,000 XP takes you from level 1 past 100, and every 49,000 after
+// that is another prestige - level 1 again with a P badge.
+const PR_MAX_LVL = 100;
+const prGap = (lvl) => Math.min(100 * lvl, 500);
+const PR_NEED = (() => { const a = [0, 0]; for (let l = 2; l <= PR_MAX_LVL + 1; l++) a[l] = a[l - 1] + prGap(l - 1); return a; })();
+const PR_CYCLE = PR_NEED[PR_MAX_LVL + 1];
+const PR_TIERS = [[100, "Godmode"], [90, "Transcendent"], [80, "Celestial"], [70, "Ascended"], [60, "Immortal"], [50, "Mythic"], [40, "Warlord"], [30, "Titan"], [20, "Elite"], [10, "Legend"], [6, "Beast"]];
+const prLvlName = (lvl) => lvl <= 5 ? PR_LEVELS[lvl - 1] : (PR_TIERS.find(([from]) => lvl >= from) || [0, "Beast"])[1];
 function prLevel(xp){
-  let lvl = 1; while (xp >= prNeed(lvl + 1)) lvl++;
-  const a = prNeed(lvl), b = prNeed(lvl + 1);
-  return { lvl, name: PR_LEVELS[Math.min(lvl - 1, PR_LEVELS.length - 1)], pct: (xp - a) / (b - a), toNext: b - xp };
+  const prestige = Math.floor(Math.max(0, xp) / PR_CYCLE), x = Math.max(0, xp) - prestige * PR_CYCLE;
+  let lvl = 1; while (lvl < PR_MAX_LVL && x >= PR_NEED[lvl + 1]) lvl++;
+  const a = PR_NEED[lvl], b = PR_NEED[lvl + 1];
+  return { lvl, prestige, n: prestige * PR_MAX_LVL + lvl, name: prLvlName(lvl), pct: (x - a) / (b - a), toNext: b - x,
+    next: lvl < PR_MAX_LVL ? `level ${lvl + 1}` : `Prestige ${prestige + 1}` };
 }
 function prWeekStart(){ const t = nzDayStr(); return nzToDate(nzAddDays(t, -((nzDow(t) + 6) % 7)), "00:00").getTime(); }
 function prStats(who){
@@ -15095,7 +15117,7 @@ async function prComplete(id, btn){
   const it = (prItems || []).find(x => x.id === id);
   if (!it || it.done_at) return;
   const me = pmMe() || it.assignee || "rocky";
-  const rank = prOwnPos(it) || prPos(id), xp = prXp(rank), before = prStats(me).level.lvl;
+  const rank = prOwnPos(it) || prPos(id), xp = prXp(rank), before = prStats(me).level.n;
   const now = Date.now();
   prCombo = now - prCombo.at < 3 * 60e3 ? { n: prCombo.n + 1, at: now } : { n: 1, at: now };
   const row = btn.closest(".pr-row, .prt-row");
@@ -15110,7 +15132,8 @@ async function prComplete(id, btn){
   const st = prStats(me), leftMine = it.assignee ? prMine(it.assignee).length : null;
   setTimeout(() => {
     prRefresh();
-    if (st.level.lvl > before) mpCelebrate(`Level ${st.level.lvl}: ${st.level.name}!`, `${prName(me)} levelled up`);
+    if (st.level.n > before && st.level.prestige && st.level.lvl === 1) mpCelebrate(`Prestige ${st.level.prestige}!`, `${prName(me)} went past level ${PR_MAX_LVL} - back to level 1`);
+    else if (st.level.n > before) mpCelebrate(`Level ${st.level.lvl}: ${st.level.name}!`, `${prName(me)} levelled up`);
     else if (leftMine === 0) mpCelebrate("List cleared!", `Every one of ${prName(it.assignee)}'s priorities is done`);
     else if (rank === 1) mpCelebrate("Top priority smashed!", `+${xp} XP`);
     else if (prCombo.n >= 3) mpCelebrate(`${prCombo.n} in a row!`, "You're on fire");
@@ -15129,8 +15152,8 @@ function prPlayerHtml(who, lead){
     ${lead ? `<span class="pr-crown" title="Ahead this week">👑</span>` : ""}
     ${prAvatar(who, "big")}
     <div class="pr-player-in">
-      <div class="pr-player-top"><b>${escapeHtml(prName(who))}${me ? " <small>(you)</small>" : ""}</b><span class="pr-lvl">Lv ${s.level.lvl} · ${escapeHtml(s.level.name)}</span></div>
-      <div class="pr-xpbar" title="${s.level.toNext} XP to level ${s.level.lvl + 1}"><i style="width:${Math.round(s.level.pct * 100)}%"></i></div>
+      <div class="pr-player-top"><b>${escapeHtml(prName(who))}${me ? " <small>(you)</small>" : ""}</b><span class="pr-lvl">${s.level.prestige ? `<em class="pr-prest" title="Prestige ${s.level.prestige}: been past level ${PR_MAX_LVL} ${s.level.prestige === 1 ? "once" : `${s.level.prestige} times`}">★${s.level.prestige}</em>` : ""}Lv ${s.level.lvl} · ${escapeHtml(s.level.name)}</span></div>
+      <div class="pr-xpbar" title="${s.level.toNext.toLocaleString()} XP to ${s.level.next}"><i style="width:${Math.round(s.level.pct * 100)}%"></i></div>
       <div class="pr-player-stats"><span><b data-count>${s.weekXp}</b> XP this week</span><span class="${s.streak ? "hot" : ""}">${s.streak ? `🔥 <b>${s.streak}</b>-day streak` : "No streak yet"}</span><span><b>${s.today}</b> today</span></div>
     </div></div>`;
 }

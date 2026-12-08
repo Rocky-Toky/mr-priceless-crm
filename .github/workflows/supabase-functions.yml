@@ -712,7 +712,7 @@ jobs:
           echo "::add-mask::$bsecret"
           curl -sS -m 160 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/stripe-billing" \
             -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
-            -H "x-cron-secret: $bsecret" --data '{}' | jq -c '{connected, drafted, auto_approved, sent, failed, waiting, paid, reminders, error}'
+            -H "x-cron-secret: $bsecret" --data '{}' | jq -c '{connected, test_billing_off, test_invoices_deleted, drafted, auto_approved, sent, failed, waiting, paid, reminders, error}'
           q "select (select count(*) from stripe_billing where on_stripe) as clients_on, (select count(*) from stripe_billing where on_stripe and saved_method is not null) as card_saved, (select count(*) from stripe_invoices_out where status='waiting') as waiting, (select count(*) from stripe_invoices_out where status in ('sent','failed')) as unpaid, (select count(*) from stripe_invoices_out where status='paid') as paid, (select count(*) from stripe_invoice_reminders where status='waiting') as reminders_waiting, (select auto_send from stripe_billing_settings) as auto_send, (select left(coalesce(last_error,''),200) from stripe_billing_settings) as last_error" | jq -c '.[0]'
       # Run by hand with check_aircall=yes: sync Aircall calls now and say how
       # it's going. Counts and statuses only - these logs are public.
