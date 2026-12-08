@@ -305,11 +305,50 @@ async function reminders(admin: Admin, s: any, today: string) {
   return { queued, sent };
 }
 
+// Deleting an invoice (Rocky, 8 Dec 2026: "Delete this and allow me to delete in future"). One that's in
+// Stripe is voided there first (a draft is deleted), so its pay link stops working and nothing more goes
+// out; then it and its reminders leave the list. A paid one can't be deleted (refund it in Stripe).
+async function dropInvoice(admin: Admin, inv: any) {
+  if (inv.status === "paid") throw new Error("It's been paid, so it can't be deleted - refund it in Stripe if it shouldn't have been.");
+  if (inv.status === "sending") throw new Error("It's going to Stripe right now - try again in a minute.");
+  if (inv.stripe_invoice_id) {
+    if (!Deno.env.get("STRIPE_API_KEY")) throw new Error("The Stripe key isn't set up yet.");
+    let si: any = null;
+    try { si = await stripe("GET", `invoices/${inv.stripe_invoice_id}`); }
+    catch (e) { if ((e as StripeErr).status !== 404) throw e; }
+    if (si?.status === "paid") {
+      await admin.from("stripe_invoices_out").update({ status: "paid", stripe_status: "paid", paid_at: nowIso(), updated_at: nowIso() }).eq("id", inv.id);
+      throw new Error("It's just been paid, so it can't be deleted.");
+    }
+    if (si?.status === "draft") await stripe("DELETE", `invoices/${inv.stripe_invoice_id}`);
+    else if (si && (si.status === "open" || si.status === "uncollectible")) await stripe("POST", `invoices/${inv.stripe_invoice_id}/void`);
+  }
+  await admin.from("stripe_invoice_reminders").delete().eq("invoice_id", inv.id);
+  await admin.from("stripe_invoices_out").delete().eq("id", inv.id);
+}
+// Our own team's tests (anything billed to an @mrpriceless.com email, or one with "maximus" in it - the
+// same rule the app uses, stDropTests): monthly invoices switched off and unpaid invoices deleted.
+const TEST_EMAIL = /@mrpriceless\.com$|maximus/i;
+async function dropTests(admin: Admin) {
+  const { data: bills } = await admin.from("stripe_billing").select("client_id, email, on_stripe");
+  const testClients = new Set((bills || []).filter((b: any) => TEST_EMAIL.test(String(b.email || "").trim())).map((b: any) => b.client_id));
+  const off = (bills || []).filter((b: any) => b.on_stripe && testClients.has(b.client_id)).map((b: any) => b.client_id);
+  if (off.length) await admin.from("stripe_billing").update({ on_stripe: false, updated_at: nowIso(), updated_by: "Team test - switched off" }).in("client_id", off);
+  const { data: invs } = await admin.from("stripe_invoices_out").select("*").not("status", "in", "(paid,sending)").limit(500);
+  let dropped = 0;
+  for (const inv of invs || []) {
+    if (!TEST_EMAIL.test(String(inv.email || "").trim()) && !testClients.has(inv.client_id)) continue;
+    try { await dropInvoice(admin, inv); dropped++; } catch (e) { console.log("couldn't delete a test invoice: " + String((e as Error).message || e).slice(0, 120)); }
+  }
+  return { test_billing_off: off.length, test_invoices_deleted: dropped };
+}
+
 async function run(admin: Admin) {
   const started = Date.now(), today = nzDay();
   const s = await settingsOf(admin);
   const out: Record<string, unknown> = { connected: !!Deno.env.get("STRIPE_API_KEY") };
   try {
+    Object.assign(out, await dropTests(admin));
     out.drafted = await draft(admin, s, today);
     if (s.auto_send) {
       const { data } = await admin.from("stripe_invoices_out").update({ status: "approved", approved_by: "Automatic", approved_at: nowIso(), updated_at: nowIso() }).eq("status", "waiting").select("id");
@@ -484,6 +523,12 @@ Deno.serve(async (req: Request) => {
       case "skip":
         await admin.from("stripe_invoices_out").update({ status: "skipped", approved_by: email, updated_at: nowIso() }).eq("id", id).in("status", ["waiting", "approved", "failed"]).is("stripe_invoice_id", null);
         return json({ ok: true });
+      case "delete": {
+        const { data: inv } = await admin.from("stripe_invoices_out").select("*").eq("id", id).maybeSingle();
+        if (!inv) return json({ ok: true });
+        await dropInvoice(admin, inv);
+        return json({ ok: true });
+      }
       case "unskip":
         await admin.from("stripe_invoices_out").update({ status: "waiting", approved_by: null, updated_at: nowIso() }).eq("id", id).eq("status", "skipped");
         return json({ ok: true });
