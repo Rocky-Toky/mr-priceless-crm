@@ -8628,3 +8628,6 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
   .clx-chips{width:100%;}
   #page-clients #clients-list-view > .page-header{padding:16px 18px;}
 }
+
+/* The main sales call script is a Sales tab now (Rocky, 9 Dec 2026), so its old "‹ Library" link goes. */
+body.main-nav #page-meeting > .lib-crumb{display:none;}
