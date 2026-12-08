@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=552">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=552">
-<link rel="stylesheet" href="css/priorities.css?v=552">
-<link rel="stylesheet" href="css/fx.css?v=552">
+<link rel="stylesheet" href="css/style.css?v=553">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=553">
+<link rel="stylesheet" href="css/priorities.css?v=553">
+<link rel="stylesheet" href="css/fx.css?v=553">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -2323,8 +2323,9 @@
   <div class="modal">
     <div class="modal-header"><h3>Region &amp; Industry</h3><button class="modal-close" data-close="import-details-modal">&times;</button></div>
     <form id="import-details-form" class="modal-body">
-      <p style="color:var(--text2);font-size:13px;">Applying to <strong id="import-details-count">0</strong> businesses - every one gets tagged with the same Region and Industry below.</p>
-      <div class="field"><label>Region</label><select id="import-details-region" required></select></div>
+      <p style="color:var(--text2);font-size:13px;">Importing <strong id="import-details-count">0</strong> businesses. Add a City column to your list and each one goes to its own place on Territory.</p>
+      <div class="field"><label>Region</label><select id="import-details-region"></select></div>
+      <div class="field" id="import-details-fallback-field" hidden><label id="import-details-fallback-label">With no city we know - put them in</label><select id="import-details-fallback"></select></div>
       <div class="field"><label>Industry</label><select id="import-details-industry"></select></div>
       <div class="modal-actions">
         <button type="button" class="btn ghost" data-close="import-details-modal">Cancel</button>
@@ -3036,18 +3037,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=552"></script>
-<script src="js/supabaseClient.js?v=552"></script>
-<script src="js/report-pdf.js?v=552"></script>
-<script src="js/plan-pdf.js?v=552"></script>
-<script src="js/workshop-pdf.js?v=552"></script>
-<script src="js/receipt-pdf.js?v=552"></script>
-<script src="js/welcome-pdf.js?v=552"></script>
-<script src="js/builtin-playbooks.js?v=552"></script>
-<script src="js/builtin-email-templates.js?v=552"></script>
-<script src="js/app.js?v=552"></script>
-<script src="js/meetings-tracker.js?v=552"></script>
-<script src="js/todo.js?v=552"></script>
-<script src="js/fx.js?v=552"></script>
+<script src="js/config.js?v=553"></script>
+<script src="js/supabaseClient.js?v=553"></script>
+<script src="js/report-pdf.js?v=553"></script>
+<script src="js/plan-pdf.js?v=553"></script>
+<script src="js/workshop-pdf.js?v=553"></script>
+<script src="js/receipt-pdf.js?v=553"></script>
+<script src="js/welcome-pdf.js?v=553"></script>
+<script src="js/builtin-playbooks.js?v=553"></script>
+<script src="js/builtin-email-templates.js?v=553"></script>
+<script src="js/app.js?v=553"></script>
+<script src="js/meetings-tracker.js?v=553"></script>
+<script src="js/todo.js?v=553"></script>
+<script src="js/fx.js?v=553"></script>
 </body>
 </html>

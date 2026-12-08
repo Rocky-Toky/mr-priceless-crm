@@ -294,6 +294,7 @@ function populateRegionIndustrySelects(){
   populateStaticSelect("#prospect-industry", HOME_SERVICES_INDUSTRIES, "- Select an industry -");
   populateStaticSelect("#log-call-region", ALL_REGIONS, "- Select a region -");
   populateStaticSelect("#import-details-region", ALL_REGIONS, "- Select a region -");
+  populateStaticSelect("#import-details-fallback", ALL_REGIONS, "- Leave the region blank -");
   populateStaticSelect("#import-details-industry", HOME_SERVICES_INDUSTRIES, "- Select an industry -");
   const indList = $("#client-industry-options"); if (indList) indList.innerHTML = [...HOME_SERVICES_INDUSTRIES, "Real Estate", "Dental", "Legal", "Other"].map(o => `<option value="${escapeHtml(o)}">`).join("");
 }
@@ -5427,6 +5428,10 @@ function mapImportRows(rows){
   const websiteIdx = findCol("website","url","site","web");
   const ratingIdx = findCol("rating","stars","google");
   const reviewsIdx = findCol("reviews","review count","num reviews","number of reviews");
+  // A city / town / suburb column (or failing that an address) lets each
+  // business land in its own place on Territory (Rocky, 8 Dec 2026).
+  const cityIdx = findCol("city","town","suburb","region","location","area");
+  const addressIdx = findCol("address","street");
   // Require at least 2 columns to look like headers, not just 1 - a single
   // business named e.g. "Test Business" would otherwise false-match the
   // "business" company keyword on its own and get mistaken for a header
@@ -5451,7 +5456,29 @@ function mapImportRows(rows){
     email: emailIdx>-1 ? String(r[emailIdx]||"").trim() : "",
     website: websiteIdx>-1 ? String(r[websiteIdx]||"").trim() : "",
     google_rating: combineRating(ratingIdx>-1 ? r[ratingIdx] : "", reviewsIdx>-1 ? r[reviewsIdx] : ""),
+    listRegion: importRegionFrom(cityIdx>-1 ? r[cityIdx] : "") || importRegionFrom(addressIdx>-1 ? r[addressIdx] : ""),
   })).filter(p => p.name || p.phone);
+}
+// Finds one of our Dialler regions in a city / suburb / address cell: an exact
+// name first, else the longest region name that appears in the text as whole
+// words ("12 Main St, Hamilton 3200" -> Hamilton). "" when nothing matches.
+const IMPORT_REGION_ALIASES = { "whangārei": "Whangarei", "taupō": "Taupo", "hawke's bay": "Hawkes Bay", "manukau": "South Auckland", "manukau city": "South Auckland", "waitakere": "West Auckland", "north shore city": "North Shore", "nsw": "New South Wales", "qld": "Queensland", "vic": "Victoria", "wa": "Western Australia", "sa": "South Australia", "act": "Australian Capital Territory", "tas": "Tasmania", "nt": "Northern Territory" };
+let importRegionList = null;
+function importRegionFrom(raw){
+  const t = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!t) return "";
+  if (!importRegionList){
+    const m = new Map();
+    ALL_REGIONS.forEach(r => m.set(r.toLowerCase(), r));
+    Object.entries(IMPORT_REGION_ALIASES).forEach(([k, v]) => { if (ALL_REGIONS.includes(v)) m.set(k, v); });
+    importRegionList = [...m.entries()].sort((a, b) => b[0].length - a[0].length);
+  }
+  const exact = importRegionList.find(([k]) => k === t);
+  if (exact) return exact[1];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Short state codes (WA, SA...) only count as the whole cell, never inside an address.
+  const hit = importRegionList.find(([k]) => k.length > 3 && new RegExp(`(^|[^a-zāēīōū])${esc(k)}($|[^a-zāēīōū])`).test(t));
+  return hit ? hit[1] : "";
 }
 const digitsOnly = (s) => (s||"").replace(/\D/g,"");
 // Catches duplicates that make it onto the list some other way than
@@ -5549,10 +5576,33 @@ function promptImportRegionIndustry(rows){
   if (!rows.length){ alert("No rows found to import."); return; }
   pendingImportRows = rows;
   $("#import-details-count").textContent = rows.length;
-  $("#import-details-region").value = "";
+  const regSel = $("#import-details-region");
+  regSel.querySelector('option[value="__list"]')?.remove();
+  const known = rows.filter(r => r.listRegion).length;
+  // When the list has cities in it, the first choice is to use them.
+  if (known){
+    const o = document.createElement("option");
+    o.value = "__list"; o.textContent = `Use each business's city from the list (${known} of ${rows.length} found)`;
+    regSel.insertBefore(o, regSel.options[1] || null);
+  }
+  regSel.value = known ? "__list" : "";
+  $("#import-details-fallback").value = "";
   $("#import-details-industry").value = "";
-  if (trPrefill){ trSetPick("#import-details-region", trPrefill.region); trSetPick("#import-details-industry", trPrefill.industry); trPrefill = null; }
+  if (trPrefill){
+    if (known) trSetPick("#import-details-fallback", trPrefill.region); else trSetPick("#import-details-region", trPrefill.region);
+    trSetPick("#import-details-industry", trPrefill.industry); trPrefill = null;
+  }
+  importDetailsSync();
   openModal("import-details-modal");
+}
+function importDetailsSync(){
+  const rows = pendingImportRows || [];
+  const fromList = $("#import-details-region")?.value === "__list";
+  const left = rows.filter(r => !r.listRegion).length;
+  const wrap = $("#import-details-fallback-field");
+  if (wrap) wrap.hidden = !(fromList && left);
+  const lab = $("#import-details-fallback-label");
+  if (lab) lab.textContent = `${left} with no city we know - put them in`;
 }
 function setupProspectFileImport(btnId, inputId){
   const input = $(inputId);
@@ -5591,12 +5641,16 @@ function setupImportRegionIndustryModal(){
     e.preventDefault();
     const region = $("#import-details-region").value.trim();
     const industry = $("#import-details-industry").value.trim();
+    if (!region){ alert("Pick a region, or use the cities in the list."); return; }
+    const fromList = region === "__list";
+    const fallback = $("#import-details-fallback").value.trim();
     const rows = pendingImportRows || [];
     pendingImportRows = null;
     closeModal("import-details-modal");
-    rows.forEach(p => { p.region = region; p.industry = industry; });
+    rows.forEach(p => { p.region = fromList ? (p.listRegion || fallback) : region; p.industry = industry; delete p.listRegion; });
     await importProspectRows(rows);
   });
+  $("#import-details-region")?.addEventListener("change", importDetailsSync);
 }
 
 /* ───────── Meta Lead Center import (manual CSV, since Meta's Leads Center
