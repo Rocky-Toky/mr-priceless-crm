@@ -2051,7 +2051,8 @@ button.onb-task-hit:hover .task-check:not(.done){border-color:var(--gold);}
   .dl-search{margin-left:0;flex-basis:100%;}
 }
 .dl-foot-sep{width:1px;height:22px;background:var(--line);margin:0 6px;}
-.dl-hero-foot #dialer-call-mode{min-width:150px;}
+.dl-hero-foot:not(:has(#dl-ac-nudge:not([hidden]))){display:none;}
+.dl-hero-foot .dl-ac-nudge{margin-left:0;}
 @media (max-width:700px){ .dl-foot-sep{display:none;} }
 /* Email templates grouped by "Group · Name" */
 .et-group-head{margin:14px 6px 6px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--gold-deep);}
@@ -8779,9 +8780,32 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 .cs-box.money input{width:110px;}
 .cs-box.text input{width:min(300px,30vw);text-align:left;font-weight:600;}
 .cs-pre,.cs-post{white-space:nowrap;}
-.cs-profit{font-size:14px;color:var(--text);background:var(--gold-soft);border:1px solid var(--gold-border);border-radius:12px;padding:9px 12px;}
 .cs-desc summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--text2);}
 .cs-desc pre{margin:6px 0 0;padding:10px 12px;border-radius:10px;background:var(--paper);border:1px solid var(--line);font:inherit;font-size:13px;line-height:1.5;white-space:pre-wrap;color:var(--text);}
+/* Lock it in as a calculator (Rocky, 9 Dec 2026; csCalcHtml): their numbers on the left, what it means on the right */
+.cs-lock.calc{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(250px,1fr);gap:10px 14px;align-items:start;}
+.cs-lock-qs{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.cs-lock.calc > .cs-desc{grid-column:1 / -1;}
+.cs-calc{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:16px;color:var(--text-inverse);
+  background:radial-gradient(ellipse 70% 120% at 100% 0%,rgba(232,196,104,.16),transparent 60%),linear-gradient(160deg,var(--black) 0%,#17171b 100%);border:1px solid rgba(232,196,104,.2);}
+.cs-calc-head{font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--gold-bright);}
+.cs-calc-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);}
+.cs-calc-k{grid-column:1 / -1;font-size:12px;font-weight:700;color:#cfc9bc;}
+.cs-calc-row.add .cs-calc-k{color:var(--gold-bright);}
+.cs-calc-cell{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.cs-calc-cell span{font-size:11px;color:#9c968a;}
+.cs-calc-cell b{font-size:17px;font-weight:800;color:var(--white);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cs-calc-q{font-style:normal;color:#6f6a60;}
+.cs-calc-big{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:linear-gradient(150deg,var(--gold-bright),var(--gold));color:var(--black);}
+.cs-calc-big span{font-size:10.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.75;}
+.cs-calc-big b{font-size:30px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;}
+.cs-calc-big b small{font-size:14px;font-weight:700;}
+.cs-calc-big em{font-style:normal;font-size:13px;font-weight:700;}
+.cs-calc-big.empty{background:rgba(255,255,255,.06);color:#9c968a;}
+.cs-calc-big.empty .cs-calc-q{color:#9c968a;}
+.cs-calc-say{margin:0;font-size:13.5px;line-height:1.45;color:#ece7dc;}
+.cs-calc-say b{display:inline-block;margin-right:7px;padding:1px 7px;border-radius:6px;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:rgba(232,196,104,.16);color:var(--gold-bright);vertical-align:2px;}
+@media (max-width:1000px){ .cs-lock.calc{grid-template-columns:minmax(0,1fr);} }
 
 /* Invite accepted: tick them off */
 .cs-check{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;}
@@ -8833,7 +8857,8 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
   #page-script .cs.f4 .cs-lock-row{padding:4px 10px;}
   #page-script .cs.f4 .cs-box input{padding:5px 9px;}
   #page-script .cs.f4 .cs-det label{font-size:10px;}
-  #page-script .cs.f4 .cs-profit{padding:6px 10px;font-size:13px;}
+  #page-script .cs.f4 .cs-calc{padding:10px 12px;gap:8px;}
+  #page-script .cs.f4 .cs-calc-big b{font-size:26px;}
   /* f5 / f6: small laptop windows (1366x650 and below) - the opener's last line must still show (9 Dec 2026) */
   #page-script .cs.f5 .cs-say p{font-size:14.5px;line-height:1.3;margin-bottom:.28em;}
   #page-script .cs.f5 .cs-say p.cs-if b{font-size:10px;padding:1px 6px;margin-right:7px;}
@@ -8845,6 +8870,20 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
   #page-script .cs.f6 .cs-say p{font-size:13.5px;line-height:1.28;}
   #page-script .cs.f6 .cs-reply b{font-size:13.5px;}
   #page-script .cs.f6 .cs-reply kbd{display:none;}
+  /* Lock it in calculator on small laptop windows */
+  #page-script .cs.f5 .cs-lock-qs{gap:5px;}
+  #page-script .cs.f5 .cs-lock-row{padding:3px 10px;}
+  #page-script .cs.f5 .cs-lock-row p{font-size:13.5px;line-height:1.3;}
+  #page-script .cs.f5 .cs-calc{padding:8px 12px;gap:6px;}
+  #page-script .cs.f5 .cs-calc-row{padding-top:5px;gap:2px 10px;}
+  #page-script .cs.f5 .cs-calc-cell b{font-size:15px;}
+  #page-script .cs.f5 .cs-calc-big{padding:6px 10px;}
+  #page-script .cs.f5 .cs-calc-big b{font-size:22px;}
+  #page-script .cs.f5 .cs-calc-say{font-size:12.5px;line-height:1.35;}
+  #page-script .cs.f6 .cs-calc-head{display:none;}
+  #page-script .cs.f6 .cs-calc-row{border-top:0;padding-top:0;}
+  #page-script .cs.f6 .cs-calc-cell span{font-size:10.5px;}
+  #page-script .cs.f6 .cs-box input{padding:3px 8px;}
 }
 @media (min-width:821px) and (max-height:780px){
   .cs-strip{padding:9px 12px 9px 18px;gap:14px;}

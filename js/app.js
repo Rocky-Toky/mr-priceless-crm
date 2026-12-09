@@ -5173,14 +5173,16 @@ const CS_DEFAULT = {
     { id: "lock", title: "Lock it in", kind: "lock", say: [
         "Before I let you go - a couple of quick numbers so we can make the most of the session.",
       ],
+      // The calculator's questions (CS_CALC keys) - the card's numbers work out jobs and profit live (csCalc).
       qs: [
-        { key: "won", q: "Roughly how many of the quotes you send out do you win?", box: "count", unit: "out of 10" },
+        { key: "visits", q: "How many site visits are you doing a month at the moment?", box: "count", unit: "a month" },
+        { key: "won", q: "And roughly how many of those do you win?", box: "count", unit: "out of 10" },
         { key: "job", q: "I'd guess your average job's around ${job}. Is that about right?", box: "money" },
         { key: "margin", q: "And you'd be running a margin of around {margin}%?", box: "pct" },
-        { key: "more", q: "If you picked up an extra {more} jobs a month at that margin, what would that let you do?", box: "count", unit: "more jobs a month" },
+        { key: "more", q: "If we got you another {more} site visits a month, what would that let you do?", box: "count", unit: "more a month" },
         { key: "cover", q: "What else would be helpful to cover off in the session?", box: "text" },
       ],
-      tip: "Assume the numbers rather than asking - people are quick to correct a wrong one. They all go in the invite.",
+      tip: "Assume the numbers rather than asking - people are quick to correct a wrong one. Then read them the profit line. It all goes in the invite.",
       replies: [{ t: "Send the invite", go: "invite" }] },
     { id: "done", title: "Invite accepted", kind: "done", say: [
         "I've just sent that through - can you check it's landed in your inbox?",
@@ -5273,7 +5275,7 @@ const CS_LOG_HINT = {
 };
 // What a missing value shows as, as a dashed blank (soft ones read fine as plain words instead).
 const CS_BLANK = { business: "their business", city: "their area", time1: "a time", time2: "another time", closer: "the closer", me: "your name",
-  won: "X", job: "X", margin: "X", more: "X" };
+  visits: "X", won: "X", job: "X", margin: "X", more: "X" };
 // Trade words for the script: "{trade} businesses" and "a couple of {tradies}".
 const CS_TRADES = [
   [/roof/i, "roofing", "roofers"], [/concret/i, "concreting", "concreters"], [/plaster|\bgib\b/i, "plastering", "plasterers"],
@@ -5410,7 +5412,7 @@ function csVals(p){
     proof_places: soft("around the country"),
     proof_tradies: tr.tradies ? real(tr.tradies) : soft("tradies"),
     proof_result: soft("they're flat out with work"),
-    won: real(c.won || ""), job: real(job ? job.toLocaleString("en-NZ") : ""), margin: real(c.margin || ""), more: real(c.more || ""),
+    visits: real(c.visits || ""), won: real(c.won || ""), job: real(job ? job.toLocaleString("en-NZ") : ""), margin: real(c.margin || ""), more: real(c.more || ""),
   };
 }
 function csFill(text, V){
@@ -5455,17 +5457,57 @@ function csDet(p){
   }
   return cs.det;
 }
-function csProfit(){
-  const job = moneyParse(cs.caps.job), margin = parseFloat(cs.caps.margin), more = parseFloat(cs.caps.more);
-  return job && margin > 0 && more > 0 ? Math.round(job * margin / 100 * more) : 0;
+/* Lock it in = a live calculator (Rocky, 9 Dec 2026: "Make this into an actual calculator based on the numbers they
+   are saying so how many site visits they close and their profit"). From what they say - site visits a month, how many
+   they win out of 10, average job, margin, and the extra site visits we'd bring - csCalc works out jobs won, work won
+   and profit a month now, and what the extra site visits add (a month and a year). The card's own question wording is
+   kept when a saved script has it; the boxes and units always come from CS_CALC. */
+const CS_CALC = [
+  { key: "visits", q: "How many site visits are you doing a month at the moment?", box: "count", unit: "a month" },
+  { key: "won", q: "And roughly how many of those do you win?", box: "count", unit: "out of 10" },
+  { key: "job", q: "I'd guess your average job's around ${job}. Is that about right?", box: "money" },
+  { key: "margin", q: "And you'd be running a margin of around {margin}%?", box: "pct" },
+  { key: "more", q: "If we got you another {more} site visits a month, what would that let you do?", box: "count", unit: "more a month" },
+];
+const csNum = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.]/g, "")); return isFinite(n) && n > 0 ? n : 0; };
+function csCalc(){
+  const c = cs.caps, visits = csNum(c.visits), won = Math.min(10, csNum(c.won)), job = moneyParse(c.job) || 0, margin = Math.min(100, csNum(c.margin)), more = csNum(c.more);
+  const rate = won / 10, cut = margin / 100;
+  const nowJobs = visits * rate, addJobs = more * rate;
+  return { visits, won, job, margin, more, rate,
+    nowJobs, nowWork: nowJobs * job, nowProfit: nowJobs * job * cut,
+    addJobs, addWork: addJobs * job, addProfit: addJobs * job * cut, addYear: addJobs * job * cut * 12,
+    hasNow: visits > 0 && won > 0, hasAdd: more > 0 && won > 0 && job > 0 && margin > 0 };
+}
+const csMoney = (n) => "$" + Math.round(n).toLocaleString("en-NZ");
+const csJobs = (n) => { const r = Math.round(n * 10) / 10; return `${r.toLocaleString("en-NZ")} job${r === 1 ? "" : "s"}`; };
+// The results beside the questions, redrawn as they type (only this panel, so the box being typed in keeps its place).
+function csCalcHtml(){
+  const k = csCalc(), dash = '<i class="cs-calc-q">?</i>';
+  const cell = (label, val, ok) => `<div class="cs-calc-cell"><span>${label}</span><b>${ok ? val : dash}</b></div>`;
+  return `<div class="cs-calc-head">What it means for them</div>
+    <div class="cs-calc-row">
+      <div class="cs-calc-k">Right now</div>
+      ${cell("Jobs won a month", k.hasNow ? csJobs(k.nowJobs) : "", k.hasNow)}
+      ${cell("Profit a month", csMoney(k.nowProfit), k.hasNow && k.job > 0 && k.margin > 0)}
+    </div>
+    <div class="cs-calc-row add">
+      <div class="cs-calc-k">With ${k.more ? `${k.more.toLocaleString("en-NZ")} more site visit${k.more === 1 ? "" : "s"}` : "more site visits"}</div>
+      ${cell("Extra jobs a month", "+" + csJobs(k.addJobs), k.more > 0 && k.won > 0)}
+      ${cell("Extra work a month", "+" + csMoney(k.addWork), k.more > 0 && k.won > 0 && k.job > 0)}
+    </div>
+    <div class="cs-calc-big${k.hasAdd ? "" : " empty"}"><span>More profit</span><b>${k.hasAdd ? csMoney(k.addProfit) : dash}<small> a month</small></b><em>${k.hasAdd ? `${csMoney(k.addYear)} a year` : "Fill in their numbers"}</em></div>
+    ${k.hasAdd ? `<p class="cs-calc-say"><b>Say</b>So that's about ${csMoney(k.addProfit)} more profit a month - ${csMoney(k.addYear)} a year - what would that let you do?</p>` : ""}`;
 }
 // The sit rate numbers, as they go in the calendar invite's description.
 function csInviteDesc(){
-  const c = cs.caps, job = moneyParse(c.job), margin = parseFloat(c.margin), more = parseFloat(c.more), profit = csProfit(), L = [];
-  if (String(c.won || "").trim()) L.push(`- Quotes won: about ${String(c.won).trim()} out of every 10`);
-  if (job) L.push(`- Average job value: $${job.toLocaleString("en-NZ")}`);
-  if (margin > 0) L.push(`- Average margin: ${margin}%`);
-  if (more > 0 && profit) L.push(`- Extra profit from ${more} more jobs a month: about $${profit.toLocaleString("en-NZ")}`);
+  const c = cs.caps, k = csCalc(), L = [];
+  if (k.visits) L.push(`- Site visits a month: about ${k.visits.toLocaleString("en-NZ")}`);
+  if (String(c.won || "").trim()) L.push(`- Jobs won: about ${String(c.won).trim()} out of every 10`);
+  if (k.job) L.push(`- Average job value: ${csMoney(k.job)}`);
+  if (k.margin) L.push(`- Average margin: ${k.margin}%`);
+  if (k.hasNow && k.job && k.margin) L.push(`- Right now: about ${csJobs(k.nowJobs)} and ${csMoney(k.nowProfit)} profit a month`);
+  if (k.hasAdd) L.push(`- With ${k.more.toLocaleString("en-NZ")} more site visits a month: about ${csJobs(k.addJobs)} more and ${csMoney(k.addProfit)} more profit a month (${csMoney(k.addYear)} a year)`);
   if (String(c.cover || "").trim()) L.push(`- What you wanted to cover: ${String(c.cover).trim()}`);
   return L.length ? [...L, "- I'll share my screen to go over what your competitors are doing with their ads."].join("\n") : "";
 }
@@ -5624,9 +5666,14 @@ function csLockHtml(card, V){
     const attrs = b === "money" ? 'data-money inputmode="numeric"' : b === "count" || b === "pct" ? 'inputmode="decimal"' : "";
     return `<label class="cs-box ${escapeHtml(b)}">${b === "money" ? '<span class="cs-pre">$</span>' : ""}<input type="text" data-cs-cap="${escapeHtml(q.key)}" ${attrs} value="${escapeHtml(v)}" autocomplete="off">${b === "pct" ? '<span class="cs-post">%</span>' : q.unit ? `<span class="cs-post">${escapeHtml(q.unit)}</span>` : ""}</label>`;
   };
-  const profit = csProfit(), desc = csInviteDesc();
-  return `<div class="cs-lock">${(card.qs || []).map(q => `<div class="cs-lock-row"><p>${csFill(q.q, V)}</p>${box(q)}</div>`).join("")}
-    <div class="cs-profit" id="cs-profit"${profit ? "" : " hidden"}>That's about <b>$${profit.toLocaleString("en-NZ")}</b> more profit a month for them.</div>
+  const desc = csInviteDesc(), own = card.qs || [];
+  // The calculator's questions: the card's wording when it has it (an old "extra jobs" line becomes site visits), CS_CALC's boxes.
+  const calcQs = CS_CALC.map(d => { const o = own.find(q => q.key === d.key); return { ...d, q: o?.q && !(d.key === "more" && /\bjobs?\b/i.test(o.q)) ? o.q : d.q }; });
+  const rest = own.filter(q => !CS_CALC.some(d => d.key === q.key));
+  const row = (q) => `<div class="cs-lock-row"><p>${csFill(q.q, V)}</p>${box(q)}</div>`;
+  return `<div class="cs-lock calc">
+    <div class="cs-lock-qs">${calcQs.concat(rest).map(row).join("")}</div>
+    <div class="cs-calc" id="cs-calc" aria-live="polite">${csCalcHtml()}</div>
     <details class="cs-desc"${cs.descOpen ? " open" : ""}><summary>What goes in their invite</summary><pre id="cs-desc-text">${escapeHtml(desc || "Their numbers go here as you fill them in.")}</pre></details>
   </div>`;
 }
@@ -6028,8 +6075,14 @@ function setupScript(){
     if (t.dataset.csDet){ if (cs.det) cs.det[t.dataset.csDet] = t.value; return; }
     if (t.dataset.csCap){
       cs.caps[t.dataset.csCap] = t.value;
-      const pr = $("#cs-profit"), profit = csProfit();
-      if (pr){ pr.hidden = !profit; pr.innerHTML = `That's about <b>$${profit.toLocaleString("en-NZ")}</b> more profit a month for them.`; }
+      const calc = $("#cs-calc");
+      if (calc){
+        const was = calc.offsetHeight; calc.innerHTML = csCalcHtml();
+        // The "Say" line appears once the numbers are in: step the fit level up (never down while typing) so nothing gets cut off.
+        const fbox = $("#cs-root .cs"), fbody = fbox?.querySelector(".cs-card-body");
+        if (calc.offsetHeight > was && fbox && fbody && innerWidth >= 821)
+          for (let lvl = Number(fbox.dataset.fit || 0) + 1; lvl <= 6 && fbody.scrollHeight > fbody.clientHeight + 2; lvl++){ fbox.dataset.fit = String(lvl); fbox.classList.add("f" + lvl); }
+      }
       const d = $("#cs-desc-text"); if (d) d.textContent = csInviteDesc() || "Their numbers go here as you fill them in.";
       // The number shows in the question straight away (no redraw while they're typing).
       const k = t.dataset.csCap, raw = String(t.value || "").trim(), job = k === "job" ? moneyParse(raw) : null;

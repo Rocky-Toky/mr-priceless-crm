@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=576">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=576">
-<link rel="stylesheet" href="css/priorities.css?v=576">
-<link rel="stylesheet" href="css/fx.css?v=576">
+<link rel="stylesheet" href="css/style.css?v=577">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=577">
+<link rel="stylesheet" href="css/priorities.css?v=577">
+<link rel="stylesheet" href="css/fx.css?v=577">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -871,19 +871,8 @@
         <div class="dl-hero-body" id="dialer-current-body">
           <div class="empty-state"><p>Import a CSV/XLS file or add a prospect to start power dialing.</p></div>
         </div>
+        <!-- Script / Call using pickers removed (Rocky, 9 Dec 2026: "not needed"); the strip only shows for the Phone sign-in nudge -->
         <div class="dl-hero-foot">
-          <label for="dialer-playbook-select">Script</label>
-          <select class="filter-select" id="dialer-playbook-select">
-            <option value="">Not set</option>
-          </select>
-          <button type="button" class="btn ghost sm" id="dialer-view-playbook-btn" title="Open this playbook">Open</button>
-          <span class="dl-foot-sep"></span>
-          <label for="dialer-call-mode">Call using</label>
-          <select class="filter-select" id="dialer-call-mode" title="Aircall rings out through the Phone panel in the CRM. My phone rings out from your own mobile through Phone Link (Windows) or your iPhone (Mac)">
-            <option value="aircall">Aircall</option>
-            <option value="phone">My phone</option>
-            <option value="browser">CRM (Twilio)</option>
-          </select>
           <button type="button" class="dl-ac-nudge" id="dl-ac-nudge" hidden>Sign in to the Phone so calls to your Aircall number ring here</button>
         </div>
       </div>
@@ -3079,18 +3068,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=576"></script>
-<script src="js/supabaseClient.js?v=576"></script>
-<script src="js/report-pdf.js?v=576"></script>
-<script src="js/plan-pdf.js?v=576"></script>
-<script src="js/workshop-pdf.js?v=576"></script>
-<script src="js/receipt-pdf.js?v=576"></script>
-<script src="js/welcome-pdf.js?v=576"></script>
-<script src="js/builtin-playbooks.js?v=576"></script>
-<script src="js/builtin-email-templates.js?v=576"></script>
-<script src="js/app.js?v=576"></script>
-<script src="js/meetings-tracker.js?v=576"></script>
-<script src="js/todo.js?v=576"></script>
-<script src="js/fx.js?v=576"></script>
+<script src="js/config.js?v=577"></script>
+<script src="js/supabaseClient.js?v=577"></script>
+<script src="js/report-pdf.js?v=577"></script>
+<script src="js/plan-pdf.js?v=577"></script>
+<script src="js/workshop-pdf.js?v=577"></script>
+<script src="js/receipt-pdf.js?v=577"></script>
+<script src="js/welcome-pdf.js?v=577"></script>
+<script src="js/builtin-playbooks.js?v=577"></script>
+<script src="js/builtin-email-templates.js?v=577"></script>
+<script src="js/app.js?v=577"></script>
+<script src="js/meetings-tracker.js?v=577"></script>
+<script src="js/todo.js?v=577"></script>
+<script src="js/fx.js?v=577"></script>
 </body>
 </html>
