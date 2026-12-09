@@ -203,7 +203,8 @@ function isLeadsOnly(){ return state.myAccess === "leads"; }
 // "Thor should only be able to view The Dialler, Meetings and Script part nothing else in the CRM at all no
 // pipeline no nothing"). They aren't on the allowlist - isAllowlisted() finds their own dialler_users row -
 // and the database holds the real line (sql/169); this keeps every other page and menu item out of reach.
-const DIALLER_ONLY_PAGES = ["dialer", "meetings", "script"];
+// + their own Commission section (Rocky, 9 Dec 2026; renderMyCommission, sql/171).
+const DIALLER_ONLY_PAGES = ["dialer", "meetings", "script", "my-commission"];
 function isDiallerOnly(){ return state.myAccess === "dialler"; }
 // Team Focus (who's pointed at which vertical) is Rocky's call to make, not
 // something everyone should be able to reassign for each other.
@@ -1937,6 +1938,9 @@ const MAIN_NAV = [
     // Script = the cold call script, rebuilt for using on a live call (Rocky, 9 Dec 2026: "over here add on script",
     // then "nah you put the actual sales meeting we need the old cold call script" - renderScript, #page-script).
     pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"], ["script", "Script"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
+  // Commission: only Dialler only logins see it - who they're paid for (Rocky, 9 Dec 2026, renderMyCommission).
+  { key: "commission", label: "Commission", icon: '<path d="M20 12V8H6a2 2 0 010-4h12v4"/><path d="M4 6v12a2 2 0 002 2h14v-4"/><path d="M18 12a2 2 0 000 4h4v-4z"/>',
+    pages: [["my-commission", "Commission"]] },
   // Onboarding is its own section again (Rocky, 26 Nov 2026: "such an integral part of what we do").
   { key: "onboarding", label: "Onboarding", delivery: true, icon: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
     pages: [["onboarding", "Onboarding"]] },
@@ -1962,6 +1966,7 @@ const DELIVERY_ONLY_PAGES = new Set(["receipts", "expenses"]);
 // Can this person open this page from the one menu?
 function mainPageOk(page){
   if (isDiallerOnly()) return DIALLER_ONLY_PAGES.includes(page);
+  if (page === "my-commission") return false; // theirs only - the team has the Commission page
   if (page === "lead-engine") return canAccessLeadEngine();
   if (page === "lead-results") return !IS_CONFIGURED || isRocky() || isMax();
   if (DELIVERY_ONLY_PAGES.has(page)) return canAccessDelivery();
@@ -2155,7 +2160,7 @@ function setupNav(){
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
       // Library pages open on whatever was picked on the Library home, so draw them fresh.
-      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript })[state.page]?.();
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "my-commission": renderMyCommission })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -3965,6 +3970,100 @@ function renderCommission(){
     </div>
   `;
 }
+// ───────── Commission, for Dialler only logins (Thor) ─────────
+// Rocky, 9 Dec 2026: "make a Money tab for Thor so that he can see who he is getting paid for so EJM should be on
+// there aswell as any others that sign where he has a comission owed" ... "just call it Commission". Its own menu
+// section, only for Dialler only logins (#page-my-commission). my_commission() (sql/171) hands over just his signed
+// deals (Onboarding / Pending Results / Closed Won, assignee = his dialler_users.person) with the business, contact,
+// stages, signed and ads live dates and the monthly commission on the deal - never the deal's value or the open
+// pipeline. Amounts use the team Commission page's rule (commissionForDeal): the deal's amount for the first 6 months
+// from the ads live date, then COMMISSION_STEADY_RATE, paid at the end of each month.
+let mcData = null, mcErr = "", mcLoading = false, mcAt = 0;
+async function mcLoad(force){
+  if (mcLoading || (!force && mcData && Date.now() - mcAt < 60e3)) return;
+  mcLoading = true;
+  try {
+    if (!IS_CONFIGURED) mcData = mcDemo();
+    else {
+      const { data, error } = await supabase.rpc("my_commission");
+      if (error) throw error;
+      mcData = data && Array.isArray(data.deals) ? data : { deals: [] };
+    }
+    mcErr = ""; mcAt = Date.now();
+  } catch(e){ mcErr = "Couldn't load your commission. Check your connection and try again."; }
+  mcLoading = false;
+  if (state.page === "my-commission") renderMyCommission();
+}
+function mcDemo(){
+  const ago = (days) => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
+  return { person: "thor", deals: [
+    { id: "mc1", name: "Kauri Concrete Ltd", contact: "Dave Rangi", stage: "pending_results", client_stage: "live", signed_at: ago(62), ads_live: ago(48), monthly: 1000 },
+    { id: "mc2", name: "Summit Roofing", contact: "Jo Mitchell", stage: "closed_won", client_stage: "live", signed_at: ago(240), ads_live: ago(228), monthly: 800 },
+    { id: "mc3", name: "Coastline Painting", contact: "Mere Walker", stage: "onboarding", client_stage: "onboarding", signed_at: ago(4), ads_live: null, monthly: 900 },
+  ] };
+}
+// A date with no time ("2026-10-23") as a local day, e.g. "23 Oct" (with the year when it isn't this year).
+function mcDay(v){
+  if (!v) return "";
+  const d = v instanceof Date ? v : /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + "T00:00:00") : new Date(v);
+  if (isNaN(d)) return "";
+  return d.toLocaleDateString("en-NZ", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
+}
+function mcRows(){
+  const n = new Date(), today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  return (mcData?.deals || []).map(d => {
+    const left = d.client_stage === "churned";
+    const live = !!d.ads_live && String(d.ads_live).slice(0, 10) <= today;
+    const c = d.monthly != null && d.ads_live ? commissionForDeal({ id: "mc:" + d.id, commission_invoice_date: String(d.ads_live).slice(0, 10), commission_initial_amount: d.monthly }) : null;
+    return { d, left, live, c, paying: !left && live && !!c };
+  }).sort((a, b) => (a.left - b.left) || (b.paying - a.paying) || String(a.d.name || "").localeCompare(String(b.d.name || "")));
+}
+function mcRowHtml(r){
+  const { d, left, live, c } = r, steady = fmtMoney(COMMISSION_STEADY_RATE);
+  const status = left ? `<span class="mc-pill left">Client left - stopped</span>`
+    : live ? `<span class="mc-pill live">Ads live since ${escapeHtml(mcDay(d.ads_live))}</span>`
+    : d.ads_live ? `<span class="mc-pill soon">Ads go live ${escapeHtml(mcDay(d.ads_live))}</span>`
+    : `<span class="mc-pill soon">Being set up</span>`;
+  const amt = d.monthly == null ? `<b class="mc-unset">Amount not set yet</b><span>Rocky sets it on their deal</span>`
+    : left ? `<b>${escapeHtml(fmtMoney(0))}</b><span>No more payments</span>`
+    : !live ? `<b>${escapeHtml(fmtMoney(d.monthly))}<i>/month</i></b><span>Starts when their ads go live</span>`
+    : c.elevated ? `<b>${escapeHtml(fmtMoney(c.amount))}<i>/month</i></b><span>Month ${c.monthsIn + 1} of ${COMMISSION_ELEVATED_MONTHS}, then ${escapeHtml(steady)}/month</span>`
+    : `<b>${escapeHtml(fmtMoney(c.amount))}<i>/month</i></b><span>After the first ${COMMISSION_ELEVATED_MONTHS} months</span>`;
+  const due = !left && live && c ? `<span>Next paid</span><b>${escapeHtml(mcDay(c.dueDate))}</b>` : `<span>Next paid</span><b class="mc-dash">-</b>`;
+  return `<li class="mc-row${left ? " left" : ""}">
+    <span class="mc-av" aria-hidden="true">${escapeHtml((String(d.name || "?").trim()[0] || "?").toUpperCase())}</span>
+    <div class="mc-main"><b>${escapeHtml(d.name || "Client")}</b><span>${escapeHtml([d.contact, d.signed_at ? "Signed " + mcDay(d.signed_at) : ""].filter(Boolean).join(" · "))}</span></div>
+    <div class="mc-status">${status}</div>
+    <div class="mc-amt">${amt}</div>
+    <div class="mc-due">${due}</div>
+  </li>`;
+}
+function renderMyCommission(){
+  const root = $("#mc-root");
+  if (!root || state.page !== "my-commission") return;
+  if (!mcData){
+    root.innerHTML = mcErr ? `<div class="mc-msg">${escapeHtml(mcErr)} <button type="button" class="btn ghost" data-mc-retry>Try again</button></div>` : `<div class="mc-msg">Loading your commission…</div>`;
+    if (!mcErr) mcLoad();
+    return;
+  }
+  mcLoad(); // at most once a minute
+  const rows = mcRows(), paying = rows.filter(r => r.paying), setup = rows.filter(r => !r.left && !r.live);
+  const month = paying.reduce((s, r) => s + r.c.amount, 0);
+  const end = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+  root.innerHTML = `<div class="mc">
+    ${mcErr ? `<div class="mc-msg bad">${escapeHtml(mcErr)} <button type="button" class="btn ghost" data-mc-retry>Try again</button></div>` : ""}
+    <div class="mc-sum">
+      <div class="mc-big"><span>Your commission this month</span><b>${escapeHtml(fmtMoney(month))}</b><small>Paid ${escapeHtml(mcDay(end))}</small></div>
+      <div class="mc-stat"><span>Clients paying you</span><b>${paying.length}</b></div>
+      <div class="mc-stat"><span>Signed, being set up</span><b>${setup.length}</b></div>
+    </div>
+    ${rows.length ? `<ul class="mc-list">${rows.map(mcRowHtml).join("")}</ul>`
+      : `<div class="mc-empty"><b>No signed clients yet</b><span>When a business you booked signs up with us, it shows here with what you're paid for them.</span></div>`}
+    <p class="mc-how">You're paid at the end of every month for each client you booked while they're with us: your rate for their first ${COMMISSION_ELEVATED_MONTHS} months of ads, then ${escapeHtml(fmtMoney(COMMISSION_STEADY_RATE))} a month.</p>
+  </div>`;
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-mc-retry]")){ mcErr = ""; mcData = null; renderMyCommission(); } });
+
 function dealActivityFor(dealId){
   return state.notes.filter(n => n.deal_id === dealId && n.title === "Called").sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
 }
@@ -5018,21 +5117,14 @@ function updateLogCallModalFields(){
    Dialler's: no_answer, dm_unavailable, call_back, not_interested, disqualified). */
 const CS_DEFAULT = {
   steps: [
-    { id: "open", title: "Opener", kind: "open",
-      variants: {
-        new: { label: "New thing", say: [
-          "Hey {first}, {me} from Mr Priceless - how's it going?",
-          "Been working with a couple of {proof_tradies} {proof_places}, and we're just gonna take on one client in {city}.",
-          "But we've been trying this new thing and just thought you might wanna hear about it - do you have any room to take on more work though?",
-        ] },
-        proof: { label: "Social proof", say: [
-          "Hey {first}, {me} from Mr Priceless - how's it going?",
-          "Mate, I was just gonna ask - do you know the {proof} guys by any chance?",
-          "If they don't: Nah, that's alright - they're over in {proof_place}, so a different region to you guys. We do all the marketing for them, and they're going really well at the moment - {proof_result}.",
-          "Our problem is we can't bring on any more clients there, or they'll just compete against each other.",
-          "We'll only be taking on one client in {city}, and you guys were the first that came up on Google - did you have any room for more work?",
-        ] },
-      },
+    // Rocky's Social Proof Script (Rocky, 9 Dec 2026: "you've used the new thing script not that one should be the other one").
+    { id: "open", title: "Opener", kind: "open", say: [
+        "Hey {first}, {me} from Mr Priceless - how's it going?",
+        "Heck yeah man - mate, I was just gonna ask, do you know the {proof} guys by any chance?",
+        "If they don't: Nah, that's alright mate, they're just in {proof_place}, so a different region to you guys. Oh, we just do all the marketing for them, but they're actually going really well at the moment - {proof_result}.",
+        "Our problem is we can't bring on any more clients there, or they'll just compete against each other.",
+        "We'll only be taking on one client in {city}, but you guys were just the first guys that came up on Google - did you have any room for more work?",
+      ],
       tip: "Smile before you dial, and slow down - nerves speed you up. Match their energy.",
       replies: [
         { t: "Yeah, keen for more work", go: "pitch" },
@@ -5042,18 +5134,17 @@ const CS_DEFAULT = {
         { t: "Not the owner", go: "gate" },
         { t: "Send me an email", go: "obj:email" },
       ] },
-    { id: "pitch", title: "What we do", say: [
-        "Yeah cool man - what we've been doing is running Meta ads for {tradies}, and every enquiry goes straight to an app on your phone, so you can ring them while they're still keen.",
-        "And we guarantee you a set number of qualified enquiries, so you know exactly what you're getting.",
-        "Is this something you've tried before?",
+    { id: "pitch", title: "Meta ads", say: [
+        "Ah ok, I noticed you weren't running any Meta ads - is that something you've tried before?",
+        "If they're already running ads: Ah ok, I noticed you've got a few Meta ads going - how are they going for you?",
       ],
-      tip: "Keep it short - you're selling the 10-15 minutes, not the ads.",
+      tip: "Check their Facebook page before you ring. If they say it was shit leads, tap that - don't argue, use the proof.",
       replies: [
         { t: "Never tried it", go: "yes" },
-        { t: "Tried it before", go: "yes" },
-        { t: "Tried it - rubbish leads", go: "obj:bad_leads" },
-        { t: "How much is it?", go: "obj:price" },
+        { t: "Tried it - shit leads", go: "obj:bad_leads" },
+        { t: "Tried it - it was alright", go: "yes" },
         { t: "Already got someone", go: "obj:have_someone" },
+        { t: "How much is it?", go: "obj:price" },
         { t: "Not interested", go: "obj:not_interested" },
       ] },
     { id: "yes", title: "Yes roll", say: [
@@ -5136,10 +5227,10 @@ const CS_DEFAULT = {
         "For 5-10 minutes on a laptop - are you better mornings or arvos?",
       ],
       replies: [{ t: "Picked mornings or arvos", go: "book" }, { t: "Just email it", go: "log:call_back" }] },
-    { id: "bad_leads", title: "Tried it - leads were rubbish", say: [
-        "Yeah, {proof} said the exact same thing - they found it was rubbish leads at first.",
+    { id: "bad_leads", title: "Tried it - shit leads", say: [
+        "Yeah, {proof} tried this as well - they found it was shit leads at first.",
         "The difference is these leads are actually qualified - Meta does the first filter, and every enquiry goes straight to an app on your phone so you can ring them in minutes.",
-        "Cause if there's potentially something better out there, it's always worth looking into, right?",
+        "Cause I mean if there's potentially something better out there, it's always worth looking into, right?",
       ],
       replies: [{ t: "Fair enough", go: "book" }, { t: "Still no", go: "log:not_interested" }] },
     { id: "price", title: "How much is it?", say: [
@@ -5182,7 +5273,7 @@ const CS_LOG_HINT = {
 };
 // What a missing value shows as, as a dashed blank (soft ones read fine as plain words instead).
 const CS_BLANK = { business: "their business", city: "their area", time1: "a time", time2: "another time", closer: "the closer", me: "your name",
-  proof: "a client", proof_place: "where they are", proof_result: "how they're going", won: "X", job: "X", margin: "X", more: "X" };
+  proof: "client name", proof_place: "their town", proof_result: "their results", won: "X", job: "X", margin: "X", more: "X" };
 // Trade words for the script: "{trade} businesses" and "a couple of {tradies}".
 const CS_TRADES = [
   [/roof/i, "roofing", "roofers"], [/concret/i, "concreting", "concreters"], [/plaster|\bgib\b/i, "plastering", "plasterers"],
@@ -5231,10 +5322,11 @@ function csRaw(id, doc = csDoc()){
   if (id.startsWith("obj:")) return (doc.objections || []).find(o => o.id === id.slice(4)) || null;
   return doc.steps.find(s => s.id === id) || (doc.detours || []).find(s => s.id === id) || null;
 }
+// The opener is Rocky's Social Proof Script; an opener saved with more than one version (Edit script) can switch.
 function csStyleNow(){
   const v = csRaw("open")?.variants || {};
-  let st = ""; try { st = localStorage.getItem("mp_cs_open") || ""; } catch(e){}
-  return v[st] ? st : Object.keys(v)[0] || "new";
+  let st = ""; try { st = localStorage.getItem("mp_cs_open2") || ""; } catch(e){}
+  return v[st] ? st : v.proof ? "proof" : Object.keys(v)[0] || "";
 }
 // The prospect on screen: the Dialler's Up now, kept until a call outcome takes them out of the queue.
 function csPick(){
@@ -5366,7 +5458,7 @@ function csLineHtml(line, V){
   const m = /^(If [^:]{2,48}):\s*(.+)$/i.exec(String(line || ""));
   return m ? `<p class="cs-if"><b>${escapeHtml(m[1])}</b>${csFill(m[2], V)}</p>` : `<p>${csFill(line, V)}</p>`;
 }
-function csSayOf(card){ return card?.kind === "open" ? (card.variants?.[csStyleNow()]?.say || []) : (card?.say || []); }
+function csSayOf(card){ return card?.variants ? (card.variants[csStyleNow()]?.say || []) : (card?.say || []); }
 function csGoLabel(go){
   if (!go) return "";
   if (go === "back") return "back to where you were";
@@ -5533,7 +5625,7 @@ function csReplyHtml(r, i){
 function csOpenOpts(p){
   const v = csRaw("open")?.variants || {}, st = csStyleNow(), list = csProofsFor(p), cur = list[0];
   return `<div class="cs-open-opts">
-    <div class="cs-seg" role="group" aria-label="Opener">${Object.entries(v).map(([k, x]) => `<button type="button" class="${k === st ? "on" : ""}" data-cs-style="${escapeHtml(k)}">${escapeHtml(x.label || k)}</button>`).join("")}</div>
+    ${Object.keys(v).length > 1 ? `<div class="cs-seg" role="group" aria-label="Opener">${Object.entries(v).map(([k, x]) => `<button type="button" class="${k === st ? "on" : ""}" data-cs-style="${escapeHtml(k)}">${escapeHtml(x.label || k)}</button>`).join("")}</div>` : ""}
     ${list.length ? `<label class="cs-proof"><span>Name-drop</span><select data-cs-proof>${list.map(q => `<option value="${escapeHtml(q.name)}"${q === cur ? " selected" : ""}>${escapeHtml(q.name)}${q.place ? ` · ${escapeHtml(q.place)}` : ""}</option>`).join("")}</select></label>` : ""}
   </div>`;
 }
@@ -5635,7 +5727,7 @@ function csEditorHtml(id){
       ${obj ? `<button type="button" class="cs-back" data-cs-ed-objdel>Delete this objection</button>` : ""}</header>
     <div class="cs-card-body">
       <label class="cs-ed-f"><span>${obj ? "What they say" : "Name of this card"}</span><input type="text" data-cs-ed="title" value="${escapeHtml(c.title || "")}"></label>
-      ${c.kind === "open" ? Object.entries(c.variants || {}).map(([k, v]) => sayBox(k, `What to say - ${v.label || k} opener`, v.say || [])).join("") : sayBox("say", "What to say", c.say || [])}
+      ${c.variants ? Object.entries(c.variants).map(([k, v]) => sayBox(k, `What to say - ${v.label || k} opener`, v.say || [])).join("") : sayBox("say", "What to say", c.say || [])}
       <p class="cs-ed-help">One line each. Fill-ins: {first} {me} {business} {trade} {tradies} {city} {closer} {time1} {time2} {proof} {proof_place} {proof_result}. Start a line with "If they ...:" for what to say in that case.</p>
       ${(c.kind === "lock" || c.kind === "done") ? `<div class="cs-ed-f"><span>${c.kind === "lock" ? "The questions (a box to fill in goes beside each)" : "The checklist"}</span>${(c.qs || []).map((q, i) => `<input type="text" data-cs-ed-q="${i}" value="${escapeHtml(q.q || "")}">`).join("")}</div>` : ""}
       <label class="cs-ed-f"><span>Tip (small, under the words)</span><input type="text" data-cs-ed="tip" value="${escapeHtml(c.tip || "")}"></label>
@@ -5670,11 +5762,11 @@ function renderScript(){
 function csFit(){
   const box = $("#cs-root .cs");
   if (!box || state.page !== "script") return;
-  const set = (n) => { box.dataset.fit = String(n); for (let i = 1; i <= 4; i++) box.classList.toggle("f" + i, i <= n); };
+  const set = (n) => { box.dataset.fit = String(n); for (let i = 1; i <= 6; i++) box.classList.toggle("f" + i, i <= n); };
   set(0);
   if (innerWidth < 821 || innerHeight < 560) return;
   const body = box.querySelector(".cs-card-body");
-  for (let lvl = 1; lvl <= 4 && body && body.scrollHeight > body.clientHeight + 2; lvl++) set(lvl);
+  for (let lvl = 1; lvl <= 6 && body && body.scrollHeight > body.clientHeight + 2; lvl++) set(lvl);
 }
 function csFitSoon(){ requestAnimationFrame(csFit); clearTimeout(csFitSoon.t); csFitSoon.t = setTimeout(csFit, 600); }
 addEventListener("resize", () => { clearTimeout(csFit.t); csFit.t = setTimeout(csFit, 120); });
@@ -5704,7 +5796,7 @@ function setupScript(){
     const g = t.closest("[data-cs-goto]"); if (g) return goPage(g.dataset.csGoto);
     const go = t.closest("[data-cs-go]"); if (go) return csGo(go.dataset.csGo);
     const lg = t.closest("[data-cs-log]"); if (lg) return csLog(lg.dataset.csLog);
-    const st = t.closest("[data-cs-style]"); if (st){ try { localStorage.setItem("mp_cs_open", st.dataset.csStyle); } catch(err){} return renderScript(); }
+    const st = t.closest("[data-cs-style]"); if (st){ try { localStorage.setItem("mp_cs_open2", st.dataset.csStyle); } catch(err){} return renderScript(); }
     const sl = t.closest("[data-cs-slot]"); if (sl){ const [day, time] = sl.dataset.csSlot.split("|"); cs.slot = { day, time }; return renderScript(); }
     const tk = t.closest("[data-cs-tick]"); if (tk){ cs.caps[tk.dataset.csTick] = !cs.caps[tk.dataset.csTick]; return renderScript(); }
     if (t.closest("[data-cs-restart]")){ const pid = cs.pid, hold = cs.hold; csReset(pid); cs.hold = hold; return renderScript(); }
@@ -7964,7 +8056,7 @@ function cppActivityHtml(c){
     `;
 }
 // Their pipeline in the portal (client_leads.client_stage, sql/113), so we can see how they're getting on.
-const CPP_STAGES = [["new", "New"], ["no_answer", "Didn't answer"], ["nurture", "Nurture"], ["call_scheduled", "Call scheduled"], ["site_visit", "Site visit"], ["quote_to_send", "Quote to send"], ["quote_sent", "Quote sent"], ["won", "Won"], ["lost", "Lost"], ["not_qualified", "Not qualified"]];
+const CPP_STAGES = [["new", "New"], ["no_answer", "Didn't answer"], ["nurture", "Nurture"], ["call_scheduled", "Follow up"], ["site_visit", "Site visit"], ["quote_to_send", "Quote to send"], ["quote_sent", "Quote sent"], ["won", "Won"], ["lost", "Lost"], ["not_qualified", "Not qualified"]];
 // Same rule as portal_lead_stage() (sql/113): the client's own pick once
 // they've made one, else from our calling status (or their GHL stage name).
 function cppStageOf(l){
@@ -20748,7 +20840,7 @@ function plBind(root){
 
 // ───────── Texts sent: every text the client app has sent a client (portal_texts, sql/113) ─────────
 let ptTexts = null, ptLoading = false, ptErr = "", ptClient = "", ptKind = "", ptMore = 100;
-const PT_KINDS = { new_lead: "New lead", digest: "9am / 3pm leads to call", test: "Test text" };
+const PT_KINDS = { new_lead: "New lead", digest: "9am / 3pm leads to call", call_due: "Follow up reminder", test: "Test text" };
 async function ptLoad(){
   if (ptLoading) return;
   ptLoading = true; ptErr = "";
@@ -22309,7 +22401,7 @@ function axDemo(){
 
 const RENDERERS = [
   [renderDashboard, ["dashboard"]], [renderPlaybookUsagePicker, ["*"]], [renderMeetingsPipeline, ["deals"]],
-  [renderContacts, ["contacts"]], [renderDeals, ["deals"]], [renderNurture, ["nurture"]], [renderCommission, ["commission"]],
+  [renderContacts, ["contacts"]], [renderDeals, ["deals"]], [renderNurture, ["nurture"]], [renderCommission, ["commission"]], [renderMyCommission, ["my-commission"]],
   [renderRegionData, ["dialer", "lead-engine"]], [renderTeamFocusPanel, ["lead-engine"]], [renderRegionCoverage, ["lead-engine"]],
   [renderVerticalCoverage, ["lead-engine"]], [renderTerritory, ["territory"]], [renderProspectList, ["*"]], [renderDialer, ["dialer"]], [renderRecentCalls, ["dialer"]], [renderScript, ["script"]], [renderClients, ["clients"]],
   [renderOnboarding, ["onboarding"]], [renderCreativeLibrary, ["creative"]], [renderContentProduction, ["content-production"]], [renderAdsMonth, ["ads-month"]], [renderContentLibrary, ["content-library"]], [amNavCount, ["*"]],

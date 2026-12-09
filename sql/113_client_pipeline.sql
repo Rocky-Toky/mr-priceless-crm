@@ -755,7 +755,9 @@ begin
   if p_stage is not null and p_stage not in ('new', 'no_answer', 'call_scheduled', 'site_visit', 'quote_to_send', 'quote_sent', 'won', 'lost', 'not_qualified', 'nurture') then
     raise exception 'Unknown stage';
   end if;
-  if p_stage = 'call_scheduled' and p_when is null then raise exception 'Pick when to call them'; end if;
+  if p_stage = 'call_scheduled' and p_when is null then raise exception 'Pick when to follow up'; end if;
+  -- Its reminder text goes at that time (portal_tick step 5), so not a time that's gone.
+  if p_stage = 'call_scheduled' and p_when < now() - interval '10 minutes' then raise exception 'Pick a time that hasn''t gone yet'; end if;
   if p_stage = 'site_visit' and p_when is null then raise exception 'Pick when the visit is'; end if;
   if p_stage = 'site_visit' and coalesce(addr, nullif(trim(coalesce(l.address, '')), '')) is null then raise exception 'Add the job''s address'; end if;
   if p_amount is not null and (p_amount < 0 or p_amount > 100000000) then raise exception 'That amount doesn''t look right'; end if;
@@ -1198,17 +1200,27 @@ begin
     n_other := n_other + 1;
   end loop;
 
-  -- 5. A call they booked in is due.
+  -- 5. A follow up they set is due (the stage shows as "Follow up" in their app - Rocky, 9 Dec 2026: "they
+  --    select a date and time and they get a text message at this date and time reminding them to follow up
+  --    with that person"): texted to every login with a mobile at that time (this runs every 5 minutes, so
+  --    within 5 minutes of it), once per time they pick, with the note they wrote. Not if it's over an hour late.
   for r in
     select l.* from client_leads l
-    where l.client_stage = 'call_scheduled' and l.client_next_at between now() - interval '30 minutes' and now() + interval '10 minutes'
+    where l.client_stage = 'call_scheduled' and l.client_next_at between now() - interval '60 minutes' and now() + interval '1 minute'
       and l.call_reminded_for is distinct from l.client_next_at
     for update skip locked
   loop
     update client_leads set call_reminded_for = r.client_next_at where id = r.id;
     first := coalesce(nullif(split_part(trim(coalesce(r.name, '')), ' ', 1), ''), 'them');
-    perform public.portal_queue(r.client_id, r.id, 'call_due', 'Time to call ' || first,
-      'You said you''d ring at ' || to_char(r.client_next_at at time zone 'Pacific/Auckland', 'FMHH12:MIam') || '. Tap to call.', base || '?lead=' || r.id);
+    tok := (select nullif(trim(e ->> 'note'), '')
+            from jsonb_array_elements(case when jsonb_typeof(r.client_log) = 'array' then r.client_log else '[]'::jsonb end) with ordinality x(e, i)
+            where e ->> 'stage' = 'call_scheduled'
+            order by i desc limit 1);
+    tok := case when length(tok) > 120 then left(tok, 117) || '...' else tok end;
+    perform public.portal_queue(r.client_id, r.id, 'call_due', 'Time to follow up with ' || first,
+      'You set this for ' || to_char(r.client_next_at at time zone 'Pacific/Auckland', 'FMHH12:MIam') || '. Tap to call.', base || '?lead=' || r.id,
+      'text', jsonb_build_object('sms', 'Mr Priceless: time to follow up with ' || coalesce(nullif(trim(r.name), ''), 'your lead')
+        || coalesce(' - your note: "' || tok || '"', '') || '. Call them now in the My Leads app.'));
     n_other := n_other + 1;
   end loop;
 
