@@ -8975,3 +8975,10 @@ body.dialler-only #cmd-bar{display:none !important;}
   .mc-amt{grid-area:amt;}
   .mc-due{grid-area:due;align-self:start;}
 }
+
+/* Deal form: "+ New contact" in the Contact dropdown opens these boxes (Rocky, 9 Dec 2026) */
+.deal-nc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px;padding:10px;border:1px dashed var(--gold-border);border-radius:var(--r-sm);background:var(--gold-soft);}
+.deal-nc[hidden]{display:none;}
+.deal-nc #deal-nc-name,.deal-nc .field-hint{grid-column:1 / -1;}
+.deal-nc .field-hint{margin:0;}
+@media (max-width:600px){ .deal-nc{grid-template-columns:1fr;} }

@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=565">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=565">
-<link rel="stylesheet" href="css/priorities.css?v=565">
-<link rel="stylesheet" href="css/fx.css?v=565">
+<link rel="stylesheet" href="css/style.css?v=566">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=566">
+<link rel="stylesheet" href="css/priorities.css?v=566">
+<link rel="stylesheet" href="css/fx.css?v=566">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -2197,7 +2197,15 @@
         <div class="field"><label for="deal-source">Lead source</label><select id="deal-source"><option value="outbound">Outbound (we called them)</option><option value="inbound">Inbound (they came to us)</option></select></div>
         <div class="field"><label for="deal-date">Deal month</label><input type="date" id="deal-date"><span class="field-hint">Any day in the month works. The deal shows on the pipeline from that month on.</span></div>
       </div>
-      <div class="field"><label>Contact (optional)</label><select id="deal-contact-select"></select></div>
+      <div class="field"><label for="deal-contact-select">Contact (optional)</label><select id="deal-contact-select"></select>
+        <!-- "+ New contact" in the dropdown: make one here, saved with the deal (Rocky, 9 Dec 2026) -->
+        <div class="deal-nc" id="deal-new-contact" hidden>
+          <input type="text" id="deal-nc-name" placeholder="Their name" autocomplete="off" aria-label="New contact's name">
+          <input type="tel" id="deal-nc-phone" placeholder="Mobile" autocomplete="off" aria-label="New contact's mobile">
+          <input type="email" id="deal-nc-email" placeholder="Email (optional)" autocomplete="off" aria-label="New contact's email">
+          <span class="field-hint">Saved to Contacts and linked to this deal when you save it.</span>
+        </div>
+      </div>
       <div class="field"><label>Contract Type</label>
         <select id="deal-contract-type">
           <option value="retainer">Monthly Retainer</option>
@@ -3052,18 +3060,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=565"></script>
-<script src="js/supabaseClient.js?v=565"></script>
-<script src="js/report-pdf.js?v=565"></script>
-<script src="js/plan-pdf.js?v=565"></script>
-<script src="js/workshop-pdf.js?v=565"></script>
-<script src="js/receipt-pdf.js?v=565"></script>
-<script src="js/welcome-pdf.js?v=565"></script>
-<script src="js/builtin-playbooks.js?v=565"></script>
-<script src="js/builtin-email-templates.js?v=565"></script>
-<script src="js/app.js?v=565"></script>
-<script src="js/meetings-tracker.js?v=565"></script>
-<script src="js/todo.js?v=565"></script>
-<script src="js/fx.js?v=565"></script>
+<script src="js/config.js?v=566"></script>
+<script src="js/supabaseClient.js?v=566"></script>
+<script src="js/report-pdf.js?v=566"></script>
+<script src="js/plan-pdf.js?v=566"></script>
+<script src="js/workshop-pdf.js?v=566"></script>
+<script src="js/receipt-pdf.js?v=566"></script>
+<script src="js/welcome-pdf.js?v=566"></script>
+<script src="js/builtin-playbooks.js?v=566"></script>
+<script src="js/builtin-email-templates.js?v=566"></script>
+<script src="js/app.js?v=566"></script>
+<script src="js/meetings-tracker.js?v=566"></script>
+<script src="js/todo.js?v=566"></script>
+<script src="js/fx.js?v=566"></script>
 </body>
 </html>
