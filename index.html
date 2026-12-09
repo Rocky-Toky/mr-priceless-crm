@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=571">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=571">
-<link rel="stylesheet" href="css/priorities.css?v=571">
-<link rel="stylesheet" href="css/fx.css?v=571">
+<link rel="stylesheet" href="css/style.css?v=572">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=572">
+<link rel="stylesheet" href="css/priorities.css?v=572">
+<link rel="stylesheet" href="css/fx.css?v=572">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -812,6 +812,7 @@
         <div><h2>Dialler</h2><p id="dialer-date-chip"></p></div>
         <div class="dl-head-actions">
           <input type="file" id="dialer-import-input" accept=".csv,.xls,.xlsx" style="display:none;">
+          <button class="btn ghost dl-give-btn" id="dialer-give-btn" type="button">Give to Thor</button>
           <button class="btn ghost" id="dialer-import-btn">Import</button>
           <button class="btn gold" id="dialer-add-btn">+ Add Prospect</button>
         </div>
@@ -2292,7 +2293,10 @@
         <div class="field"><label>Region</label><select id="prospect-region"></select></div>
         <div class="field"><label>Industry</label><select id="prospect-industry"></select></div>
       </div>
-      <div class="field"><label>Google Rating</label><input type="text" id="prospect-google-rating" placeholder="e.g. 4.8 (127 reviews)" style="padding:13px 16px;font-size:15px;"></div>
+      <div class="field-row">
+        <div class="field"><label>Google Rating</label><input type="text" id="prospect-google-rating" placeholder="e.g. 4.8 (127 reviews)" style="padding:13px 16px;font-size:15px;"></div>
+        <div class="field dl-give-field"><label>Who calls them</label><select id="prospect-assigned" class="dl-give-pick"></select></div>
+      </div>
       <div class="field"><label>Notes</label><textarea id="prospect-notes" placeholder="Anything worth knowing before you call..."></textarea></div>
       <div class="modal-actions">
         <button type="button" class="btn ghost" data-close="prospect-modal">Cancel</button>
@@ -2347,11 +2351,20 @@
       <div class="field"><label>Region</label><select id="import-details-region"></select></div>
       <div class="field" id="import-details-fallback-field" hidden><label id="import-details-fallback-label">With no city we know - put them in</label><select id="import-details-fallback"></select></div>
       <div class="field"><label>Industry</label><select id="import-details-industry"></select></div>
+      <div class="field dl-give-field"><label>Who calls them</label><select id="import-details-assigned" class="dl-give-pick"></select></div>
       <div class="modal-actions">
         <button type="button" class="btn ghost" data-close="import-details-modal">Cancel</button>
         <button type="submit" class="btn gold">Import</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ───────── Modal: Give Dialler leads to a cold caller (Rocky, 9 Dec 2026; giveRender) ───────── -->
+<div class="overlay" id="give-modal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-header"><div><h3 id="give-title">Give leads to Thor</h3><div class="onb-modal-sub">He only ever sees the leads you give him.</div></div><button class="modal-close" data-close="give-modal" aria-label="Close">&times;</button></div>
+    <div class="modal-body" id="give-body"></div>
   </div>
 </div>
 
@@ -3057,18 +3070,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=571"></script>
-<script src="js/supabaseClient.js?v=571"></script>
-<script src="js/report-pdf.js?v=571"></script>
-<script src="js/plan-pdf.js?v=571"></script>
-<script src="js/workshop-pdf.js?v=571"></script>
-<script src="js/receipt-pdf.js?v=571"></script>
-<script src="js/welcome-pdf.js?v=571"></script>
-<script src="js/builtin-playbooks.js?v=571"></script>
-<script src="js/builtin-email-templates.js?v=571"></script>
-<script src="js/app.js?v=571"></script>
-<script src="js/meetings-tracker.js?v=571"></script>
-<script src="js/todo.js?v=571"></script>
-<script src="js/fx.js?v=571"></script>
+<script src="js/config.js?v=572"></script>
+<script src="js/supabaseClient.js?v=572"></script>
+<script src="js/report-pdf.js?v=572"></script>
+<script src="js/plan-pdf.js?v=572"></script>
+<script src="js/workshop-pdf.js?v=572"></script>
+<script src="js/receipt-pdf.js?v=572"></script>
+<script src="js/welcome-pdf.js?v=572"></script>
+<script src="js/builtin-playbooks.js?v=572"></script>
+<script src="js/builtin-email-templates.js?v=572"></script>
+<script src="js/app.js?v=572"></script>
+<script src="js/meetings-tracker.js?v=572"></script>
+<script src="js/todo.js?v=572"></script>
+<script src="js/fx.js?v=572"></script>
 </body>
 </html>

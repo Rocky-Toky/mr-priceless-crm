@@ -831,6 +831,8 @@ function seedDemo(){
     { id:uid(), name:"Sina Tuilagi", phone:"022 555 0133", company:"Tuilagi Landscaping", email:"", website:"", google_rating:"4.5 (21)", region:"North Shore", industry:"Landscaping", calls_made:0, last_called_at:null, last_outcome:null, last_called_by:null, snoozed_until:null, notes:"", created_by:"rocky@mrpriceless.co.nz", created_at:new Date(Date.now()-86400e3*1).toISOString(), updated_at:new Date().toISOString() },
     { id:graceProspectId, name:"Grace Nguyen", phone:"027 555 0166", company:"Nguyen Dental Studio", email:"grace@nguyendental.co.nz", website:"nguyendental.co.nz", region:"Auckland CBD", industry:"", calls_made:2, last_called_at:new Date(Date.now()-86400e3*2).toISOString(), last_outcome:"call_back", last_called_by:"rocky@mrpriceless.co.nz", snoozed_until:null, notes:"[Aug 3, 9:00am - rocky] Call Back: Wants a call back next week once their new hygienist starts.", created_by:"rocky@mrpriceless.co.nz", created_at:new Date(Date.now()-86400e3*1).toISOString(), updated_at:new Date().toISOString() },
     { id:uid(), name:"M. Reeve", phone:"021 555 0111", company:"Reeve Builders Ltd", email:"", website:"", region:"North Shore", industry:"Construction", calls_made:0, last_called_at:null, last_outcome:null, last_called_by:null, snoozed_until:null, notes:"", created_by:"max@mrpriceless.co.nz", created_at:new Date(Date.now()-86400e3*2).toISOString(), updated_at:new Date().toISOString() },
+    { id:uid(), name:"Dan Whitfield", phone:"021 555 0188", company:"Whitfield Heating & Cooling", email:"", website:"", google_rating:"4.7 (38)", region:"Hamilton", industry:"HVAC", calls_made:0, last_called_at:null, last_outcome:null, last_called_by:null, snoozed_until:null, notes:"", assigned_to:"thor", created_by:"rocky@mrpriceless.co.nz", created_at:new Date(Date.now()-86400e3*2).toISOString(), updated_at:new Date().toISOString() },
+    { id:uid(), name:"Ana Lopata", phone:"027 555 0199", company:"Climate Comfort Air", email:"", website:"", google_rating:"4.9 (54)", region:"Tauranga", industry:"HVAC", calls_made:1, last_called_at:new Date(Date.now()-86400e3*6).toISOString(), last_outcome:"no_answer", last_called_by:"thor@mrpriceless.co.nz", snoozed_until:null, notes:"", assigned_to:"thor", created_by:"rocky@mrpriceless.co.nz", created_at:new Date(Date.now()-86400e3*8).toISOString(), updated_at:new Date().toISOString() },
     { id:uid(), name:"", phone:"022 555 0177", company:"Coastal Concrete Ltd", email:"", website:"", region:"", industry:"Construction", calls_made:1, last_called_at:new Date(Date.now()-86400e3*4).toISOString(), last_outcome:"not_interested", last_called_by:"max@mrpriceless.co.nz", snoozed_until:null, notes:"[Aug 2, 2:15pm - max] Not Interested: Already locked into a contract with another agency until next year.", created_by:"rocky@mrpriceless.co.nz", created_at:new Date().toISOString(), updated_at:new Date().toISOString() },
   ];
   const cl1 = uid(), cl2 = uid();
@@ -1454,6 +1456,7 @@ async function initAuth(){
     await repairNzProspectCountryCodes();
     state.user = { email: "demo@mrpriceless.co.nz" };
     try { state.myAccess = localStorage.getItem("mp_demo_access") || "full"; } catch(e){}
+    if (state.myAccess === "dialler") state.myPerson = "thor"; // demo Dialler only login = Thor (his demo leads are the HVAC ones)
     state.team = [{ email: "demo@mrpriceless.co.nz", invited_by: "setup", created_at: new Date().toISOString() }];
     lqSeedDemo();
     pmSeedDemo();
@@ -1595,8 +1598,8 @@ async function isAllowlisted(email){
   state.myAccess = data?.access || "full";
   if (data) return true;
   // Dialler only logins (sql/168) aren't on the allowlist; they can read their own dialler_users row.
-  const { data: d } = await supabase.from("dialler_users").select("email").eq("email", String(email || "").toLowerCase()).maybeSingle();
-  if (d){ state.myAccess = "dialler"; return true; }
+  const { data: d } = await supabase.from("dialler_users").select("email, person").eq("email", String(email || "").toLowerCase()).maybeSingle();
+  if (d){ state.myAccess = "dialler"; state.myPerson = d.person || null; return true; }
   return false;
 }
 
@@ -4545,10 +4548,31 @@ function monthsSinceLabel(at){
   m = Math.max(0, m);
   return { months: m, label: m < 1 ? "under a month" : `${m} month${m === 1 ? "" : "s"}` };
 }
+/* Leads given to a cold caller (Rocky, 9 Dec 2026: "Assign all the Hvac leads to Thor and allow me to assign all
+   the leads to him he should only ever see the leads I specifically assign to him"; sql/172).
+   dial_prospects.assigned_to = the ASSIGNEES key a lead was given to (null = the team's). A Dialler only login
+   only ever has the leads given to them: the database hands them nothing else (sql/172), and dialAll() does the
+   same here for demo mode. The team gives leads with Dialler -> "Give to Thor" (giveOpen: everything in the
+   filters picked), the lead's Edit form or the import pop-up ("Who calls them"). */
+const DIAL_GIVE_TO = ["thor"]; // Dialler only callers (dialler_users.person) leads can be given to
+const dialMe = () => state.myPerson || (window.getActivePerson ? window.getActivePerson() : null);
+function dialAll(){
+  if (!isDiallerOnly()) return state.prospects;
+  const me = dialMe();
+  return state.prospects.filter(p => p.assigned_to && p.assigned_to === me);
+}
+// Whose lead it is ("Whose leads"): who it was given to, else whoever added it - but a lead a Dialler only caller
+// added themselves isn't theirs until it's given to them (only Rocky decides what they get).
+function dialOwner(p){
+  if (p.assigned_to) return p.assigned_to;
+  const k = personKeyFromEmail(p.created_by);
+  return k && !DIAL_GIVE_TO.includes(k) ? k : null;
+}
+const giveName = (k) => k ? (ASSIGNEES[k]?.label || k) : "the team";
 function dialerFilteredProspects(){
   const f = state.dialerFilter;
   const q = f.search.trim().toLowerCase();
-  return state.prospects.filter(p => {
+  return dialAll().filter(p => {
     if (f.region && (p.region||"") !== f.region) return false;
     if (f.industry && (p.industry||"") !== f.industry) return false;
     if (f.caller && (p.last_called_by||"") !== f.caller) return false;
@@ -4557,13 +4581,13 @@ function dialerFilteredProspects(){
   });
 }
 function dialerDistinctValues(field){
-  return [...new Set(state.prospects.map(p => p[field]).filter(Boolean))].sort();
+  return [...new Set(dialAll().map(p => p[field]).filter(Boolean))].sort();
 }
-// Whether a prospect was added by the given person (Dialler-only owner
-// filter, see state.dialerOwnerFilter) - empty ownerKey means no filtering.
+// Whether a prospect is the given person's ("Whose leads", state.dialerOwnerFilter; dialOwner) - empty ownerKey
+// means no filtering. A Dialler only login's list is already just theirs (dialAll).
 function dialerOwnedBy(p, ownerKey){
-  if (!ownerKey) return true;
-  return personKeyFromEmail(p.created_by) === ownerKey;
+  if (!ownerKey || isDiallerOnly()) return true;
+  return dialOwner(p) === ownerKey;
 }
 function dialerQueue(){
   // The power dialer only ever wants to surface prospects that are actually
@@ -4596,7 +4620,7 @@ function renderDialerFilters(){
   const regionSel = $("#dialer-filter-region");
   const industrySel = $("#dialer-filter-industry");
   const ownerSel = $("#dialer-filter-owner");
-  const pool = state.prospects.filter(inDialerCountry);
+  const pool = dialAll().filter(inDialerCountry);
   // Each list only offers what goes with the other one: pick Roofing and the
   // regions are just the ones with roofing prospects (with roofing counts),
   // pick a region and the industries are just the ones there.
@@ -4776,7 +4800,9 @@ function renderDialer(){
           <h3 class="dl-name">${escapeHtml(p.name)}</h3>
           <div class="dl-where">${where || "No company"}</div>
           ${p.phone ? `<div class="dl-phone">${phoneHtml(prospectE164(p), "phone-num-xl")}</div>` : ""}
-          <div class="dl-meta">${p.last_called_at ? `Called ${Number(p.calls_made||0)}× · last ${escapeHtml(timeAgo(p.last_called_at))}` : "Never called"}${p.email ? ` · ${escapeHtml(p.email)}` : ""}</div>
+          <div class="dl-meta">${p.last_called_at ? `Called ${Number(p.calls_made||0)}× · last ${escapeHtml(timeAgo(p.last_called_at))}` : "Never called"}${p.email ? ` · ${escapeHtml(p.email)}` : ""}${isDiallerOnly() ? "" : p.assigned_to
+            ? ` · <b class="dl-given">${escapeHtml(giveName(p.assigned_to))}'s lead</b> <button type="button" class="dl-give-one" data-give-one="${p.id}" data-give-to="">Take back</button>`
+            : ` · <button type="button" class="dl-give-one" data-give-one="${p.id}" data-give-to="${escapeHtml(DIAL_GIVE_TO[0])}">Give to ${escapeHtml(giveName(DIAL_GIVE_TO[0]))}</button>`}</div>
         </div>
         <div class="dl-callrow">${(IS_CONFIGURED && callMode() === "browser") || callMode() === "aircall"
           ? `<button type="button" class="dl-call" data-action="start-call" data-id="${p.id}" ${p.phone ? "" : "disabled"}>${callIco}${callLabel}</button>`
@@ -4802,7 +4828,7 @@ function renderDialer(){
             <tbody>
               ${queue.map((p,i) => `
                 <tr data-id="${p.id}" style="${i===0?"background:var(--gold-soft);":""}">
-                  <td><div class="row-name">${escapeHtml(p.name)}</div><div class="row-sub">${escapeHtml(p.company||"")}</div></td>
+                  <td><div class="row-name">${escapeHtml(p.name)}${p.assigned_to && !isDiallerOnly() ? ` <span class="dl-given-tag">${escapeHtml(giveName(p.assigned_to))}</span>` : ""}</div><div class="row-sub">${escapeHtml(p.company||"")}</div></td>
                   <td>${phoneHtml(prospectE164(p))}</td>
                   <td>${[p.region,p.industry].filter(Boolean).map(escapeHtml).join(" · ") || "-"}</td>
                   <td><span class="badge gray">${Number(p.calls_made||0)}</span></td>
@@ -5356,7 +5382,8 @@ const csWhen = (s, short) => s ? `${csDayWord(s.day, short)}${short ? " " : " at
 function csProofName(p){
   const ind = String(p?.industry || "").trim().replace(/\s+/g, " ");
   if (!ind) return "";
-  const caps = ind === ind.toLowerCase() || ind === ind.toUpperCase() ? ind.toLowerCase().replace(/(^|[\s&/-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : ind;
+  // Each word capitalised; short all-capitals words stay as they are ("HVAC", not "Hvac").
+  const caps = ind.split(" ").map(w => /^[A-Z]{2,4}$/.test(w) ? w : (w === w.toLowerCase() || w === w.toUpperCase()) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w).join(" ");
   return "JC " + caps;
 }
 function csVals(p){
@@ -6672,6 +6699,7 @@ async function importProspectRows(prospects){
       name: p.name, phone: p.phone, company: p.company, email: p.email, website: p.website||"",
       region: p.region||"", industry: p.industry||"", google_rating: p.google_rating||"",
       calls_made: 0, last_called_at: null, last_outcome: null, last_called_by: null, snoozed_until: null, notes: p.notes||"",
+      ...(p.assigned_to ? { assigned_to: p.assigned_to } : {}),
     });
     // Registered immediately so a later row in this same batch that's a
     // near-duplicate of THIS one also gets caught, not just pre-existing rows.
@@ -6717,6 +6745,7 @@ function promptImportRegionIndustry(rows){
   regSel.value = known ? "__list" : "";
   $("#import-details-fallback").value = "";
   $("#import-details-industry").value = "";
+  giveFillPick($("#import-details-assigned"), "");
   if (trPrefill){
     if (known) trSetPick("#import-details-fallback", trPrefill.region); else trSetPick("#import-details-region", trPrefill.region);
     trSetPick("#import-details-industry", trPrefill.industry); trPrefill = null;
@@ -6758,6 +6787,88 @@ function setupProspectFileImport(btnId, inputId){
     input.value = "";
   });
 }
+// Dialler -> "Give to Thor": every lead in the Dialler's filters right now (country, region, industry, whose
+// leads, search - every view, not just Up next) goes to him, or back to the team.
+let giveTo = DIAL_GIVE_TO[0];
+const giveList = () => dialerFilteredProspects().filter(inDialerCountry).filter(p => dialerOwnedBy(p, state.dialerOwnerFilter));
+function giveOpen(){
+  if (isDiallerOnly()) return;
+  giveRender();
+  openModal("give-modal");
+}
+function giveRender(){
+  const body = $("#give-body");
+  if (!body) return;
+  const who = giveTo, name = giveName(who), list = giveList(), f = state.dialerFilter;
+  const theirs = list.filter(p => p.assigned_to === who).length, others = list.filter(p => p.assigned_to && p.assigned_to !== who).length;
+  const total = state.prospects.filter(p => p.assigned_to === who).length;
+  const what = [DIALER_COUNTRIES[state.dialerCountry]?.label || "", f.region || "Every region", f.industry || "Every industry",
+    state.dialerOwnerFilter ? `${giveName(state.dialerOwnerFilter)}'s leads` : "", f.search.trim() ? `matching “${f.search.trim()}”` : ""].filter(Boolean);
+  const t = $("#give-title"); if (t) t.textContent = `Give leads to ${name}`;
+  body.innerHTML = `<div class="give">
+    ${DIAL_GIVE_TO.length > 1 ? `<label class="give-who"><span>Give to</span><select data-give-who>${DIAL_GIVE_TO.map(k => `<option value="${escapeHtml(k)}"${k === who ? " selected" : ""}>${escapeHtml(giveName(k))}</option>`).join("")}</select></label>` : ""}
+    <div class="give-what"><span>The leads in your Dialler filters</span><b>${what.map(escapeHtml).join(" · ")}</b></div>
+    <div class="give-nums"><div><b>${list.length}</b><span>lead${list.length === 1 ? "" : "s"}</span></div><div><b>${theirs}</b><span>already ${escapeHtml(name)}'s</span></div><div><b>${total}</b><span>${escapeHtml(name)} has in all</span></div></div>
+    ${others ? `<p class="give-note">${others} of these are someone else's - giving them moves them to ${escapeHtml(name)}.</p>` : ""}
+    <p class="give-tip">Want a different set? Close this, pick the region and industry in the Dialler, then press Give again. One lead at a time: "Give to ${escapeHtml(name)}" under the lead's name in Up now.</p>
+    <div class="modal-actions">
+      ${theirs ? `<button type="button" class="btn ghost" data-give="back">Take ${theirs === 1 ? "it" : theirs === list.length ? `all ${theirs}` : `those ${theirs}`} back</button>` : ""}
+      <button type="button" class="btn gold" data-give="give"${list.length - theirs ? "" : " disabled"}>${list.length - theirs ? `Give ${list.length - theirs} to ${escapeHtml(name)}` : `They're all ${escapeHtml(name)}'s`}</button>
+    </div>
+  </div>`;
+}
+// Saves who calls these leads (null = back to the team), in batches, then redraws once.
+async function giveApply(ids, to){
+  if (!ids.length) return 0;
+  const val = to || null;
+  if (IS_CONFIGURED){
+    for (let i = 0; i < ids.length; i += 150){
+      const { error } = await supabase.from("dial_prospects").update({ assigned_to: val }).in("id", ids.slice(i, i + 150));
+      if (error){ alert("Couldn't save who calls them: " + error.message); return -1; }
+    }
+  }
+  const set = new Set(ids);
+  state.prospects.forEach(p => { if (set.has(p.id)) p.assigned_to = val; });
+  renderAll();
+  return ids.length;
+}
+function setupGive(){
+  $("#dialer-give-btn")?.addEventListener("click", giveOpen);
+  // One lead: "Give to Thor" / "Take back" under the lead in Up now.
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-give-one]");
+    if (!b || isDiallerOnly()) return;
+    e.preventDefault(); e.stopPropagation();
+    const to = b.dataset.giveTo || null, p = state.prospects.find(x => x.id === b.dataset.giveOne);
+    if (!p) return;
+    const was = p.assigned_to;
+    b.disabled = true;
+    const n = await giveApply([p.id], to);
+    if (n > 0) rcToast(to ? `${p.company || p.name || "Lead"} given to ${giveName(to)}` : `${p.company || p.name || "Lead"} back with the team (was ${giveName(was)}'s)`);
+    else b.disabled = false;
+  }, true);
+  $("#give-body")?.addEventListener("change", (e) => { if (e.target.matches("[data-give-who]")){ giveTo = e.target.value; giveRender(); } });
+  $("#give-body")?.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-give]");
+    if (!b || b.disabled) return;
+    const who = giveTo, list = giveList();
+    const back = b.dataset.give === "back";
+    const ids = list.filter(p => back ? p.assigned_to === who : p.assigned_to !== who).map(p => p.id);
+    if (!ids.length) return;
+    if (back && !confirm(`Take ${ids.length} lead${ids.length === 1 ? "" : "s"} back from ${giveName(who)}? ${giveName(who)} won't see them any more.`)) return;
+    b.disabled = true;
+    const n = await giveApply(ids, back ? null : who);
+    if (n < 0){ b.disabled = false; return; }
+    closeModal("give-modal");
+    rcToast(back ? `${n} lead${n === 1 ? "" : "s"} back with the team` : `${n} lead${n === 1 ? "" : "s"} given to ${giveName(who)}`);
+  });
+}
+// "Who calls them" on the lead's Edit form and the import pop-up: the team, or a Dialler only caller.
+function giveFillPick(sel, val){
+  if (!sel) return;
+  sel.innerHTML = `<option value="">The team</option>` + DIAL_GIVE_TO.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(giveName(k))} only</option>`).join("");
+  sel.value = val && DIAL_GIVE_TO.includes(val) ? val : "";
+}
 function setupDialerImport(){
   setupProspectFileImport("#dialer-import-btn", "#dialer-import-input");
   setupProspectFileImport("#tr-import-btn", "#tr-import-input");
@@ -6773,10 +6884,12 @@ function setupImportRegionIndustryModal(){
     if (!region){ alert("Pick a region, or use the cities in the list."); return; }
     const fromList = region === "__list";
     const fallback = $("#import-details-fallback").value.trim();
+    // Who calls them: the team, or a Dialler only caller (only Thor sees leads given to Thor). A Dialler only login's own import is theirs.
+    const assigned = isDiallerOnly() ? dialMe() : ($("#import-details-assigned")?.value || null);
     const rows = pendingImportRows || [];
     pendingImportRows = null;
     closeModal("import-details-modal");
-    rows.forEach(p => { p.region = fromList ? (p.listRegion || fallback) : region; p.industry = industry; delete p.listRegion; });
+    rows.forEach(p => { p.region = fromList ? (p.listRegion || fallback) : region; p.industry = industry; p.assigned_to = assigned || null; delete p.listRegion; });
     await importProspectRows(rows);
   });
   $("#import-details-region")?.addEventListener("change", importDetailsSync);
@@ -25167,6 +25280,7 @@ function setupModals(){
 
   $$("#dialer-add-btn, #prospecting-add-btn, #tr-add-btn").forEach(btn => btn.addEventListener("click", () => {
     $("#prospect-form").reset(); $("#prospect-form-id").value=""; $("#prospect-modal-title").textContent="Add Prospect";
+    giveFillPick($("#prospect-assigned"), "");
     if (trPrefill){ trSetPick("#prospect-region", trPrefill.region); trSetPick("#prospect-industry", trPrefill.industry); if (trPrefill.region) $("#prospect-country-code").value = countryCodeForRegion(trPrefill.region); trPrefill = null; }
     openModal("prospect-modal");
   }));
@@ -25188,6 +25302,9 @@ function setupModals(){
       notes: $("#prospect-notes").value.trim(),
     };
     if (!row.name) return;
+    // Who calls them (sql/172): the team picks; a Dialler only login's leads are always theirs.
+    if (isDiallerOnly()) row.assigned_to = dialMe();
+    else if ($("#prospect-assigned")) row.assigned_to = $("#prospect-assigned").value || null;
     if (id){
       row.updated_at = new Date().toISOString();
       await DataLayer.update("dial_prospects", id, row);
@@ -25669,6 +25786,7 @@ function setupModals(){
       $("#prospect-industry").value = p.industry||"";
       $("#prospect-google-rating").value = p.google_rating||"";
       $("#prospect-notes").value = p.notes||"";
+      giveFillPick($("#prospect-assigned"), p.assigned_to);
       $("#prospect-modal-title").textContent = "Edit Prospect";
       openModal("prospect-modal");
     }
@@ -26132,6 +26250,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupCalendarNav();
   setupDialerImport();
   setupImportRegionIndustryModal();
+  setupGive();
   setupLeadImport();
   setupDialerFilters();
   setupCallWidget();

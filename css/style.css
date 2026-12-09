@@ -8983,6 +8983,31 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 }
 /* Dialler only logins (Thor, sql/168): no search bar - their three pages are all they get */
 body.dialler-only #cmd-bar{display:none !important;}
+/* A Dialler only login only ever has the leads given to them (sql/172), so no adding / importing their own,
+   no "Whose leads" and no giving leads away */
+body.dialler-only #dialer-add-btn,body.dialler-only #dialer-import-btn,body.dialler-only #dialer-give-btn,
+body.dialler-only #dialer-filter-owner,body.dialler-only .dl-give-field{display:none !important;}
+
+/* Dialler -> Give to Thor (giveRender) and the "Thor's lead" markers */
+.give{display:flex;flex-direction:column;gap:14px;}
+.give-who{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text2);}
+.give-who select{font:inherit;font-size:14px;text-transform:none;letter-spacing:0;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--white);}
+.give-what{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);}
+.give-what span{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--text2);}
+.give-what b{font-size:15px;color:var(--text);}
+.give-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.give-nums > div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;}
+.give-nums b{font-family:var(--font-display);font-size:24px;font-weight:800;color:var(--text);line-height:1.1;}
+.give-nums span{font-size:12px;color:var(--text2);}
+.give-note{margin:0;font-size:13px;color:#a2402d;}
+.give-tip{margin:0;font-size:12.5px;line-height:1.45;color:var(--text2);}
+.give .modal-actions{margin-top:2px;}
+.dl-given{color:var(--gold-deep);font-weight:700;}
+.dl-give-one{border:0;background:none;padding:0 2px;font:inherit;font-weight:700;color:var(--gold-deep);text-decoration:underline;text-underline-offset:2px;cursor:pointer;}
+.dl-give-one:hover{color:var(--text);}
+.dl-give-one[disabled]{opacity:.5;cursor:default;}
+.dl-given-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;letter-spacing:.04em;background:var(--gold-soft);color:var(--gold-deep);vertical-align:2px;}
+@media (max-width:520px){ .give-nums{grid-template-columns:1fr 1fr;} }
 
 /* ───────── Commission, a Dialler only login's own (Rocky, 9 Dec 2026; renderMyCommission) ───────── */
 .mc{display:flex;flex-direction:column;gap:16px;}
