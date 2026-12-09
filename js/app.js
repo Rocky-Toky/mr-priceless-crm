@@ -4808,9 +4808,9 @@ function renderDialer(){
           ${p.phone ? `<div class="dl-phone">${phoneHtml(prospectE164(p), "phone-num-xl")}</div>` : ""}
           <div class="dl-meta">${p.last_called_at ? `Called ${Number(p.calls_made||0)}× · last ${escapeHtml(timeAgo(p.last_called_at))}` : "Never called"}${p.email ? ` · ${escapeHtml(p.email)}` : ""}</div>
         </div>
-        ${(IS_CONFIGURED && callMode() === "browser") || callMode() === "aircall"
+        <div class="dl-callrow">${(IS_CONFIGURED && callMode() === "browser") || callMode() === "aircall"
           ? `<button type="button" class="dl-call" data-action="start-call" data-id="${p.id}" ${p.phone ? "" : "disabled"}>${callIco}${callLabel}</button>`
-          : `<a href="tel:${escapeHtml(prospectE164(p))}" class="dl-call" data-action="dial-tel" data-id="${p.id}">${callIco}${callLabel}</a>`}
+          : `<a href="tel:${escapeHtml(prospectE164(p))}" class="dl-call" data-action="dial-tel" data-id="${p.id}">${callIco}${callLabel}</a>`}${p.phone ? textButtonHtml(prospectE164(p), p.name || p.company, "dl-text", `${ICONS.text}<span>Text</span>`) : ""}</div>
         ${p.notes ? `<div class="dl-notes"><span>Notes</span>${escapeHtml(p.notes)}</div>` : ""}
         <div class="dl-outcomes-label">How did it go?</div>
         <div class="dl-outcomes">
@@ -5600,7 +5600,7 @@ function csStripHtml(p){
       <div class="cs-sub">${bits.map(b => `<span>${escapeHtml(b)}</span>`).join("")}${p.website ? `<a href="${escapeHtml(csUrl(p.website))}" target="_blank" rel="noopener">Website ↗</a>` : ""}</div>
       ${last ? `<div class="cs-last" title="${escapeHtml(last)}"><b>Last time</b>${escapeHtml(last)}</div>` : ""}
     </div>
-    <div class="cs-callbox"><span class="cs-timer${cs.callAt ? " on" : ""}" id="cs-timer" title="Starts when you press Call">${csClock()}</span>${call}</div>
+    <div class="cs-callbox"><span class="cs-timer${cs.callAt ? " on" : ""}" id="cs-timer" title="Starts when you press Call">${csClock()}</span>${call}${p.phone ? textButtonHtml(prospectE164(p), csFirstName(p) ? p.name : biz, "cs-text", `${ICONS.text}<span>Text</span>`) : ""}</div>
   </div>`;
 }
 function csRailHtml(doc){
@@ -24620,6 +24620,7 @@ const ICONS = {
   shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/></svg>`,
   globe: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 010 20 15 15 0 010-20z"/></svg>`,
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>`,
+  text: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 12a8 8 0 01-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1121 12z"/><path d="M8.5 11h7M8.5 14h4.5"/></svg>`,
 };
 // One Call button everywhere a phone number shows up outside the Dialer
 // itself (Contacts, Deals) - reuses the same Twilio Device placeCall() the
@@ -24628,9 +24629,24 @@ const ICONS = {
 function callButtonHtml(phone, name){
   if (!phone) return "";
   const label = `Call ${formatPhone(phone)}`;
-  return IS_CONFIGURED
+  return (IS_CONFIGURED
     ? `<button class="icon-btn" data-action="call-number" data-phone="${escapeHtml(phone)}" data-name="${escapeHtml(name||"")}" title="${escapeHtml(label)}">${ICONS.phone}</button>`
-    : `<a class="icon-btn" href="tel:${escapeHtml(phone.replace(/[^0-9+]/g,""))}" title="${escapeHtml(label)}">${ICONS.phone}</a>`;
+    : `<a class="icon-btn" href="tel:${escapeHtml(phone.replace(/[^0-9+]/g,""))}" title="${escapeHtml(label)}">${ICONS.phone}</a>`) + textButtonHtml(phone, name);
+}
+// Text beside every Call (Rocky, 9 Dec 2026: "add a text button that sync to phone link and pastes the number in for you
+// to send the text"): an sms: link with the number in full (+64...), which Windows opens in Phone Link (a phone opens its
+// Messages) with the number filled in. The click also copies the number, in case Phone Link isn't the computer's texting
+// app yet. data-action so a click on a pipeline card's Text doesn't open the deal too.
+const smsNumber = (phone) => { const s = String(phone || "").trim(); return !s ? "" : s.startsWith("+") ? "+" + s.replace(/\D/g, "") : toE164NZ(s); };
+function textButtonHtml(phone, name, cls = "icon-btn", inner = ICONS.text){
+  const num = smsNumber(phone);
+  if (!num) return "";
+  return `<a class="${cls}" href="sms:${escapeHtml(num)}" data-action="text-number" data-phone="${escapeHtml(num)}" data-name="${escapeHtml(name || "")}" title="Text ${escapeHtml(formatPhone(num))}" aria-label="Text ${escapeHtml(name || formatPhone(num))}">${inner}</a>`;
+}
+async function textNumber(btn){
+  const num = btn.dataset.phone, who = (btn.dataset.name || "").trim();
+  let copied = false; try { await navigator.clipboard.writeText(num); copied = true; } catch(e){}
+  rcToast(`Opening your texts${who ? ` for ${who}` : ""} with ${formatPhone(num)} filled in${copied ? " - it's copied too, if you need to paste it" : ""}.`);
 }
 
 /* ───────── Modals ───────── */
@@ -25516,6 +25532,7 @@ function setupModals(){
     // Dialer, just skipping the dial_prospects queue/claim entirely since
     // there's no prospect row backing these calls.
     if (action === "call-number") await placeCall(btn.dataset.phone, btn.dataset.name);
+    if (action === "text-number") await textNumber(btn);
     if (action === "dial-outcome"){
       // Call Back and Not Interested both need a required field captured
       // (a follow-up date, or a reason why) that a one-click button can't
