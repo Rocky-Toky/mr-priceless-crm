@@ -220,6 +220,10 @@ on:
         description: "Paste a base64 public key to get every playbook and rule (title + text) encrypted to it, e.g. to rebuild a script from the live wording (read-only; prints counts otherwise)"
         required: false
         default: ""
+      read_commission:
+        description: "Paste a base64 public key to get the commission deals (each rep's won deals, their commission set-up and client) and the saved call scripts encrypted to it (read-only; type yes for counts only)"
+        required: false
+        default: ""
 
 jobs:
   deploy:
@@ -768,6 +772,26 @@ jobs:
           q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
           q "select json_build_object('playbooks', (select coalesce(json_agg(json_build_object('id', id, 'title', title, 'sort_order', sort_order, 'updated_at', updated_at, 'content', content) order by sort_order, created_at), '[]'::json) from playbooks), 'rules', (select coalesce(json_agg(json_build_object('id', id, 'title', title, 'updated_at', updated_at, 'content', content) order by created_at), '[]'::json) from rules), 'usage', (select coalesce(json_agg(json_build_object('person', person, 'month', month, 'playbook_id', playbook_id) order by month desc), '[]'::json) from playbook_usage)) as r" | jq '.[0].r' > /tmp/report.json
           jq -c '{playbooks: (.playbooks | length), rules: (.rules | length), usage_rows: (.usage | length)}' /tmp/report.json
+          if [ "$REPORT_KEY" != "yes" ]; then
+            echo "$REPORT_KEY" | base64 -d > /tmp/pub.pem
+            openssl rand -hex 32 > /tmp/k
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/report.json -out /tmp/report.enc -pass file:/tmp/k
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k -out /tmp/k.enc
+            echo "ENCRYPTED KEY:"; base64 -w0 /tmp/k.enc; echo
+            echo "ENCRYPTED REPORT:"; base64 -w0 /tmp/report.enc; echo
+          fi
+          rm -f /tmp/report.json /tmp/k
+      # Run by hand with read_commission: the deals commission is worked out from (won deals per rep with
+      # their commission amount, ads live date and client), any deal or client named like EJM, and which call
+      # scripts are saved - encrypted to the base64 PEM public key given, since these logs are public.
+      - name: Read commission deals (encrypted)
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.read_commission != ''
+        env:
+          REPORT_KEY: ${{ inputs.read_commission }}
+        run: |
+          q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
+          q "select json_build_object('won_by_assignee', (select coalesce(json_agg(json_build_object('assignee', a, 'n', n)), '[]'::json) from (select coalesce(assignee, '') as a, count(*) as n from deals where stage in ('pending_results', 'closed_won') group by 1) x), 'deals', (select coalesce(json_agg(json_build_object('id', d.id, 'title', d.title, 'contact', d.contact_name, 'stage', d.stage, 'assignee', d.assignee, 'value', d.value, 'contract_type', d.contract_type, 'commission_initial_amount', d.commission_initial_amount, 'commission_invoice_date', d.commission_invoice_date, 'stage_changed_at', d.stage_changed_at, 'client', (select json_build_object('name', c.name, 'stage', c.stage, 'ad_start_date', c.ad_start_date) from clients c where c.source_deal_id = d.id limit 1)) order by d.created_at), '[]'::json) from deals d where d.assignee = 'thor' or d.commission_initial_amount is not null or d.title ilike '%ejm%' or d.contact_name ilike '%ejm%'), 'ejm_clients', (select coalesce(json_agg(json_build_object('id', c.id, 'name', c.name, 'stage', c.stage, 'source_deal_id', c.source_deal_id, 'ad_start_date', c.ad_start_date)), '[]'::json) from clients c where c.name ilike '%ejm%'), 'call_scripts', (select coalesce(json_agg(json_build_object('id', id, 'updated_at', updated_at, 'has_steps', doc ? 'steps')), '[]'::json) from call_scripts)) as r" | jq '.[0].r' > /tmp/report.json
+          jq -c '{deals: (.deals | length), thor_deals: ([.deals[] | select(.assignee == "thor")] | length), ejm_clients: (.ejm_clients | length), cold_call_saved: ([.call_scripts[] | select(.id == "cold_call" and .has_steps)] | length), proofs_saved: ([.call_scripts[] | select(.id == "proofs")] | length)}' /tmp/report.json
           if [ "$REPORT_KEY" != "yes" ]; then
             echo "$REPORT_KEY" | base64 -d > /tmp/pub.pem
             openssl rand -hex 32 > /tmp/k
