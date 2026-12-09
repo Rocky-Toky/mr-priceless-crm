@@ -24567,14 +24567,41 @@ async function resolveMeetingReview(answer){
   showNextReview();
 }
 function fillContactDropdowns(){
-  const opts = `<option value="">- No contact -</option>` + state.contacts.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+  const opts = state.contacts.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   ["deal-contact-select","task-contact-select"].forEach(id => {
     const el = $("#"+id);
-    if (el) el.innerHTML = opts;
+    if (!el) return;
+    // Keep what's picked: this runs on every render, and rebuilding the list used to drop the choice.
+    const keep = el.value;
+    // The deal form can make a new contact too (Rocky, 9 Dec 2026: "I wana be able to make a contact from here if i need not js select one").
+    el.innerHTML = `<option value="">- No contact -</option>` + (id === "deal-contact-select" ? `<option value="__new">+ New contact…</option>` : "") + opts;
+    if (keep && [...el.options].some(o => o.value === keep)) el.value = keep;
   });
+  dealNewContactSync();
   const dealOpts = `<option value="">- No deal -</option>` + state.deals.map(d => `<option value="${d.id}">${escapeHtml(d.title)}</option>`).join("");
   const dealEl = $("#task-deal-select");
   if (dealEl) dealEl.innerHTML = dealOpts;
+}
+// The deal form's "+ New contact": the name / mobile / email boxes show while it's picked.
+function dealNewContactSync(focus){
+  const box = $("#deal-new-contact"), on = $("#deal-contact-select")?.value === "__new";
+  if (!box) return;
+  if (!on && !box.hidden) ["#deal-nc-name", "#deal-nc-phone", "#deal-nc-email"].forEach(s => { const i = $(s); if (i) i.value = ""; });
+  box.hidden = !on;
+  if (on && focus) setTimeout(() => $("#deal-nc-name")?.focus(), 30);
+}
+// Makes that contact when the deal is saved. Someone already in Contacts with the same mobile (last 9 digits)
+// or email is linked instead, so they're never in there twice. Mobiles are NZ unless they look Australian.
+async function dealMakeContact(title){
+  const name = $("#deal-nc-name").value.trim(), email = $("#deal-nc-email").value.trim();
+  const raw = $("#deal-nc-phone").value.trim(), digits = raw.replace(/\D/g, "");
+  const phone = raw ? toE164(raw, digits.startsWith("61") || /^04\d{8}$/.test(digits) ? "61" : "64") : "";
+  const last9 = digits.length >= 7 ? digits.slice(-9) : "";
+  const same = state.contacts.find(c => (last9 && String(c.phone || "").replace(/\D/g, "").slice(-9) === last9)
+    || (email && String(c.email || "").trim().toLowerCase() === email.toLowerCase()));
+  if (same){ rcToast(`${same.name || "That contact"} is already in Contacts - linked them to this deal.`); return same; }
+  const company = dealTitleName(title);
+  return await DataLayer.insert("contacts", { name, phone, email, company: company && company.toLowerCase() !== name.toLowerCase() ? company : "", status: "lead", tags: "" });
 }
 
 const ICONS = {
@@ -24812,9 +24839,11 @@ function setupModals(){
     $("#deal-source").value = "outbound";
     $("#deal-contacts-rows").innerHTML = "";
     addDealContactRow();
+    dealNewContactSync();
     openModal("deal-modal");
   });
   $("#deal-contract-type")?.addEventListener("change", toggleDealContractFields);
+  $("#deal-contact-select")?.addEventListener("change", () => dealNewContactSync(true));
   $("#deal-commission")?.addEventListener("input", updateDealCommissionVisibility);
   $("#deal-assignee")?.addEventListener("change", toggleDealCommissionFields);
   $("#deal-add-contact-row-btn")?.addEventListener("click", () => addDealContactRow());
@@ -24857,7 +24886,9 @@ function setupModals(){
   $("#deal-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = $("#deal-form-id").value;
-    const contactId = $("#deal-contact-select").value || null;
+    const newContact = $("#deal-contact-select").value === "__new";
+    if (newContact && !$("#deal-nc-name").value.trim()){ alert("Add the new contact's name, or pick \"- No contact -\"."); $("#deal-nc-name").focus(); return; }
+    const contactId = newContact ? null : ($("#deal-contact-select").value || null);
     const contractType = $("#deal-contract-type").value;
     const isMoneyType = contractType === "retainer" || contractType === "ppl" || contractType === "adhoc";
     const row = {
@@ -24890,6 +24921,12 @@ function setupModals(){
       const reason = await askLostReason({ title: row.title });
       if (!reason) return;
       row.lost_reason = reason;
+    }
+    // "+ New contact": make it now (or use the one already in Contacts with that mobile / email) and link it.
+    if (newContact){
+      const c = await dealMakeContact(row.title);
+      if (!c) return;
+      row.contact_id = c.id; row.contact_name = c.name || "";
     }
     const deal = id ? await DataLayer.update("deals", id, row) : await DataLayer.insert("deals", { ...row, notes: "" });
     if (deal) await saveDealContactRows(deal.id);
@@ -25427,10 +25464,11 @@ function setupModals(){
       updateDealCommissionVisibility();
       $("#deal-contacts-rows").innerHTML = "";
       $("#deal-modal-title").textContent = "Edit Deal";
+      dealNewContactSync();
       openModal("deal-modal");
       // Demo mode re-renders after every click, which rebuilds this dropdown's
       // options and wipes the selection just set above - reapply on next tick.
-      setTimeout(() => { $("#deal-contact-select").value = d.contact_id||""; }, 0);
+      setTimeout(() => { $("#deal-contact-select").value = d.contact_id||""; dealNewContactSync(); }, 0);
     }
     if (action === "back-to-deals"){ state.selectedDealId = null; renderDeals(); }
     if (action === "mark-deal-called") await markDealCalled(state.selectedDealId);
