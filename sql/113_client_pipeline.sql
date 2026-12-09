@@ -1138,40 +1138,9 @@ begin
   -- 1. (Removed 24 Nov 2026, Rocky: a lead in the client's call list stays
   --    theirs - nothing passes to Mr Priceless on a timer any more.)
 
-  -- 1b. They tapped Call but never said how it went, 24 hours ago: counted
-  --     as "Didn't answer", so the sequence below carries on from it.
-  for r in
-    select l.* from client_leads l
-    where l.client_calls and l.handed_over_at is null
-      and not (l.checkin_at is not null and l.checkin_answered_at is null)
-      and coalesce(l.follow_status, 'new') in ('new', 'no_answer')
-      and public.portal_lead_stage(l) in ('new', 'no_answer')
-      and l.client_dialled_at <= now() - interval '24 hours'
-      and l.client_dialled_at > coalesce(l.client_last_na_at, '-infinity'::timestamptz)
-      and l.client_dialled_at > coalesce(l.client_stage_at, '-infinity'::timestamptz)
-      and not public.portal_log_since(l.call_log, l.given_to_client_at, true)
-    for update skip locked
-  loop
-    select public.portal_lead_stage(x) into first from client_leads x where x.id = r.id;
-    update client_leads set
-      client_na_count = client_na_count + 1,
-      client_last_na_at = r.client_dialled_at,
-      client_first_na_at = coalesce(client_first_na_at, r.client_dialled_at),
-      client_call_due_at = case client_na_count + 1 when 1 then r.client_dialled_at + interval '24 hours' when 2 then r.client_dialled_at + interval '7 days' end,
-      checkin_at = null, checkin_deadline = null, checkin_token = null, checkin_answered_at = null,
-      call_log = coalesce(call_log, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
-        'at', r.client_dialled_at, 'by', 'client', 'outcome', 'no_answer', 'note', 'Tapped Call - no outcome saved')),
-      client_log = coalesce(client_log, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
-        'at', now(), 'stage', case when client_na_count + 1 >= 3 then 'nurture' else 'no_answer' end, 'from', first, 'note', 'Tapped Call but didn''t say how it went - counted as didn''t answer')),
-      client_stage = case when client_na_count + 1 >= 3 then 'nurture' else 'no_answer' end, client_stage_at = now(),
-      follow_status = case when coalesce(follow_status, 'new') = 'new' then 'no_answer' else follow_status end,
-      last_attempt_at = r.client_dialled_at,
-      ghl_push_at = now(), updated_at = now()
-    where id = r.id;
-    perform public.portal_act(r.id, 'stage', jsonb_build_object('stage', case when r.client_na_count + 1 >= 3 then 'nurture' else 'no_answer' end, 'from', first, 'note', 'Tapped Call but didn''t say how it went'), 'auto');
-    perform public.portal_push_ghl(r.id);
-    n_other := n_other + 1;
-  end loop;
+  -- 1b. (Removed 9 Dec 2026, Rocky: tapping Call without saving an outcome no
+  --     longer counts as "Didn't answer" - the lead stays where it is until
+  --     the client picks what happened.)
 
   -- 2. (Removed 24 Nov 2026, Rocky: no more "Did they get back to you?"
   --    questions - the call-again cycle covers it, then Nurture.)
