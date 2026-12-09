@@ -1940,7 +1940,7 @@ const MAIN_NAV = [
     firstAlways: true, // Pipeline first, and the Sales button always opens it (Rocky, 30 Nov 2026)
     // Script = the cold call script, rebuilt for using on a live call (Rocky, 9 Dec 2026: "over here add on script",
     // then "nah you put the actual sales meeting we need the old cold call script" - renderScript, #page-script).
-    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"], ["script", "Script"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
+    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"], ["script", "Script"], ["meeting-notes", "Meeting notes"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
   // Commission: only Dialler only logins see it - who they're paid for (Rocky, 9 Dec 2026, renderMyCommission).
   { key: "commission", label: "Commission", icon: '<path d="M20 12V8H6a2 2 0 010-4h12v4"/><path d="M4 6v12a2 2 0 002 2h14v-4"/><path d="M18 12a2 2 0 000 4h4v-4z"/>',
     pages: [["my-commission", "Commission"]] },
@@ -2163,7 +2163,7 @@ function setupNav(){
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
       // Library pages open on whatever was picked on the Library home, so draw them fresh.
-      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "my-commission": renderMyCommission, commission: renderMyCommission })[state.page]?.();
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -5667,7 +5667,7 @@ function csCardHtml(id, V, p){
   const widget = card.kind === "book" ? csBookHtml(p) : card.kind === "lock" ? csLockHtml(card, V) : card.kind === "done" ? csDoneHtml(card, p) : "";
   return `<section class="cs-card${obj ? " is-obj" : side ? " is-detour" : ""}">
     <header class="cs-card-head">${csPathHtml(doc)}
-      <div class="cs-head-tools">${card.tip ? csTipHtml(card.tip) : ""}<button type="button" class="cs-tool cs-mnotes" data-cs-view="notes" title="Sales meeting notes - ideas for closing, objections and the rest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><b>Sales meeting notes</b>${(sn.list || []).length ? `<em>${sn.list.length}</em>` : ""}</button><button type="button" class="cs-tool" data-cs-restart title="Start the call again">↺<span>Start again</span></button>${csCanEdit() ? `<button type="button" class="cs-tool" data-cs-edit title="Change the words (saves for everyone)">✎<span>Edit</span></button>` : ""}</div>
+      <div class="cs-head-tools">${card.tip ? csTipHtml(card.tip) : ""}<button type="button" class="cs-tool" data-cs-restart title="Start the call again">↺<span>Start again</span></button>${csCanEdit() ? `<button type="button" class="cs-tool" data-cs-edit title="Change the words (saves for everyone)">✎<span>Edit</span></button>` : ""}</div>
     </header>
     <div class="cs-card-body">
       ${side ? `<div class="cs-aside"><div class="cs-card-t"><span class="cs-k">${obj ? "They said" : "Detour"}</span><h3>${obj ? `“${escapeHtml(card.title || "")}”` : escapeHtml(card.title || "")}</h3></div>
@@ -5731,7 +5731,7 @@ function csEditorHtml(id){
 function csFocusKey(){
   const a = document.activeElement, root = $("#cs-root");
   if (!a || !root || !root.contains(a) || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return null;
-  const at = ["data-sn-q", "data-sn-f", "data-cs-det", "data-cs-cap", "data-cs-ed", "data-cs-ed-say", "data-cs-ed-rt", "data-cs-ed-q"].find(x => a.hasAttribute(x));
+  const at = ["data-cs-det", "data-cs-cap", "data-cs-ed", "data-cs-ed-say", "data-cs-ed-rt", "data-cs-ed-q"].find(x => a.hasAttribute(x));
   const sel = at ? `[${at}="${a.getAttribute(at)}"]` : a.id ? "#" + a.id : null;
   return sel ? { sel, s: a.selectionStart, e: a.selectionEnd } : null;
 }
@@ -5741,7 +5741,7 @@ function csFocusKey(){
    (team-only RLS), Dialler only logins can read them. Saves itself as you type. ── */
 const SN_TOPICS = [["closing", "Closing"], ["meetings", "Sales meetings"], ["cold_calls", "Cold calls"], ["objections", "Objections"], ["ideas", "Ideas"]];
 const sn = { list: null, sel: null, q: "", topic: "", loading: false, loadedAt: 0, timers: {}, saving: 0, savedAt: 0, err: "" };
-function csViewNow(){ try { return localStorage.getItem("mp_cs_view") === "notes" ? "notes" : "script"; } catch(e){ return "script"; } }
+const SN_ROOT = "#mn-root";
 const snCanEdit = () => !isDiallerOnly();
 const snTopicLabel = (k) => (SN_TOPICS.find(t => t[0] === k) || [])[1] || "";
 function snDemo(){
@@ -5767,7 +5767,7 @@ async function snLoad(){
     }
   } catch(e){ sn.err = String(e.message || e); }
   sn.loading = false;
-  if (state.page === "script" && csViewNow() === "notes") renderScript();
+  if (state.page === "meeting-notes") renderMeetingNotes();
 }
 function snSorted(){
   const q = sn.q.trim().toLowerCase();
@@ -5840,8 +5840,8 @@ function snNotesHtml(){
 function snQueueSave(id){
   clearTimeout(sn.timers[id]);
   sn.timers[id] = setTimeout(() => snSave(id), 700);
-  const st = $("#cs-root .sn-foot .sn-st"); if (st){ st.className = "sn-st"; st.textContent = "Saving…"; }
-  else { const f = $("#cs-root .sn-foot"); if (f) f.insertAdjacentHTML("beforeend", `<span class="sn-st">Saving…</span>`); }
+  const st = $(SN_ROOT + " .sn-foot .sn-st"); if (st){ st.className = "sn-st"; st.textContent = "Saving…"; }
+  else { const f = $(SN_ROOT + " .sn-foot"); if (f) f.insertAdjacentHTML("beforeend", `<span class="sn-st">Saving…</span>`); }
 }
 async function snSave(id){
   clearTimeout(sn.timers[id]); delete sn.timers[id];
@@ -5855,13 +5855,13 @@ async function snSave(id){
     sn.err = error ? error.message : "";
   }
   sn.savedAt = Date.now();
-  const f = $("#cs-root .sn-foot");
+  const f = $(SN_ROOT + " .sn-foot");
   if (f && sn.sel === id){ f.querySelector(".sn-st")?.remove(); f.insertAdjacentHTML("beforeend", snStatus()); }
   snRowRefresh(id);
 }
 // The list row for a note follows its title / words as they're typed (no full redraw, so typing isn't interrupted).
 function snRowRefresh(id){
-  const n = (sn.list || []).find(x => x.id === id), row = n && $(`#cs-root .sn-row[data-sn-open="${CSS.escape(id)}"]`);
+  const n = (sn.list || []).find(x => x.id === id), row = n && $(`${SN_ROOT} .sn-row[data-sn-open="${CSS.escape(id)}"]`);
   if (!row) return;
   const body = String(n.doc?.body || "").replace(/\s+/g, " ").trim();
   row.querySelector("b").textContent = n.doc?.title?.trim() || "Untitled note";
@@ -5873,7 +5873,7 @@ async function snFlush(){ await Promise.all(Object.keys(sn.timers).map(id => snS
 function setupScriptNotes(root){
   root.addEventListener("input", (e) => {
     const q = e.target.closest("[data-sn-q]");
-    if (q){ sn.q = q.value; return renderScript(); }
+    if (q){ sn.q = q.value; return renderMeetingNotes(); }
     const f = e.target.closest("[data-sn-f]"), n = f && (sn.list || []).find(x => x.id === sn.sel);
     if (!n || !snCanEdit()) return;
     n.doc = { ...(n.doc || {}), [f.dataset.snF]: f.value };
@@ -5882,24 +5882,21 @@ function setupScriptNotes(root){
   });
   root.addEventListener("click", async (e) => {
     const t = e.target;
-    const v = t.closest("[data-cs-view]");
-    if (v){ await snFlush(); try { localStorage.setItem("mp_cs_view", v.dataset.csView); } catch(err){} return renderScript(); }
-    if (csViewNow() !== "notes") return;
-    const tp = t.closest("[data-sn-topic]"); if (tp){ sn.topic = tp.dataset.snTopic; return renderScript(); }
-    const op = t.closest("[data-sn-open]"); if (op){ await snFlush(); sn.sel = op.dataset.snOpen; return renderScript(); }
-    if (t.closest("[data-sn-back]")){ await snFlush(); sn.sel = null; return renderScript(); }
+    const tp = t.closest("[data-sn-topic]"); if (tp){ sn.topic = tp.dataset.snTopic; return renderMeetingNotes(); }
+    const op = t.closest("[data-sn-open]"); if (op){ await snFlush(); sn.sel = op.dataset.snOpen; return renderMeetingNotes(); }
+    if (t.closest("[data-sn-back]")){ await snFlush(); sn.sel = null; return renderMeetingNotes(); }
     if (!snCanEdit()) return;
     if (t.closest("[data-sn-new]")){
       await snFlush();
       const id = "note:" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
       const n = { id, doc: { title: "", body: "", topic: sn.topic || "" }, updated_at: new Date().toISOString(), updated_by: state.user?.email || (IS_CONFIGURED ? null : "max") };
       sn.list = [n, ...(sn.list || [])]; sn.sel = id; sn.q = "";
-      renderScript();
-      $("#cs-root .sn-title")?.focus();
+      renderMeetingNotes();
+      $(SN_ROOT + " .sn-title")?.focus();
       return snSave(id);
     }
     const st = t.closest("[data-sn-settopic]"), cur = (sn.list || []).find(x => x.id === sn.sel);
-    if (st && cur){ cur.doc = { ...(cur.doc || {}), topic: cur.doc?.topic === st.dataset.snSettopic ? "" : st.dataset.snSettopic }; renderScript(); return snSave(cur.id); }
+    if (st && cur){ cur.doc = { ...(cur.doc || {}), topic: cur.doc?.topic === st.dataset.snSettopic ? "" : st.dataset.snSettopic }; renderMeetingNotes(); return snSave(cur.id); }
     if (t.closest("[data-sn-del]") && cur){
       if (!confirm(`Delete “${cur.doc?.title?.trim() || "this note"}”? It goes for everyone.`)) return;
       clearTimeout(sn.timers[cur.id]); delete sn.timers[cur.id];
@@ -5909,30 +5906,28 @@ function setupScriptNotes(root){
       }
       sn.list = sn.list.filter(x => x.id !== cur.id); sn.sel = null;
       rcToast("Note deleted");
-      return renderScript();
+      return renderMeetingNotes();
     }
   });
   addEventListener("beforeunload", () => { if (Object.keys(sn.timers).length) snFlush(); });
 }
-function csViewsHtml(){
-  const v = csViewNow(), n = (sn.list || []).length;
-  return `<div class="cs-views" role="tablist" aria-label="Script or notes">
-    <button type="button" role="tab" class="${v === "script" ? "on" : ""}" data-cs-view="script">Cold call script</button>
-    <button type="button" role="tab" class="${v === "notes" ? "on" : ""}" data-cs-view="notes">Sales meeting notes${n ? ` <em>${n}</em>` : ""}</button>
-  </div>`;
+// Sales → Meeting notes: its own tab next to Script (Max, 9 Dec 2026: "put it in its own tab next to script").
+let snSetupDone = false;
+function renderMeetingNotes(){
+  const root = $(SN_ROOT);
+  if (!root || state.page !== "meeting-notes") return;
+  if (!snSetupDone){ snSetupDone = true; setupScriptNotes(root); }
+  if (!sn.loadedAt || Date.now() - sn.loadedAt > 60e3) snLoad();
+  const a = document.activeElement, at = a && root.contains(a) ? ["data-sn-q", "data-sn-f"].find(x => a.hasAttribute(x)) : null;
+  const fk = at ? { sel: `[${at}="${a.getAttribute(at)}"]`, s: a.selectionStart, e: a.selectionEnd } : null;
+  root.innerHTML = snNotesHtml();
+  if (fk){ const el = root.querySelector(fk.sel); if (el){ el.focus({ preventScroll: true }); try { if (fk.s != null) el.setSelectionRange(fk.s, fk.e); } catch(e){} } }
 }
 function renderScript(){
   const root = $("#cs-root");
   // Only while it's open (opening it draws it fresh) - no background work on every other page.
   if (!root || state.page !== "script") return;
   setupScript();
-  if (!sn.loadedAt || Date.now() - sn.loadedAt > 60e3) snLoad();
-  if (csViewNow() === "notes"){
-    const fk = csFocusKey();
-    root.innerHTML = `<div class="cs-notes-view">${csViewsHtml()}${snNotesHtml()}</div>`;
-    if (fk){ const el = root.querySelector(fk.sel); if (el){ el.focus({ preventScroll: true }); try { if (fk.s != null) el.setSelectionRange(fk.s, fk.e); } catch(e){} } }
-    return;
-  }
   if (!csLoadedAt || Date.now() - csLoadedAt > 60e3) csLoad();
   const p = csPick(), doc = csDoc();
   if (!csRaw(cs.at, doc)){ cs.at = "open"; cs.from = null; }
@@ -5959,7 +5954,7 @@ addEventListener("resize", () => { clearTimeout(csFit.t); csFit.t = setTimeout(c
 setInterval(() => { if (state.page === "script" && cs.callAt){ const t = document.getElementById("cs-timer"); if (t) t.textContent = csClock(); } }, 1000);
 // Keys on the Script page: 1-9 pick what they said, Esc goes back to where you were, ← → move between steps.
 document.addEventListener("keydown", (e) => {
-  if (state.page !== "script" || cs.edit || csViewNow() === "notes" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (state.page !== "script" || cs.edit || e.ctrlKey || e.metaKey || e.altKey) return;
   const a = document.activeElement, tag = (a?.tagName || "").toLowerCase();
   if (["input", "textarea", "select"].includes(tag) || a?.isContentEditable) return;
   if (document.querySelector(".overlay.visible, .modal.open, .lq-alert")) return;
@@ -5977,7 +5972,6 @@ function setupScript(){
   const root = $("#cs-root");
   if (!root) return;
   csSetupDone = true;
-  setupScriptNotes(root);
   // The Tip and More pop-ups close on a tap anywhere else.
   document.addEventListener("click", (e) => {
     $$("#cs-root details.cs-tipd[open], #cs-root details.cs-outmore[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
@@ -22681,7 +22675,7 @@ const RENDERERS = [
   [renderDashboard, ["dashboard"]], [renderPlaybookUsagePicker, ["*"]], [renderMeetingsPipeline, ["deals"]],
   [renderContacts, ["contacts"]], [renderDeals, ["deals"]], [renderNurture, ["nurture"]], [renderMyCommission, ["my-commission", "commission"]],
   [renderRegionData, ["dialer", "lead-engine"]], [renderTeamFocusPanel, ["lead-engine"]], [renderRegionCoverage, ["lead-engine"]],
-  [renderVerticalCoverage, ["lead-engine"]], [renderTerritory, ["territory"]], [renderProspectList, ["*"]], [renderDialer, ["dialer"]], [renderRecentCalls, ["dialer"]], [renderScript, ["script"]], [renderClients, ["clients"]],
+  [renderVerticalCoverage, ["lead-engine"]], [renderTerritory, ["territory"]], [renderProspectList, ["*"]], [renderDialer, ["dialer"]], [renderRecentCalls, ["dialer"]], [renderScript, ["script"]], [renderMeetingNotes, ["meeting-notes"]],[renderClients, ["clients"]],
   [renderOnboarding, ["onboarding"]], [renderCreativeLibrary, ["creative"]], [renderContentProduction, ["content-production"]], [renderAdsMonth, ["ads-month"]], [renderContentLibrary, ["content-library"]], [amNavCount, ["*"]],
   [renderTasks, ["tasks"]], [renderReporting, ["reporting"]], [renderReceipts, ["receipts"]], [renderPlans, ["reporting"]],
   [renderWorkshops, ["workshops"]], [renderWeeklyReport, ["reporting"]], [renderLeadCenterImport, ["reporting"]], [renderTeam, ["team"]],

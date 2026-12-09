@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=573">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=573">
-<link rel="stylesheet" href="css/priorities.css?v=573">
-<link rel="stylesheet" href="css/fx.css?v=573">
+<link rel="stylesheet" href="css/style.css?v=574">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=574">
+<link rel="stylesheet" href="css/priorities.css?v=574">
+<link rel="stylesheet" href="css/fx.css?v=574">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -379,6 +379,7 @@
       </button>
       <button class="nav-item nav-hidden" data-page="meeting" data-workspace="sales"><span>Meeting structure</span></button>
       <button class="nav-item nav-hidden" data-page="script" data-workspace="sales"><span>Cold call script</span></button>
+      <button class="nav-item nav-hidden" data-page="meeting-notes" data-workspace="sales"><span>Sales meeting notes</span></button>
       <button class="nav-item nav-hidden" data-page="my-commission" data-workspace="sales"><span>Commission</span></button>
       <button class="nav-item nav-hidden" data-page="sit-rate" data-workspace="sales"><span>Meeting Sit Rate Process</span></button>
       <button class="nav-item nav-hidden" data-page="playbooks" data-workspace="sales">
@@ -910,6 +911,14 @@
     <!-- Sales → Script: the cold call script, built for using on a live call (Rocky, 9 Dec 2026) -->
     <section class="page" id="page-script">
       <div id="cs-root"></div>
+    </section>
+
+    <!-- Sales → Meeting notes: shared notes for sales meetings, closing ideas and the rest (Max, 9 Dec 2026) -->
+    <section class="page" id="page-meeting-notes">
+      <div class="page-header">
+        <div><h2>Sales meeting notes</h2><p>Ideas for closing, what worked in meetings, anything worth keeping - shared with the team.</p></div>
+      </div>
+      <div id="mn-root"></div>
     </section>
 
     <!-- Commission: a Dialler only login's own (renderMyCommission, sql/171) -->
@@ -3070,18 +3079,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=573"></script>
-<script src="js/supabaseClient.js?v=573"></script>
-<script src="js/report-pdf.js?v=573"></script>
-<script src="js/plan-pdf.js?v=573"></script>
-<script src="js/workshop-pdf.js?v=573"></script>
-<script src="js/receipt-pdf.js?v=573"></script>
-<script src="js/welcome-pdf.js?v=573"></script>
-<script src="js/builtin-playbooks.js?v=573"></script>
-<script src="js/builtin-email-templates.js?v=573"></script>
-<script src="js/app.js?v=573"></script>
-<script src="js/meetings-tracker.js?v=573"></script>
-<script src="js/todo.js?v=573"></script>
-<script src="js/fx.js?v=573"></script>
+<script src="js/config.js?v=574"></script>
+<script src="js/supabaseClient.js?v=574"></script>
+<script src="js/report-pdf.js?v=574"></script>
+<script src="js/plan-pdf.js?v=574"></script>
+<script src="js/workshop-pdf.js?v=574"></script>
+<script src="js/receipt-pdf.js?v=574"></script>
+<script src="js/welcome-pdf.js?v=574"></script>
+<script src="js/builtin-playbooks.js?v=574"></script>
+<script src="js/builtin-email-templates.js?v=574"></script>
+<script src="js/app.js?v=574"></script>
+<script src="js/meetings-tracker.js?v=574"></script>
+<script src="js/todo.js?v=574"></script>
+<script src="js/fx.js?v=574"></script>
 </body>
 </html>
