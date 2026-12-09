@@ -5741,20 +5741,213 @@ function csEditorHtml(id){
 function csFocusKey(){
   const a = document.activeElement, root = $("#cs-root");
   if (!a || !root || !root.contains(a) || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return null;
-  const at = ["data-cs-det", "data-cs-cap", "data-cs-ed", "data-cs-ed-say", "data-cs-ed-rt", "data-cs-ed-q"].find(x => a.hasAttribute(x));
+  const at = ["data-sn-q", "data-sn-f", "data-cs-det", "data-cs-cap", "data-cs-ed", "data-cs-ed-say", "data-cs-ed-rt", "data-cs-ed-q"].find(x => a.hasAttribute(x));
   const sel = at ? `[${at}="${a.getAttribute(at)}"]` : a.id ? "#" + a.id : null;
   return sel ? { sel, s: a.selectionStart, e: a.selectionEnd } : null;
+}
+/* ── Script → Notes (Max, 9 Dec 2026: "a part in the scripts section where I can just add notes, like for ideas
+   for closing sales meetings etc"). Free notes beside the cold call script, shared with the team: each one is a
+   call_scripts row "note:<id>" (doc { title, body, topic }), so no new table - full-access logins write them
+   (team-only RLS), Dialler only logins can read them. Saves itself as you type. ── */
+const SN_TOPICS = [["closing", "Closing"], ["meetings", "Sales meetings"], ["cold_calls", "Cold calls"], ["objections", "Objections"], ["ideas", "Ideas"]];
+const sn = { list: null, sel: null, q: "", topic: "", loading: false, loadedAt: 0, timers: {}, saving: 0, savedAt: 0, err: "" };
+function csViewNow(){ try { return localStorage.getItem("mp_cs_view") === "notes" ? "notes" : "script"; } catch(e){ return "script"; } }
+const snCanEdit = () => !isDiallerOnly();
+const snTopicLabel = (k) => (SN_TOPICS.find(t => t[0] === k) || [])[1] || "";
+function snDemo(){
+  const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  return [
+    { id: "note:demo1", doc: { title: "Closing - when they say they need to think about it", topic: "closing", body: "Ask what part they need to think about - it's nearly always the money or trust.\nMoney: go back to their own numbers from the sit rate (quotes won, average job).\nTrust: offer to show them a client in the same trade." }, updated_at: ago(3), updated_by: "rocky" },
+    { id: "note:demo2", doc: { title: "Sales meeting ideas", topic: "meetings", body: "Open the meeting with their competitors' ads on screen.\nGet them to say the profit number out loud before we talk price." }, updated_at: ago(26), updated_by: "max" }
+  ];
+}
+async function snLoad(){
+  if (sn.loading) return;
+  sn.loading = true; sn.loadedAt = Date.now();
+  if (!IS_CONFIGURED){ if (!sn.list) sn.list = snDemo(); sn.loading = false; return; }
+  try {
+    const { data, error } = await supabase.from("call_scripts").select("id, doc, updated_at, updated_by").like("id", "note:%").order("updated_at", { ascending: false });
+    if (error) sn.err = error.message;
+    else {
+      sn.err = "";
+      // Keep what's being typed: a note with a save waiting keeps its words on screen.
+      const mine = new Map((sn.list || []).filter(n => sn.timers[n.id]).map(n => [n.id, n]));
+      sn.list = (data || []).map(r => mine.get(r.id) || r);
+      mine.forEach((n, id) => { if (!sn.list.some(r => r.id === id)) sn.list.unshift(n); });
+    }
+  } catch(e){ sn.err = String(e.message || e); }
+  sn.loading = false;
+  if (state.page === "script" && csViewNow() === "notes") renderScript();
+}
+function snSorted(){
+  const q = sn.q.trim().toLowerCase();
+  return (sn.list || []).filter(n => (!sn.topic || n.doc?.topic === sn.topic)
+    && (!q || `${n.doc?.title || ""}\n${n.doc?.body || ""}`.toLowerCase().includes(q)))
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+}
+function snWho(e){
+  const k = String(e || "").toLowerCase();
+  if (!k) return "";
+  const a = EMAIL_TO_ASSIGNEE[k] || k;
+  return ASSIGNEES[a]?.label || (a.includes("@") ? a.split("@")[0] : a.charAt(0).toUpperCase() + a.slice(1));
+}
+function snAgo(iso){
+  const m = Math.round((Date.now() - Date.parse(iso || 0)) / 60e3);
+  if (!(m >= 0)) return "";
+  if (m < 1) return "just now";
+  if (m < 60) return m + "m ago";
+  if (m < 1440) return Math.round(m / 60) + "h ago";
+  const d = Math.round(m / 1440);
+  return d < 14 ? d + "d ago" : new Date(iso).toLocaleDateString("en-NZ", { day: "numeric", month: "short" });
+}
+function snStatus(){
+  if (sn.err) return `<span class="sn-st bad">Didn't save - ${escapeHtml(sn.err)}</span>`;
+  if (sn.saving || Object.keys(sn.timers).length) return `<span class="sn-st">Saving…</span>`;
+  return sn.savedAt ? `<span class="sn-st ok">Saved</span>` : "";
+}
+function snNotesHtml(){
+  if (!sn.list) return `<div class="sn-empty">Loading notes…</div>`;
+  const list = snSorted(), edit = snCanEdit();
+  if (sn.sel && !(sn.list || []).some(n => n.id === sn.sel)) sn.sel = null;
+  if (!sn.sel && list.length && innerWidth > 820) sn.sel = list[0].id;
+  const cur = (sn.list || []).find(n => n.id === sn.sel), d = cur?.doc || {};
+  const count = (k) => (sn.list || []).filter(n => !k || n.doc?.topic === k).length;
+  const pills = [["", "All"], ...SN_TOPICS].filter(([k]) => !k || count(k) || sn.topic === k)
+    .map(([k, l]) => `<button type="button" class="${sn.topic === k ? "on" : ""}" data-sn-topic="${k}">${escapeHtml(l)} <em>${count(k)}</em></button>`).join("");
+  const rows = list.map(n => {
+    const t = n.doc?.title?.trim() || "Untitled note", body = String(n.doc?.body || "").replace(/\s+/g, " ").trim();
+    return `<button type="button" class="sn-row${n.id === sn.sel ? " on" : ""}" data-sn-open="${escapeHtml(n.id)}">
+      <b>${escapeHtml(t)}</b>${body ? `<span>${escapeHtml(body.slice(0, 120))}</span>` : ""}
+      <small>${n.doc?.topic ? `<i>${escapeHtml(snTopicLabel(n.doc.topic))}</i>` : ""}${escapeHtml([snWho(n.updated_by), snAgo(n.updated_at)].filter(Boolean).join(" · "))}</small>
+    </button>`;
+  }).join("") || `<div class="sn-none">${(sn.list || []).length ? "No notes match." : edit ? "No notes yet - add your first one." : "No notes yet."}</div>`;
+  const editor = !cur ? `<div class="sn-pane sn-blank"><p>${edit ? "Pick a note, or start a new one - closing ideas, how a meeting went, lines that worked." : "Pick a note to read it."}</p>${edit ? `<button type="button" class="btn gold" data-sn-new>+ New note</button>` : ""}</div>`
+    : `<div class="sn-pane">
+      <div class="sn-pane-top">
+        <button type="button" class="sn-back" data-sn-back>‹ All notes</button>
+        ${edit ? `<input type="text" class="sn-title" data-sn-f="title" value="${escapeHtml(d.title || "")}" placeholder="Name this note" maxlength="140" autocomplete="off">` : `<h3 class="sn-title">${escapeHtml(d.title || "Untitled note")}</h3>`}
+        ${edit ? `<button type="button" class="sn-del" data-sn-del title="Delete this note">Delete</button>` : ""}
+      </div>
+      <div class="sn-topics" role="group" aria-label="Topic">${SN_TOPICS.map(([k, l]) => edit
+        ? `<button type="button" class="${d.topic === k ? "on" : ""}" data-sn-settopic="${k}">${escapeHtml(l)}</button>`
+        : d.topic === k ? `<span class="on">${escapeHtml(l)}</span>` : "").join("")}</div>
+      ${edit ? `<textarea class="sn-body" data-sn-f="body" placeholder="Write anything - ideas, lines that worked, what to try next time.">${escapeHtml(d.body || "")}</textarea>`
+        : `<div class="sn-body read">${escapeHtml(d.body || "").replace(/\n/g, "<br>")}</div>`}
+      <div class="sn-foot"><span>${escapeHtml(["Last changed", snWho(cur.updated_by) ? "by " + snWho(cur.updated_by) : "", snAgo(cur.updated_at)].filter(Boolean).join(" "))}</span>${edit ? snStatus() : ""}</div>
+    </div>`;
+  return `<div class="sn${cur ? " has-sel" : ""}">
+    <aside class="sn-side">
+      <div class="sn-side-top">
+        <input type="search" class="sn-q" data-sn-q value="${escapeHtml(sn.q)}" placeholder="Search notes" autocomplete="off">
+        ${edit ? `<button type="button" class="btn gold sn-new" data-sn-new>+ New note</button>` : ""}
+      </div>
+      <div class="sn-pills">${pills}</div>
+      <div class="sn-list">${rows}</div>
+    </aside>
+    ${editor}
+  </div>`;
+}
+function snQueueSave(id){
+  clearTimeout(sn.timers[id]);
+  sn.timers[id] = setTimeout(() => snSave(id), 700);
+  const st = $("#cs-root .sn-foot .sn-st"); if (st){ st.className = "sn-st"; st.textContent = "Saving…"; }
+  else { const f = $("#cs-root .sn-foot"); if (f) f.insertAdjacentHTML("beforeend", `<span class="sn-st">Saving…</span>`); }
+}
+async function snSave(id){
+  clearTimeout(sn.timers[id]); delete sn.timers[id];
+  const n = (sn.list || []).find(x => x.id === id);
+  if (!n) return;
+  n.updated_at = new Date().toISOString(); n.updated_by = state.user?.email || n.updated_by || (IS_CONFIGURED ? null : "max");
+  if (IS_CONFIGURED){
+    sn.saving++;
+    const { error } = await supabase.from("call_scripts").upsert({ id: n.id, doc: n.doc, updated_at: n.updated_at, updated_by: n.updated_by });
+    sn.saving--;
+    sn.err = error ? error.message : "";
+  }
+  sn.savedAt = Date.now();
+  const f = $("#cs-root .sn-foot");
+  if (f && sn.sel === id){ f.querySelector(".sn-st")?.remove(); f.insertAdjacentHTML("beforeend", snStatus()); }
+  snRowRefresh(id);
+}
+// The list row for a note follows its title / words as they're typed (no full redraw, so typing isn't interrupted).
+function snRowRefresh(id){
+  const n = (sn.list || []).find(x => x.id === id), row = n && $(`#cs-root .sn-row[data-sn-open="${CSS.escape(id)}"]`);
+  if (!row) return;
+  const body = String(n.doc?.body || "").replace(/\s+/g, " ").trim();
+  row.querySelector("b").textContent = n.doc?.title?.trim() || "Untitled note";
+  let sp = row.querySelector("span");
+  if (body){ if (!sp){ sp = document.createElement("span"); row.querySelector("b").after(sp); } sp.textContent = body.slice(0, 120); }
+  else sp?.remove();
+}
+async function snFlush(){ await Promise.all(Object.keys(sn.timers).map(id => snSave(id))); }
+function setupScriptNotes(root){
+  root.addEventListener("input", (e) => {
+    const q = e.target.closest("[data-sn-q]");
+    if (q){ sn.q = q.value; return renderScript(); }
+    const f = e.target.closest("[data-sn-f]"), n = f && (sn.list || []).find(x => x.id === sn.sel);
+    if (!n || !snCanEdit()) return;
+    n.doc = { ...(n.doc || {}), [f.dataset.snF]: f.value };
+    snQueueSave(n.id);
+    snRowRefresh(n.id);
+  });
+  root.addEventListener("click", async (e) => {
+    const t = e.target;
+    const v = t.closest("[data-cs-view]");
+    if (v){ await snFlush(); try { localStorage.setItem("mp_cs_view", v.dataset.csView); } catch(err){} return renderScript(); }
+    if (csViewNow() !== "notes") return;
+    const tp = t.closest("[data-sn-topic]"); if (tp){ sn.topic = tp.dataset.snTopic; return renderScript(); }
+    const op = t.closest("[data-sn-open]"); if (op){ await snFlush(); sn.sel = op.dataset.snOpen; return renderScript(); }
+    if (t.closest("[data-sn-back]")){ await snFlush(); sn.sel = null; return renderScript(); }
+    if (!snCanEdit()) return;
+    if (t.closest("[data-sn-new]")){
+      await snFlush();
+      const id = "note:" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+      const n = { id, doc: { title: "", body: "", topic: sn.topic || "" }, updated_at: new Date().toISOString(), updated_by: state.user?.email || (IS_CONFIGURED ? null : "max") };
+      sn.list = [n, ...(sn.list || [])]; sn.sel = id; sn.q = "";
+      renderScript();
+      $("#cs-root .sn-title")?.focus();
+      return snSave(id);
+    }
+    const st = t.closest("[data-sn-settopic]"), cur = (sn.list || []).find(x => x.id === sn.sel);
+    if (st && cur){ cur.doc = { ...(cur.doc || {}), topic: cur.doc?.topic === st.dataset.snSettopic ? "" : st.dataset.snSettopic }; renderScript(); return snSave(cur.id); }
+    if (t.closest("[data-sn-del]") && cur){
+      if (!confirm(`Delete “${cur.doc?.title?.trim() || "this note"}”? It goes for everyone.`)) return;
+      clearTimeout(sn.timers[cur.id]); delete sn.timers[cur.id];
+      if (IS_CONFIGURED){
+        const { error } = await supabase.from("call_scripts").delete().eq("id", cur.id);
+        if (error){ alert("Couldn't delete the note: " + error.message); return; }
+      }
+      sn.list = sn.list.filter(x => x.id !== cur.id); sn.sel = null;
+      rcToast("Note deleted");
+      return renderScript();
+    }
+  });
+  addEventListener("beforeunload", () => { if (Object.keys(sn.timers).length) snFlush(); });
+}
+function csViewsHtml(){
+  const v = csViewNow(), n = (sn.list || []).length;
+  return `<div class="cs-views" role="tablist" aria-label="Script or notes">
+    <button type="button" role="tab" class="${v === "script" ? "on" : ""}" data-cs-view="script">Cold call script</button>
+    <button type="button" role="tab" class="${v === "notes" ? "on" : ""}" data-cs-view="notes">Notes${n ? ` <em>${n}</em>` : ""}</button>
+  </div>`;
 }
 function renderScript(){
   const root = $("#cs-root");
   // Only while it's open (opening it draws it fresh) - no background work on every other page.
   if (!root || state.page !== "script") return;
   setupScript();
+  if (!sn.loadedAt || Date.now() - sn.loadedAt > 60e3) snLoad();
+  if (csViewNow() === "notes"){
+    const fk = csFocusKey();
+    root.innerHTML = `<div class="cs-notes-view">${csViewsHtml()}${snNotesHtml()}</div>`;
+    if (fk){ const el = root.querySelector(fk.sel); if (el){ el.focus({ preventScroll: true }); try { if (fk.s != null) el.setSelectionRange(fk.s, fk.e); } catch(e){} } }
+    return;
+  }
   if (!csLoadedAt || Date.now() - csLoadedAt > 60e3) csLoad();
   const p = csPick(), doc = csDoc();
   if (!csRaw(cs.at, doc)){ cs.at = "open"; cs.from = null; }
   const fk = csFocusKey();
-  root.innerHTML = `<div class="cs${cs.edit ? " editing" : ""}">${csStripHtml(p)}<div class="cs-grid">${csRailHtml(doc)}${cs.edit ? csEditorHtml(cs.at) : csCardHtml(cs.at, csVals(p), p)}${csObjsHtml(doc)}</div>${csLogHtml(p)}</div>`;
+  root.innerHTML = `<div class="cs${cs.edit ? " editing" : ""}">${cs.edit ? "" : csViewsHtml()}${csStripHtml(p)}<div class="cs-grid">${csRailHtml(doc)}${cs.edit ? csEditorHtml(cs.at) : csCardHtml(cs.at, csVals(p), p)}${csObjsHtml(doc)}</div>${csLogHtml(p)}</div>`;
   if (fk){ const el = root.querySelector(fk.sel); if (el){ el.focus({ preventScroll: true }); try { if (fk.s != null) el.setSelectionRange(fk.s, fk.e); } catch(e){} } }
   csFitSoon();
 }
@@ -5773,7 +5966,7 @@ addEventListener("resize", () => { clearTimeout(csFit.t); csFit.t = setTimeout(c
 setInterval(() => { if (state.page === "script" && cs.callAt){ const t = document.getElementById("cs-timer"); if (t) t.textContent = csClock(); } }, 1000);
 // Keys on the Script page: 1-9 pick what they said, Esc goes back to where you were, ← → move between steps.
 document.addEventListener("keydown", (e) => {
-  if (state.page !== "script" || cs.edit || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (state.page !== "script" || cs.edit || csViewNow() === "notes" || e.ctrlKey || e.metaKey || e.altKey) return;
   const a = document.activeElement, tag = (a?.tagName || "").toLowerCase();
   if (["input", "textarea", "select"].includes(tag) || a?.isContentEditable) return;
   if (document.querySelector(".overlay.visible, .modal.open, .lq-alert")) return;
@@ -5790,6 +5983,7 @@ function setupScript(){
   const root = $("#cs-root");
   if (!root) return;
   csSetupDone = true;
+  setupScriptNotes(root);
   root.addEventListener("click", async (e) => {
     const t = e.target;
     if (t.closest(".cs-call[data-action]")){ if (!cs.callAt) cs.callAt = Date.now(); const tm = $("#cs-timer"); if (tm) tm.classList.add("on"); return; }
