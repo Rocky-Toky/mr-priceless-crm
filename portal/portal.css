@@ -157,6 +157,8 @@ input,select,textarea{font:inherit;color:var(--text);}
 .pp-out.picked{border-color:var(--black);box-shadow:inset 0 0 0 2px var(--black);background:#fffdf6;}
 .pp-out-form{display:flex;flex-direction:column;gap:12px;margin-top:14px;}
 .pp-out-form label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--text2);}
+/* Follow up: we text them at the time they pick (9 Dec 2026). */
+.pp-remind{margin:-4px 0 0;padding:10px 12px;border-radius:var(--r-sm);background:#eef4ff;color:#1d3f8f;font-size:14px;font-weight:600;line-height:1.35;}
 .pp-out-form input,.pp-out-form textarea{min-height:50px;border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;font-size:16px;background:#fff;}
 .pp-reopen{display:block;margin:16px auto 0;}
 

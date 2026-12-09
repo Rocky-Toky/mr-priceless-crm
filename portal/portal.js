@@ -29,7 +29,10 @@ const STAGES = [
   { k: "no_answer", label: "Didn't answer", hint: "Rang, no answer", cls: "amber" },
   // Tried 3 times with no answer (24 Nov 2026): parked here, out of Call now.
   { k: "nurture", label: "Nurture", hint: "Tried 3 times - parked for later", cls: "grey" },
-  { k: "call_scheduled", label: "Call scheduled", hint: "Ringing them at a set time", cls: "blue", when: "When will you ring them?", whenNeeded: true },
+  // "Follow up" (Rocky, 9 Dec 2026: "Change the name of call scheduled to follow up then they select and date and
+  // time and they get a text message at this date and time reminding them to follow up with that person"):
+  // portal_tick texts every login with a mobile at that time (sql/113 step 5). The key stays call_scheduled.
+  { k: "call_scheduled", label: "Follow up", hint: "We text you when it's time", cls: "blue", when: "When do you want to follow up?", whenNeeded: true },
   { k: "site_visit", label: "Site visit booked", hint: "Going out to see the job", cls: "green", when: "When is the visit?", whenNeeded: true, job: true },
   { k: "quote_to_send", label: "Quote to send", hint: "Seen the job, quote to do", cls: "purple" },
   { k: "quote_sent", label: "Quote sent", hint: "Waiting to hear back", cls: "purple", amount: "How much was the quote?" },
@@ -360,7 +363,7 @@ function renderPreview(){
 function stageChip(l){
   const s = STAGE[stageOf(l)], na = nextAt(l);
   let text = stageOf(l) === "nurture" ? STAGE.no_answer.label : s.label; // clients never see "Nurture"
-  if (stageOf(l) === "call_scheduled" && na) text = `Call ${whenWords(na)}`;
+  if (stageOf(l) === "call_scheduled" && na) text = `Follow up ${whenWords(na)}`;
   else if (stageOf(l) === "site_visit" && na) text = `Visit ${whenWords(na)}`;
   else if (stageOf(l) === "quote_sent" && l.quote_amount) text = `Quote sent · ${money(l.quote_amount)}`;
   else if (stageOf(l) === "won" && l.job_value) text = `Won · ${money(l.job_value)}`;
@@ -767,7 +770,7 @@ function renderSheet(){
 
     <section class="pp-block pp-grid2 pp-details">
       ${l.address || l.city ? `<div><h3>Where</h3><p>${esc(l.address || l.city)}</p><a class="pp-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.address || l.city)}">Open in Maps</a></div>` : ""}
-      ${(st === "site_visit" || st === "call_scheduled") && na ? `<div><h3>${st === "site_visit" ? "Site visit" : "Call them"}</h3><p>${esc(when(na))}</p>${calOn() ? `<small class="pp-muted">In your ${esc(S.cal.connected.name)}</small>` : `<a class="pp-link" target="_blank" rel="noopener" href="${esc(gcalHref(l, st, na))}">Add to my calendar</a>`}</div>` : ""}
+      ${(st === "site_visit" || st === "call_scheduled") && na ? `<div><h3>${st === "site_visit" ? "Site visit" : "Follow up"}</h3><p>${esc(when(na))}</p>${st === "call_scheduled" && t(na) > Date.now() ? `<small class="pp-muted">${esc(remindLine())}</small>` : ""}${calOn() ? `<small class="pp-muted">In your ${esc(S.cal.connected.name)}</small>` : `<a class="pp-link" target="_blank" rel="noopener" href="${esc(gcalHref(l, st, na))}">Add to my calendar</a>`}</div>` : ""}
       ${l.quote_amount ? `<div><h3>Quote</h3><p>${esc(money(l.quote_amount))}${l.quote_sent_at ? ` · sent ${esc(day(l.quote_sent_at))}` : ""}</p></div>` : ""}
       ${l.job_value ? `<div><h3>Job value</h3><p>${esc(money(l.job_value))}</p></div>` : ""}
       ${l.lost_reason && CLOSED.has(st) ? `<div><h3>Why</h3><p>${esc(l.lost_reason)}</p></div>` : ""}
@@ -782,10 +785,19 @@ function renderSheet(){
     </details>`;
   calRefresh();
 }
+// Follow up reminders are texted to each app login's mobile (Account -> Settings) at the time picked.
+function remindLine(){
+  if (readOnly()) return `${S.client?.name || "They"} get${S.client?.name ? "s" : ""} a text at this time to follow up.`;
+  return S.me?.phone ? "We'll text you at this time to follow up." : "Add your mobile under Account and we'll text you at this time.";
+}
+function followSaved(at, first){
+  if (readOnly()) return `Saved. ${S.client?.name || "They"} get${S.client?.name ? "s" : ""} a text ${whenWords(at)} to follow up with ${first}.`;
+  return S.me?.phone ? `Saved. We'll text you ${whenWords(at)} to follow up with ${first}.` : `Saved: follow up ${whenWords(at)}. Add your mobile under Account to get a text then.`;
+}
 // The few things that usually happen next, in plain words, for each stage.
 const NEXT = {
-  new: [["site_visit", "Booked a site visit"], ["call_scheduled", "Call them back later"], ["no_answer", "They didn't answer"], ["not_qualified", "Not a job for me"]],
-  call_scheduled: [["site_visit", "Booked a site visit"], ["call_scheduled", "Change the call time"], ["no_answer", "They didn't answer"], ["not_qualified", "Not a job for me"]],
+  new: [["site_visit", "Booked a site visit"], ["call_scheduled", "Follow up later"], ["no_answer", "They didn't answer"], ["not_qualified", "Not a job for me"]],
+  call_scheduled: [["site_visit", "Booked a site visit"], ["call_scheduled", "Change the follow up time"], ["no_answer", "They didn't answer"], ["not_qualified", "Not a job for me"]],
   site_visit: [["quote_to_send", "Been out - quote to do"], ["quote_sent", "Quote sent"], ["site_visit", "Change the visit time"], ["lost", "They're not going ahead"]],
   quote_to_send: [["quote_sent", "Quote sent"], ["lost", "They're not going ahead"]],
   quote_sent: [["won", "Won the job!"], ["lost", "Lost the job"]],
@@ -799,7 +811,12 @@ function moveHtml(l){
   if (S.pick && !next.some(([k]) => k === S.pick)) S.more = true;
   const more = S.more || !next.length;
   const nextBtns = next.map(([k, label]) => `<button type="button" class="pp-next pp-stage-${STAGE[k].cls}${S.pick === k ? " picked" : ""}" data-pick="${k}">${esc(label)}</button>`).join("");
-  const def = o?.when ? localInput(nextAt(l) && o.k === st ? nextAt(l) : (() => { const d = new Date(Date.now() + (o.k === "call_scheduled" ? 3 : 24) * 3600e3); d.setMinutes(0, 0, 0); return d.toISOString(); })()) : "";
+  const def = o?.when ? localInput(nextAt(l) && o.k === st ? nextAt(l) : (() => {
+    const d = new Date(Date.now() + (o.k === "call_scheduled" ? 3 : 24) * 3600e3); d.setMinutes(0, 0, 0);
+    // A follow up's reminder is texted at this time, so don't suggest the middle of the night: 9am instead.
+    if (o.k === "call_scheduled" && (d.getHours() >= 19 || d.getHours() < 8)){ if (d.getHours() >= 19) d.setDate(d.getDate() + 1); d.setHours(9); }
+    return d.toISOString();
+  })()) : "";
   return `<section class="pp-block pp-move${asking ? " asking" : ""}" id="pp-move">
     <h3>${asking ? `How did it go with ${esc(first)}?` : "What happened?"}</h3>
     <p class="pp-muted pp-small">${next.length ? "Tap one. You can change it any time." : `${esc(first)} is at ${esc(STAGE[st].label)}. Need to change it?`}</p>
@@ -807,7 +824,7 @@ function moveHtml(l){
     ${next.length ? `<button type="button" class="pp-link pp-more" data-act="more-stages">${more ? "Hide other options" : "Something else"}</button>` : ""}
     ${more ? `<div class="pp-stages">${SHOWN_STAGES.map(s => `<button type="button" class="pp-stage pp-stage-${s.cls}${s.k === st ? " now" : ""}${S.pick === s.k ? " picked" : ""}" data-pick="${s.k}"><b>${esc(s.label)}</b><small>${s.k === st ? "Now" : esc(s.hint)}</small></button>`).join("")}</div>` : ""}
     ${o ? `<div class="pp-out-form">
-      ${o.when ? `<label>${esc(o.when)}${o.whenNeeded ? "" : " <small>(optional)</small>"}<input type="datetime-local" id="pp-when" value="${esc(def)}"></label><div class="pp-cal" id="pp-cal"></div>` : ""}
+      ${o.when ? `<label>${esc(o.when)}${o.whenNeeded ? "" : " <small>(optional)</small>"}<input type="datetime-local" id="pp-when" value="${esc(def)}"></label>${o.k === "call_scheduled" ? `<p class="pp-remind">${esc(remindLine())}</p>` : ""}<div class="pp-cal" id="pp-cal"></div>` : ""}
       ${o.job ? `<label>The job's address<input type="text" id="pp-addr" autocomplete="street-address" placeholder="e.g. 12 Kauri Road, Albany" value="${esc(S.drafts["addr:" + l.id] ?? (l.address || ""))}"></label>
       <label>What's the job? <small>(optional)</small><textarea id="pp-scope" rows="2" placeholder="e.g. New driveway, about 60m2, exposed aggregate">${esc(S.drafts["scope:" + l.id] ?? (l.scope || ""))}</textarea></label>` : ""}
       ${o.amount ? `<label>${esc(o.amount)} <small>(optional)</small><span class="pp-money"><i>$</i><input type="number" inputmode="decimal" min="0" step="1" id="pp-amount" value="${esc(o.k === "won" ? (l.job_value || l.quote_amount || "") : (l.quote_amount || ""))}" placeholder="0"></span></label>` : ""}
@@ -833,7 +850,7 @@ function smsHref(l){
 function gcalHref(l, st, at){
   const fmt = (ms) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const start = t(at), end = start + (st === "site_visit" ? 30 : 15) * 60e3;
-  const what = st === "site_visit" ? `Site visit - ${l.name || "lead"}` : `Call ${l.name || "lead"}`;
+  const what = st === "site_visit" ? `Site visit - ${l.name || "lead"}` : `Follow up - ${l.name || "lead"}`;
   const details = [l.phone ? `Phone: ${l.phone}` : "", ...answers(l).map(x => `${x.q} ${x.a}`)].filter(Boolean).join("\n");
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(what)}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(details)}&location=${encodeURIComponent(l.address || l.city || "")}`;
 }
@@ -890,7 +907,9 @@ async function saveStage(){
   const l = S.leads.find(x => x.id === S.openId), o = S.pick ? STAGE[S.pick] : null;
   if (!l || !o || S.saving) return;
   const whenVal = $("#pp-when")?.value, amt = $("#pp-amount")?.value, reason = $("#pp-reason")?.value || null;
-  if (o.whenNeeded && !whenVal){ toast(o.k === "site_visit" ? "Pick when the visit is." : "Pick when you'll ring them."); $("#pp-when")?.focus(); return; }
+  if (o.whenNeeded && !whenVal){ toast(o.k === "site_visit" ? "Pick when the visit is." : "Pick when to follow up."); $("#pp-when")?.focus(); return; }
+  // A follow up's reminder text goes at that time, so it can't be in the past.
+  if (o.k === "call_scheduled" && new Date(whenVal).getTime() < Date.now() - 5 * 60e3){ toast("Pick a time that hasn't gone yet."); $("#pp-when")?.focus(); return; }
   const addr = o.job ? ($("#pp-addr")?.value || "").trim() : null, scope = o.job ? ($("#pp-scope")?.value || "").trim() : null;
   if (o.job && addr.length < 4){ toast("Add the job's address."); $("#pp-addr")?.focus(); return; }
   const at = whenVal ? new Date(whenVal).toISOString() : null;
@@ -907,7 +926,9 @@ async function saveStage(){
     S.saving = false;
     await refreshAfterSave();
     toast(o.k === "no_answer" ? (stageOf(S.leads.find(x => x.id === l.id) || l) === "nurture" ? `Saved. That's 3 tries - ${firstName(l.name)} comes off your list for now.` : `Saved. ${firstName(l.name)} will come back up when it's time to call again.`)
-      : o.k === "won" ? "Nice one! Job won." : `Saved: ${o.label}.${inCal ? ` Added to your ${inCal}.` : ""}`);
+      : o.k === "won" ? "Nice one! Job won."
+      : o.k === "call_scheduled" && at ? `${followSaved(at, firstName(l.name))}${inCal ? ` Added to your ${inCal}.` : ""}`
+      : `Saved: ${o.label}.${inCal ? ` Added to your ${inCal}.` : ""}`);
     closeSheet();
   } catch(e){
     S.saving = false; renderSheet();
@@ -1350,7 +1371,7 @@ function renderAccount(){
     </section>
     <section class="pp-block">
       <h3>How your leads work</h3>
-      ${c.client_calls ? `<ol class="pp-steps"><li>A lead fills in the form on your ad. It shows up here straight away, and your phone gets an alert.</li><li>Call them - the best ones are at the top of To do, with everything they told us.</li><li>Move each lead along as it goes: call scheduled, site visit, quote sent, job won.</li><li>Can't reach someone? Tap Didn't answer. They come back up the next day for a 2nd call, then a week later for one last try. Still no answer after that? They move to Nurture in your Pipeline.</li></ol>`
+      ${c.client_calls ? `<ol class="pp-steps"><li>A lead fills in the form on your ad. It shows up here straight away, and your phone gets an alert.</li><li>Call them - the best ones are at the top of To do, with everything they told us.</li><li>Move each lead along as it goes: follow up, site visit, quote sent, job won. Pick Follow up and a time and we'll text you a reminder then.</li><li>Can't reach someone? Tap Didn't answer. They come back up the next day for a 2nd call, then a week later for one last try. Still no answer after that? They move to Nurture in your Pipeline.</li></ol>`
         : `<ol class="pp-steps"><li>A lead fills in the form on your ad.</li><li>Our team rings them fast and books them in with you.</li><li>You take it from there here: site visit, quote sent, job won.</li></ol>`}
     </section>
     ${calSettingsHtml()}
@@ -1359,7 +1380,7 @@ function renderAccount(){
       ${readOnly() ? `<p class="pp-muted">Settings are the client's own - not shown in the team preview.</p>` : `
       ${ALERTS_PAUSED ? "" : `<div class="pp-row"><span>Alerts on this ${isPhone() ? "phone" : "computer"}</span>${alertsTxt || `<button type="button" class="pp-btn pp-btn-gold" data-act="alerts-setup">Set up</button>`}</div>`}
       <label class="pp-switch"><input type="checkbox" id="pp-notify"${S.me.notify_new_leads ? " checked" : ""}><span>Also email me each new lead</span></label>
-      <div class="pp-row pp-phone-row"><span>Text me new leads and my 9am and 3pm leads to call</span>
+      <div class="pp-row pp-phone-row"><span>Text me new leads, my 9am and 3pm leads to call, and my follow up reminders</span>
         <span class="pp-addnote"><input type="tel" id="pp-phone" value="${esc(S.me.phone || "")}" placeholder="Your mobile" autocomplete="tel"><button type="button" class="pp-btn pp-btn-light" data-act="save-phone">Save</button></span></div>
       <div class="pp-row"><span>Signed in as ${esc(S.me.email || "")}</span><button type="button" class="pp-btn pp-btn-light" data-act="signout">Sign out</button></div>
       <button type="button" class="pp-link" data-act="change-pw">Change my password</button>`}
@@ -1918,7 +1939,7 @@ async function demoRpc(fn, args){
   }
   if (fn === "portal_update_lead"){
     const now = new Date().toISOString(), st = args.p_stage;
-    if (st === "call_scheduled" && !args.p_when) throw new Error("Pick when to call them");
+    if (st === "call_scheduled" && !args.p_when) throw new Error("Pick when to follow up");
     if (st === "site_visit" && !args.p_when) throw new Error("Pick when the visit is");
     if (st === "site_visit" && !String(args.p_address || l.address || "").trim()) throw new Error("Add the job's address");
     if (args.p_address) l.address = args.p_address;

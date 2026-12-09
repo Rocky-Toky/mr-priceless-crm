@@ -23,8 +23,9 @@
 // portal_cron_secret, sql/113), { action: "deliver" }: sends the waiting
 // portal_notifications. Each goes as a phone notification to every device
 // that login turned alerts on for. Kinds queued with fallback "text" are
-// also texted to the login's mobile every time (new lead, and the 9am / 3pm
-// "leads to call" text); "sms" texts only when no device got it; "email"
+// also texted to the login's mobile every time (new lead, the 9am / 3pm
+// "leads to call" text, and a Follow up reminder at the time they picked -
+// kind call_due); "sms" texts only when no device got it; "email"
 // emails when neither went. Texts go from our own GoHighLevel number
 // (GHL_PRECALL_TOKEN / GHL_PRECALL_LOCATION_ID: the client is upserted as a
 // contact tagged mr-priceless-app, then an SMS is sent in that conversation),
@@ -405,7 +406,7 @@ async function calendarAction(admin: any, email: string, body: any) {
     const details = [l.phone ? `Phone: ${l.phone}` : "", l.email ? `Email: ${l.email}` : "", l.form_name ? `Enquiry: ${l.form_name}` : "", ...qa, "", `Open the lead: ${PORTAL_URL}?lead=${l.id}`].filter((x, i, a) => x || (i > 0 && a[i - 1])).join("\n");
     const id = await putEvent(conn, token, {
       id: l.calendar_event?.provider === conn.provider ? l.calendar_event?.id : null,
-      title: `${visit ? "Site visit" : "Call"} - ${l.name || "lead"}`,
+      title: `${visit ? "Site visit" : "Follow up"} - ${l.name || "lead"}`,
       start: start.toISOString(), end: end.toISOString(), location: l.address || l.city || "", details,
     });
     await admin.from("client_leads").update({ calendar_event: { provider: conn.provider, id, at: start.toISOString() } }).eq("id", l.id);
