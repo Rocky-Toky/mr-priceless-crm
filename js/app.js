@@ -5641,9 +5641,11 @@ function csPathHtml(doc){
     return `${i ? '<span class="cs-path-sep" aria-hidden="true"></span>' : ""}<button type="button" class="cs-ps${on ? " on" : ""}${done && !pause ? " done" : ""}${pause ? " paused" : ""}" data-cs-go="${escapeHtml(s.id)}"${on ? ' aria-current="step"' : ""} title="${escapeHtml(s.title || "Step")}"><i>${done && !pause ? "✓" : i + 1}</i><span>${escapeHtml(s.title || "Step")}</span></button>`;
   }).join("")}</nav>`;
 }
-function csTipHtml(tip){
-  const ico = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg>`;
-  return `<details class="cs-tipd"><summary class="cs-tool" title="A tip for this part">${ico}<span>Tip</span></summary><div class="cs-tip-pop">${escapeHtml(tip)}</div></details>`;
+// Edit script (Rocky / Max): no button on the card any more (Rocky, 9 Dec 2026: Tip / Notes / Start again / Edit
+// "Remove these its not needed") - it opens from the search bar, "Edit the cold call script" (cmdActions).
+function csEditStart(){
+  cs.edit = true;
+  cs.draft = JSON.parse(JSON.stringify(csSaved && Array.isArray(csSaved.steps) ? csSaved : CS_DEFAULT));
 }
 // "What did they say?": this card's answers, or (Something else…) every other objection and the Not the owner detour.
 function csRepliesHtml(card, doc){
@@ -5666,9 +5668,7 @@ function csCardHtml(id, V, p){
   const from = side && cs.from ? csRaw(cs.from) : null;
   const widget = card.kind === "book" ? csBookHtml(p) : card.kind === "lock" ? csLockHtml(card, V) : card.kind === "done" ? csDoneHtml(card, p) : "";
   return `<section class="cs-card${obj ? " is-obj" : side ? " is-detour" : ""}">
-    <header class="cs-card-head">${csPathHtml(doc)}
-      <div class="cs-head-tools">${card.tip ? csTipHtml(card.tip) : ""}<button type="button" class="cs-tool" data-cs-restart title="Start the call again">↺<span>Start again</span></button>${csCanEdit() ? `<button type="button" class="cs-tool" data-cs-edit title="Change the words (saves for everyone)">✎<span>Edit</span></button>` : ""}</div>
-    </header>
+    <header class="cs-card-head">${csPathHtml(doc)}</header>
     <div class="cs-card-body">
       ${side ? `<div class="cs-aside"><div class="cs-card-t"><span class="cs-k">${obj ? "They said" : "Detour"}</span><h3>${obj ? `“${escapeHtml(card.title || "")}”` : escapeHtml(card.title || "")}</h3></div>
         ${from ? `<button type="button" class="cs-back" data-cs-go="back">↩ Back to ${escapeHtml(from.title || "the call")} <kbd>Esc</kbd></button>` : ""}</div>` : ""}
@@ -5989,8 +5989,7 @@ function setupScript(){
     if (t.closest("[data-cs-restart]")){ const pid = cs.pid, hold = cs.hold; csReset(pid); cs.hold = hold; return renderScript(); }
     if (t.closest(".cs-desc > summary")){ setTimeout(() => { cs.descOpen = !!$("#cs-root .cs-desc")?.open; }, 0); return; }
     if (t.closest("[data-cs-edit]")){
-      if (cs.edit){ cs.edit = false; cs.draft = null; }
-      else { cs.edit = true; cs.draft = JSON.parse(JSON.stringify(csSaved && Array.isArray(csSaved.steps) ? csSaved : CS_DEFAULT)); }
+      if (cs.edit){ cs.edit = false; cs.draft = null; } else csEditStart();
       return renderScript();
     }
     if (!cs.edit) return;
@@ -10777,6 +10776,7 @@ function cmdActions(){
     { label: "Add a client", sub: "New client", run: click("#add-client-btn", "clients") },
     { label: "New deal", sub: "Pipeline", run: click("#add-deal-btn", "deals") },
     { label: "Add a to-do", sub: "Task", run: click("#add-task-btn", "tasks") },
+    ...(csCanEdit() ? [{ label: "Edit the cold call script", sub: "Sales → Script · saves for everyone", run: () => { csEditStart(); goPage("script"); renderScript(); } }] : []),
   ].map(a => ({ ...a, kind: "Do" }));
 }
 function cmdPages(){
