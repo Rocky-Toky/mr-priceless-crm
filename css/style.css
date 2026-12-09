@@ -8697,7 +8697,7 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 .cs-back kbd{background:rgba(255,255,255,.14);color:var(--gold-bright);}
 .cs-card-body{padding:6px 24px 14px;}
 .cs-say-label{font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--text2);margin:6px 0 8px;}
-.cs-say{border-left:4px solid var(--gold-bright);padding:2px 0 2px 18px;}
+.cs-say{border-left:4px solid var(--gold-bright);padding:2px 0 2px 18px;font-size:clamp(18px,1.05vw + 1.15vh,26px);} /* "If ..." lines are .84em of this */
 .cs-say p{font-size:clamp(18px,1.05vw + 1.15vh,26px);line-height:1.42;font-weight:550;color:var(--text);margin:0 0 .5em;letter-spacing:-.005em;}
 .cs-say p:last-child{margin-bottom:0;}
 .cs-say p.cs-if{font-size:.84em;color:#3d3a33;}
@@ -8902,7 +8902,7 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
   .cs-steps i{flex-basis:22px;height:22px;font-size:11px;}
   .cs-card-head{padding:14px 16px 2px;flex-direction:column;}
   .cs-card-body{padding:6px 16px 14px;}
-  .cs-say p{font-size:19px;}
+  .cs-say,.cs-say p{font-size:19px;}
   .cs-reply-grid,.cs-reply-grid.four{grid-template-columns:minmax(0,1fr);}
   .cs-reply kbd{display:none;}
   .cs-objs{order:3;}
