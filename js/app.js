@@ -1952,7 +1952,8 @@ const MAIN_NAV = [
   { key: "plastering", label: "Priceless leads", icon: '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>',
     pages: [["plastering-leads", "Priceless Plastering Leads"]] }, // its own menu item again (Rocky, 14 Nov 2026)
   { key: "money", label: "Money", delivery: true, icon: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
-    pages: [["receipts", "Payments"], ["expenses", "Expenses"]] },
+    // Commission = Thor's, the same page he sees (Rocky, 9 Dec 2026: "Add Thor's Commission part here so we can also see it").
+    pages: [["receipts", "Payments"], ["expenses", "Expenses"], ["commission", "Commission"]] },
   // The Library is a hub (Rocky's rebuild, 30 Nov 2026): no tabs - the menu
   // item always opens the Library home, and every script / email / guide opens
   // its own page with "‹ Library" to get back (renderLibrary, .lib-crumb).
@@ -2126,7 +2127,6 @@ const FIT_PAGES = {
   "lead-calls": ["#lc-root"],
   "lead-plan": ["#lp-root"],
   expenses: ["#page-expenses > .card:last-child"],
-  commission: ["#commission-groups"],
   statistics: ["#page-statistics > .st-scroll"],
   receipts: ["#page-receipts > .rc-scroll"],
 };
@@ -2160,7 +2160,7 @@ function setupNav(){
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
       // Library pages open on whatever was picked on the Library home, so draw them fresh.
-      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "my-commission": renderMyCommission })[state.page]?.();
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "my-commission": renderMyCommission, commission: renderMyCommission })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -3917,60 +3917,7 @@ function renderDealsList(){
   }
   setupDragDrop();
 }
-// Commission by rep, grouped like the Clients gallery - one collapsible
-// section per rep, each deal showing this cycle's amount, whether it's
-// still on the elevated rate or has stepped down, and when it's next due.
-// Scoped to MEETING_CLOSE_STAGES (pending_results + closed_won), same "won
-// enough to count" bar maybeCreateClientFromDeal already uses - plenty of
-// real, actively-invoiced clients sit in Pending Results rather than ever
-// getting manually dragged to Closed Won, and they still owe commission.
-// Thor's the only rep on commission right now, so this is just his deals,
-// flat - no per-rep grouping to page through for a list of one.
-function renderCommission(){
-  const wrap = $("#commission-groups");
-  if (!wrap) return;
-  const deals = state.deals.filter(d => MEETING_CLOSE_STAGES.has(d.stage) && d.assignee === "thor");
-  const withCommission = deals.filter(d => commissionForDeal(d));
-  const totalDue = withCommission.reduce((s,d) => s + commissionForDeal(d).amount, 0);
-  const dueEl = $("#commission-stat-due");
-  if (dueEl) dueEl.textContent = fmtMoney(totalDue);
-  const unsetEl = $("#commission-stat-unset");
-  if (unsetEl) unsetEl.textContent = deals.length - withCommission.length;
-
-  if (!deals.length){ wrap.innerHTML = emptyState("No won deals of Thor's yet - commission tracking kicks in once one closes."); return; }
-
-  // Set-up deals first (the actual report), unset ones trail at the bottom
-  // as a short to-do list rather than interrupting the read.
-  const sorted = [...deals].sort((a,b) => {
-    const ca = commissionForDeal(a), cb = commissionForDeal(b);
-    if (!!ca !== !!cb) return ca ? -1 : 1;
-    return (a.contact_name||a.title).localeCompare(b.contact_name||b.title);
-  });
-  wrap.innerHTML = `
-    <div class="card">
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Client / Deal</th><th>Monthly Commission</th><th>Next Due</th><th></th></tr></thead>
-          <tbody>
-            ${sorted.map(d => {
-              const c = commissionForDeal(d);
-              return `
-              <tr${c ? "" : ` class="commission-row-unset"`}>
-                <td><div class="row-name">${escapeHtml(d.contact_name||d.title)}</div><div class="row-sub">${escapeHtml(d.title)}</div></td>
-                <td>${c
-                  ? `${fmtMoney(c.amount)}/mo <span class="badge ${c.elevated?'gold':'gray'}" style="margin-left:6px;">${c.elevated ? `Elevated · Mo ${c.monthsIn+1}/${COMMISSION_ELEVATED_MONTHS}` : "Steady"}</span>`
-                  : `<span style="color:var(--text2);">Not set up yet</span>`}</td>
-                <td>${c ? fmtDate(c.dueDate) : "-"}</td>
-                <td style="text-align:right;"><button class="icon-btn" data-action="edit-deal" data-id="${d.id}" title="${c ? "Edit deal" : "Set up commission"}">${ICONS.edit}</button></td>
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-}
-// ───────── Commission, for Dialler only logins (Thor) ─────────
+// ───────── Commission: Thor's own section, and Money → Commission for the team ─────────
 // Rocky, 9 Dec 2026: "make a Money tab for Thor so that he can see who he is getting paid for so EJM should be on
 // there aswell as any others that sign where he has a comission owed" ... "just call it Commission". Its own menu
 // section, only for Dialler only logins (#page-my-commission). my_commission() (sql/171) hands over just his signed
@@ -3978,6 +3925,21 @@ function renderCommission(){
 // stages, signed and ads live dates and the monthly commission on the deal - never the deal's value or the open
 // pipeline. Amounts use the team Commission page's rule (commissionForDeal): the deal's amount for the first 6 months
 // from the ads live date, then COMMISSION_STEADY_RATE, paid at the end of each month.
+// The team sees the same page under Money → Commission (Rocky, 9 Dec 2026: "Add Thor's Commission part here so we can
+// also see it - on his page it should just show"; #page-commission / #mc-team-root, which replaced the old commission
+// table): worked out in the browser from the deals and clients it already has (mcFromState - same rule as
+// my_commission(), keep them in step), so a change on a deal shows straight away, with an edit button per client.
+const MC_PERSON = "thor";
+const MC_SIGNED = new Set(["onboarding", "pending_results", "closed_won"]);
+const mcTeam = () => state.page === "commission";
+function mcFromState(person = MC_PERSON){
+  return state.deals.filter(d => d.assignee === person && MC_SIGNED.has(d.stage)).map(d => {
+    const c = clientForDeal(d.id);
+    const signed = (Array.isArray(d.stage_history) ? d.stage_history : []).filter(h => h && MC_SIGNED.has(h.stage) && /^\d{4}-\d{2}-\d{2}/.test(String(h.at || ""))).map(h => h.at).sort()[0];
+    return { id: d.id, name: String(c?.name || "").trim() || dealTitleName(d.title) || d.title, contact: String(d.contact_name || "").trim() || null, stage: d.stage,
+      client_stage: c?.stage || null, signed_at: signed || d.stage_changed_at || d.created_at, ads_live: c?.ad_start_date || d.commission_invoice_date || null, monthly: d.commission_initial_amount ?? null };
+  });
+}
 let mcData = null, mcErr = "", mcLoading = false, mcAt = 0;
 async function mcLoad(force){
   if (mcLoading || (!force && mcData && Date.now() - mcAt < 60e3)) return;
@@ -3993,6 +3955,12 @@ async function mcLoad(force){
   } catch(e){ mcErr = "Couldn't load your commission. Check your connection and try again."; }
   mcLoading = false;
   if (state.page === "my-commission") renderMyCommission();
+}
+// Whose deals the open page shows: the team page reads them straight from the CRM (demo: the sample list until there are some).
+function mcList(){
+  if (!mcTeam()) return mcData?.deals || [];
+  const mine = mcFromState();
+  return mine.length || IS_CONFIGURED ? mine : mcDemo().deals;
 }
 function mcDemo(){
   const ago = (days) => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
@@ -4011,20 +3979,20 @@ function mcDay(v){
 }
 function mcRows(){
   const n = new Date(), today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-  return (mcData?.deals || []).map(d => {
+  return mcList().map(d => {
     const left = d.client_stage === "churned";
     const live = !!d.ads_live && String(d.ads_live).slice(0, 10) <= today;
     const c = d.monthly != null && d.ads_live ? commissionForDeal({ id: "mc:" + d.id, commission_invoice_date: String(d.ads_live).slice(0, 10), commission_initial_amount: d.monthly }) : null;
     return { d, left, live, c, paying: !left && live && !!c };
   }).sort((a, b) => (a.left - b.left) || (b.paying - a.paying) || String(a.d.name || "").localeCompare(String(b.d.name || "")));
 }
-function mcRowHtml(r){
+function mcRowHtml(r, team){
   const { d, left, live, c } = r, steady = fmtMoney(COMMISSION_STEADY_RATE);
   const status = left ? `<span class="mc-pill left">Client left - stopped</span>`
     : live ? `<span class="mc-pill live">Ads live since ${escapeHtml(mcDay(d.ads_live))}</span>`
     : d.ads_live ? `<span class="mc-pill soon">Ads go live ${escapeHtml(mcDay(d.ads_live))}</span>`
     : `<span class="mc-pill soon">Being set up</span>`;
-  const amt = d.monthly == null ? `<b class="mc-unset">Amount not set yet</b><span>Rocky sets it on their deal</span>`
+  const amt = d.monthly == null ? `<b class="mc-unset">Amount not set yet</b><span>${team ? "Set Rep Commission on the deal" : "Rocky sets it on their deal"}</span>`
     : left ? `<b>${escapeHtml(fmtMoney(0))}</b><span>No more payments</span>`
     : !live ? `<b>${escapeHtml(fmtMoney(d.monthly))}<i>/month</i></b><span>Starts when their ads go live</span>`
     : c.elevated ? `<b>${escapeHtml(fmtMoney(c.amount))}<i>/month</i></b><span>Month ${c.monthsIn + 1} of ${COMMISSION_ELEVATED_MONTHS}, then ${escapeHtml(steady)}/month</span>`
@@ -4036,30 +4004,32 @@ function mcRowHtml(r){
     <div class="mc-status">${status}</div>
     <div class="mc-amt">${amt}</div>
     <div class="mc-due">${due}</div>
+    ${team ? `<button type="button" class="icon-btn mc-edit" data-action="edit-deal" data-id="${escapeHtml(d.id)}" title="Edit the deal (Rep Commission, ads went live)" aria-label="Edit ${escapeHtml(d.name || "deal")}">${ICONS.edit}</button>` : ""}
   </li>`;
 }
 function renderMyCommission(){
-  const root = $("#mc-root");
-  if (!root || state.page !== "my-commission") return;
-  if (!mcData){
+  const team = mcTeam(), root = $(team ? "#mc-team-root" : "#mc-root");
+  if (!root || (!team && state.page !== "my-commission")) return;
+  if (!team && !mcData){
     root.innerHTML = mcErr ? `<div class="mc-msg">${escapeHtml(mcErr)} <button type="button" class="btn ghost" data-mc-retry>Try again</button></div>` : `<div class="mc-msg">Loading your commission…</div>`;
     if (!mcErr) mcLoad();
     return;
   }
-  mcLoad(); // at most once a minute
+  if (!team) mcLoad(); // at most once a minute
+  const who = ASSIGNEES[MC_PERSON]?.label || "Thor";
   const rows = mcRows(), paying = rows.filter(r => r.paying), setup = rows.filter(r => !r.left && !r.live);
   const month = paying.reduce((s, r) => s + r.c.amount, 0);
   const end = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
-  root.innerHTML = `<div class="mc">
-    ${mcErr ? `<div class="mc-msg bad">${escapeHtml(mcErr)} <button type="button" class="btn ghost" data-mc-retry>Try again</button></div>` : ""}
+  root.innerHTML = `<div class="mc${team ? " team" : ""}">
+    ${!team && mcErr ? `<div class="mc-msg bad">${escapeHtml(mcErr)} <button type="button" class="btn ghost" data-mc-retry>Try again</button></div>` : ""}
     <div class="mc-sum">
-      <div class="mc-big"><span>Your commission this month</span><b>${escapeHtml(fmtMoney(month))}</b><small>Paid ${escapeHtml(mcDay(end))}</small></div>
-      <div class="mc-stat"><span>Clients paying you</span><b>${paying.length}</b></div>
+      <div class="mc-big"><span>${team ? `${escapeHtml(who)}'s commission this month` : "Your commission this month"}</span><b>${escapeHtml(fmtMoney(month))}</b><small>Paid ${escapeHtml(mcDay(end))}</small></div>
+      <div class="mc-stat"><span>Clients paying ${team ? "him" : "you"}</span><b>${paying.length}</b></div>
       <div class="mc-stat"><span>Signed, being set up</span><b>${setup.length}</b></div>
     </div>
-    ${rows.length ? `<ul class="mc-list">${rows.map(mcRowHtml).join("")}</ul>`
-      : `<div class="mc-empty"><b>No signed clients yet</b><span>When a business you booked signs up with us, it shows here with what you're paid for them.</span></div>`}
-    <p class="mc-how">You're paid at the end of every month for each client you booked while they're with us: your rate for their first ${COMMISSION_ELEVATED_MONTHS} months of ads, then ${escapeHtml(fmtMoney(COMMISSION_STEADY_RATE))} a month.</p>
+    ${rows.length ? `<ul class="mc-list">${rows.map(r => mcRowHtml(r, team)).join("")}</ul>`
+      : `<div class="mc-empty"><b>No signed clients yet</b><span>${team ? `A deal shows here once it's at Onboarding or later with Assigned To = ${escapeHtml(who)}.` : "When a business you booked signs up with us, it shows here with what you're paid for them."}</span></div>`}
+    <p class="mc-how">${team ? `${escapeHtml(who)} is paid at the end of every month for each client he booked while they're with us: his rate for their first` : "You're paid at the end of every month for each client you booked while they're with us: your rate for their first"} ${COMMISSION_ELEVATED_MONTHS} months of ads, then ${escapeHtml(fmtMoney(COMMISSION_STEADY_RATE))} a month.</p>
   </div>`;
 }
 document.addEventListener("click", (e) => { if (e.target.closest("[data-mc-retry]")){ mcErr = ""; mcData = null; renderMyCommission(); } });
@@ -22595,7 +22565,7 @@ function axDemo(){
 
 const RENDERERS = [
   [renderDashboard, ["dashboard"]], [renderPlaybookUsagePicker, ["*"]], [renderMeetingsPipeline, ["deals"]],
-  [renderContacts, ["contacts"]], [renderDeals, ["deals"]], [renderNurture, ["nurture"]], [renderCommission, ["commission"]], [renderMyCommission, ["my-commission"]],
+  [renderContacts, ["contacts"]], [renderDeals, ["deals"]], [renderNurture, ["nurture"]], [renderMyCommission, ["my-commission", "commission"]],
   [renderRegionData, ["dialer", "lead-engine"]], [renderTeamFocusPanel, ["lead-engine"]], [renderRegionCoverage, ["lead-engine"]],
   [renderVerticalCoverage, ["lead-engine"]], [renderTerritory, ["territory"]], [renderProspectList, ["*"]], [renderDialer, ["dialer"]], [renderRecentCalls, ["dialer"]], [renderScript, ["script"]], [renderClients, ["clients"]],
   [renderOnboarding, ["onboarding"]], [renderCreativeLibrary, ["creative"]], [renderContentProduction, ["content-production"]], [renderAdsMonth, ["ads-month"]], [renderContentLibrary, ["content-library"]], [amNavCount, ["*"]],

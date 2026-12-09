@@ -9056,3 +9056,9 @@ textarea.sn-body:focus{outline:none;border-color:var(--gold,#c9a227);background:
   .sn-title{font-size:19px;}
   .sn-body{min-height:50vh;}
 }
+/* Money -> Commission (the team's view of Thor's): one more column for the edit button */
+.mc.team .mc-row{grid-template-columns:44px minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.3fr) 110px 36px;}
+@media (max-width:860px){
+  .mc.team .mc-row{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"av main due" "av status edit" "av amt amt";}
+  .mc.team .mc-edit{grid-area:edit;justify-self:end;}
+}
