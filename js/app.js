@@ -5064,24 +5064,28 @@ function updateLogCallModalFields(){
    Rocky, 9 Dec 2026: "think when you are actually on a cold call ... this shit is hard to navigate - just
    completely rebuild everything" and "we need the old cold call script". Rocky's own cold call scripts (the
    New thing and Social proof openers, the Yes roll, the Not interested / Full with work / Send me an email
-   handling and the Sales techniques - playbooks in the database) rebuilt as one screen:
+   handling and the Sales techniques - playbooks in the database) rebuilt as one calm column (Rocky, same day:
+   "perfect idea that you select based on what they say and it gives you the scripts - it's just a bit
+   overwhelming, there is too much going on"):
    - top: who you're ringing - the Dialler's Up now (same queue, filters and claim), its Call button, a call
      timer and what happened last time;
-   - left: the call in steps (Opener -> What we do -> Yes roll -> Book it -> Lock it in -> Invite accepted);
-   - middle: ONE card - the words to say now in big type (their name, trade, town, a client to name-drop and
-     the closer's two free times filled in), a tip, then "What did they say?" buttons (keys 1-9) that open the
-     right next card or log the call;
-   - right: every objection one tap away, with "Back to ..." (Esc) to carry on where you were;
-   - bottom: notes + the Dialler's outcome buttons (logDialOutcome / the Log Call pop-up, so the Dialler,
-     Territory and the call counts all see it). Sending the invite carries the time, closer, their details and
-     the Lock it in numbers (the sit rate questions, written into the invite description) into Book Meeting.
+   - then ONE card: the steps along its top (Opener -> Meta ads -> Yes roll -> Book it -> Lock it in -> Invite
+     accepted, with Tip / Start again / Edit), the words to say now in big type (their name, trade, town and
+     the closer's two free times filled in), then "What did they say?" buttons (keys 1-9) that open the right
+     next card or log the call; "Something else..." swaps them for every other objection, with "Back to ..."
+     (Esc) to carry on where you were;
+   - bottom: notes + the Dialler's outcome buttons (the less used ones under More; logDialOutcome / the Log
+     Call pop-up, so the Dialler, Territory and the call counts all see it). Sending the invite carries the
+     time, closer, their details and the Lock it in numbers (the sit rate questions, written into the invite
+     description) into Book Meeting.
+   Edit script (Rocky / Max) keeps the old three columns: steps, the card being edited, every objection.
    The words: CS_DEFAULT until Rocky / Max change them with Edit script (call_scripts row cold_call, sql/170).
-   Who to name-drop: live clients (name, trade, region, how long with us, enquiries in 30 days), worked out for
-   full-access logins and saved as call_scripts row proofs, so Dialler only logins (sql/168), who can't read
-   clients, get the same list. No client names in the code - the repo is public.
+   Who to name-drop: always "JC" + their own industry, e.g. "JC Concreting" (Rocky, 9 Dec 2026: "you dont have
+   to change for the client etc too, just have it say JC (Their Industry)").
    A card: { id, title, say: [lines], tip, replies: [{ t, go }], kind?, qs? }. Say lines can use {first} {me}
-   {business} {trade} {tradies} {city} {closer} {time1} {time2} {proof} {proof_place} {proof_places}
-   {proof_tradies} {proof_result}, and {won} {job} {margin} {more} (Lock it in); a line "If ...: words" shows as
+   {business} {trade} {tradies} {city} {closer} {time1} {time2} {proof} (JC + their industry; the old
+   {proof_place} {proof_places} {proof_tradies} {proof_result} read as plain words), and {won} {job} {margin}
+   {more} (Lock it in); a line "If ...: words" shows as
    what to say in that case. A reply's go: a step / detour id, "obj:<id>", "back" (to where you were before the
    objection), "invite" (send the invite), "times" (more times), "next" (next call) or "log:<outcome>" (the
    Dialler's: no_answer, dm_unavailable, call_back, not_interested, disqualified). */
@@ -5091,7 +5095,7 @@ const CS_DEFAULT = {
     { id: "open", title: "Opener", kind: "open", say: [
         "Hey {first}, {me} from Mr Priceless - how's it going?",
         "Heck yeah man - mate, I was just gonna ask, do you know the {proof} guys by any chance?",
-        "If they don't: Nah, that's alright mate, they're just in {proof_place}, so a different region to you guys. Oh, we just do all the marketing for them, but they're actually going really well at the moment - {proof_result}.",
+        "If they don't: Nah, that's alright mate, they're just in a different region to you guys. Oh, we just do all the marketing for them, but they're actually going really well at the moment.",
         "Our problem is we can't bring on any more clients there, or they'll just compete against each other.",
         "We'll only be taking on one client in {city}, but you guys were just the first guys that came up on Google - did you have any room for more work?",
       ],
@@ -5243,7 +5247,7 @@ const CS_LOG_HINT = {
 };
 // What a missing value shows as, as a dashed blank (soft ones read fine as plain words instead).
 const CS_BLANK = { business: "their business", city: "their area", time1: "a time", time2: "another time", closer: "the closer", me: "your name",
-  proof: "client name", proof_place: "their town", proof_result: "their results", won: "X", job: "X", margin: "X", more: "X" };
+  won: "X", job: "X", margin: "X", more: "X" };
 // Trade words for the script: "{trade} businesses" and "a couple of {tradies}".
 const CS_TRADES = [
   [/roof/i, "roofing", "roofers"], [/concret/i, "concreting", "concreters"], [/plaster|\bgib\b/i, "plastering", "plasterers"],
@@ -5278,10 +5282,10 @@ function csCityOf(region){
   return !c || /\(/.test(c) ? r.replace(/\s*\(.*\)$/, "") : c;
 }
 const cs = { pid: null, at: "open", from: null, seen: new Set(["open"]), notes: "", caps: {}, slot: null, moreTimes: false, closer: null, det: null,
-  callAt: 0, hold: null, bookAt: 0, proof: null, edit: false, draft: null, descOpen: false };
-let csSaved = null, csLoadedAt = 0, csLoading = false, csProofsSaved = null, csProofSig = null, csBookPre = null, csSetupDone = false;
+  callAt: 0, hold: null, bookAt: 0, edit: false, draft: null, descOpen: false, more: false };
+let csSaved = null, csLoadedAt = 0, csLoading = false, csBookPre = null, csSetupDone = false;
 function csReset(pid){
-  Object.assign(cs, { pid, at: "open", from: null, seen: new Set(["open"]), notes: "", caps: {}, slot: null, moreTimes: false, det: null, callAt: 0, bookAt: 0, proof: null, descOpen: false });
+  Object.assign(cs, { pid, at: "open", from: null, seen: new Set(["open"]), notes: "", caps: {}, slot: null, moreTimes: false, det: null, callAt: 0, bookAt: 0, descOpen: false, more: false });
 }
 const csCanEdit = () => hwCanEdit() && !isDiallerOnly();
 const csDoc = () => (cs.edit && cs.draft) ? cs.draft : (csSaved && Array.isArray(csSaved.steps) ? csSaved : CS_DEFAULT);
@@ -5348,51 +5352,17 @@ function csDayWord(day, short){
   return Date.parse(day) - Date.parse(today) > 6 * 86400e3 ? `${wd} ${d.getUTCDate()} ${d.toLocaleDateString("en-NZ", { timeZone: "UTC", month: "short" })}` : wd;
 }
 const csWhen = (s, short) => s ? `${csDayWord(s.day, short)}${short ? " " : " at "}${csTimeWord(s.time)}` : "";
-// Who to name-drop. Full-access logins work it out from the live clients and save it for Dialler only logins.
-function csProofsLive(){
-  if (isDiallerOnly() || !Array.isArray(state.clients)) return null;
-  const now = Date.now(), cut = now - 30 * 86400e3, leads = new Map();
-  (state.clientLeads || []).forEach(l => { if (Date.parse(l.lead_created_at || l.created_at) > cut) leads.set(l.client_id, (leads.get(l.client_id) || 0) + 1); });
-  return state.clients.filter(c => String(c.name || "").trim() && !c.is_test && (c.stage || "") !== "churned" && !inOnboardingSection(c))
-    .map(c => {
-      const n = leads.get(c.id) || 0, started = c.ad_start_date ? Date.parse(c.ad_start_date) : 0;
-      const months = started ? Math.floor((now - started) / (30.4 * 86400e3)) : null;
-      const when = months == null || months < 0 ? "" : months < 1 ? "we only started with them a few weeks ago" : months === 1 ? "we started with them a month ago" : `we started with them ${months} months ago`;
-      return { name: c.name.trim(), trade: String(c.industry || "").trim(), place: csCityOf(c.lead_region), result: [when, n >= 10 ? `they've had ${n} enquiries in the last month` : ""].filter(Boolean).join(" and "), n };
-    })
-    .sort((a, b) => b.n - a.n)
-    .map(({ n, ...x }) => x);
-}
-const csProofKey = (list) => JSON.stringify((list || []).map(p => [p.name, p.trade, p.place, p.result]));
-function csProofList(){
-  const live = csProofsLive();
-  if (!live) return csProofsSaved || [];
-  if (IS_CONFIGURED && csLoadedAt && !csLoading && csProofSig !== null && csProofKey(live) !== csProofSig){
-    csProofSig = csProofKey(live);
-    supabase.from("call_scripts").upsert({ id: "proofs", doc: { list: live }, updated_at: new Date().toISOString(), updated_by: state.user?.email || null })
-      .then(({ error }) => { if (error) console.warn("script proofs:", error.message); });
-  }
-  return live;
-}
-const csSameCity = (a, b) => { a = String(a || "").toLowerCase(); b = String(b || "").toLowerCase(); return !!a && !!b && (a === b || a.includes(b) || b.includes(a)); };
-// Best match for this prospect: same trade somewhere else first, then anyone somewhere else.
-function csProofsFor(p){
-  const list = csProofList();
-  if (!list.length) return [];
-  const t = csTradeOf(p?.industry).trade, city = csCityOf(p?.region);
-  const away = list.filter(q => !csSameCity(q.place, city));
-  const rank = (q) => (q.place ? 0 : 2) + (t && csTradeOf(q.trade).trade === t ? 0 : 1);
-  const best = [...(away.length ? away : list)].sort((a, b) => rank(a) - rank(b));
-  const picked = cs.proof ? list.find(q => q.name === cs.proof) : null;
-  return picked ? [picked, ...best.filter(q => q !== picked)] : best;
+// Who to name-drop: always "JC" + their own industry, e.g. "JC Concreting" (Rocky, 9 Dec 2026: "just have it say JC (Their Industry)").
+function csProofName(p){
+  const ind = String(p?.industry || "").trim().replace(/\s+/g, " ");
+  if (!ind) return "";
+  const caps = ind === ind.toLowerCase() || ind === ind.toUpperCase() ? ind.toLowerCase().replace(/(^|[\s&/-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : ind;
+  return "JC " + caps;
 }
 function csVals(p){
   const me = ASSIGNEES[pmMe() || window.getActivePerson?.()]?.label || "";
   const first = csFirstName(p), tr = csTradeOf(p?.industry), closer = csCloser();
-  const two = csTwo(csSlots(closer));
-  const proofs = csProofsFor(p), pr = proofs[0] || null;
-  const places = [...new Set(proofs.filter(q => q.place).map(q => q.place))].slice(0, 2);
-  const ptr = [...new Set(proofs.filter(q => q.place && places.includes(q.place)).map(q => csTradeOf(q.trade).tradies).filter(Boolean))];
+  const two = csTwo(csSlots(closer)), proof = csProofName(p);
   const c = cs.caps, job = moneyParse(c.job);
   const real = (v) => ({ v: v == null ? "" : String(v), real: true });
   const soft = (v) => ({ v, real: false });
@@ -5406,11 +5376,12 @@ function csVals(p){
     closer: closer === (pmMe() || window.getActivePerson?.()) ? soft("me") : real(pmPerson(closer)),
     time1: real(two[0] ? csWhen(two[0]) : ""),
     time2: real(two[1] ? csWhen(two[1]) : ""),
-    proof: real(pr?.name || ""),
-    proof_place: real(pr?.place || ""),
-    proof_places: places.length ? real("in " + places.join(" and ")) : soft("around the country"),
-    proof_tradies: ptr.length === 1 ? real(ptr[0]) : soft("tradies"),
-    proof_result: real(pr?.result || ""),
+    proof: proof ? real(proof) : soft("JC"),
+    // Older saved scripts may still use these (they named a real client) - plain words that read fine.
+    proof_place: soft("another part of the country"),
+    proof_places: soft("around the country"),
+    proof_tradies: tr.tradies ? real(tr.tradies) : soft("tradies"),
+    proof_result: soft("they're flat out with work"),
     won: real(c.won || ""), job: real(job ? job.toLocaleString("en-NZ") : ""), margin: real(c.margin || ""), more: real(c.more || ""),
   };
 }
@@ -5478,16 +5449,13 @@ function csInviteSent(p){
 async function csLoad(){
   if (csLoading) return;
   csLoadedAt = Date.now();
-  if (!IS_CONFIGURED){ if (csProofSig === null) csProofSig = ""; return; }
+  if (!IS_CONFIGURED) return;
   csLoading = true;
   try {
-    const { data, error } = await supabase.from("call_scripts").select("id, doc, updated_at, updated_by").in("id", ["cold_call", "proofs"]);
+    const { data, error } = await supabase.from("call_scripts").select("id, doc, updated_at, updated_by").eq("id", "cold_call");
     if (!error){
-      const w = (data || []).find(r => r.id === "cold_call"), pr = (data || []).find(r => r.id === "proofs");
+      const w = (data || [])[0];
       if (!cs.edit) csSaved = w?.doc && Array.isArray(w.doc.steps) ? w.doc : null;
-      csProofsSaved = Array.isArray(pr?.doc?.list) ? pr.doc.list : null;
-      csProofSig = csProofKey(csProofsSaved || []);
-      if (!csProofsSaved) csProofSig = "";
     }
   } catch(e){ console.warn("call script:", e); }
   csLoading = false;
@@ -5503,7 +5471,7 @@ async function csSave(doc){
   return true;
 }
 function csShow(id){
-  cs.at = id; cs.seen.add(id);
+  cs.at = id; cs.seen.add(id); cs.more = false;
   renderScript();
   const b = $("#cs-root .cs-card-body"); if (b) b.scrollTop = 0;
 }
@@ -5551,11 +5519,8 @@ function csStripHtml(p){
   if (!p) return `<div class="cs-strip empty"><div class="cs-who"><span class="cs-eyebrow">Up now</span><h2 class="cs-biz">Nobody's up next in the Dialler</h2>
     <div class="cs-sub"><span>Check the Dialler's list. The script still works - names show as blanks.</span></div></div>
     <div class="cs-callbox"><button type="button" class="cs-call" data-cs-goto="dialer">Open the Dialler</button></div></div>`;
-  const q = dialerQueue(), pos = q.findIndex(x => x.id === p.id) + 1;
   const biz = p.company || p.name || "No name", person = csFirstName(p) ? p.name : "";
-  const rating = /^(\d(?:\.\d)?)\s*(?:\((\d+)\))?/.exec(String(p.google_rating || "").trim());
-  const bits = [person, p.industry, csCityOf(p.region), rating ? `★ ${rating[1]}${rating[2] ? ` (${rating[2]} reviews)` : ""}` : "",
-    p.last_called_at ? `Called ${Number(p.calls_made || 0)}× · last ${timeAgo(p.last_called_at)}` : "Never called"].filter(Boolean);
+  const bits = [person, p.industry, csCityOf(p.region), p.last_called_at ? `Called ${Number(p.calls_made || 0)}× · last ${timeAgo(p.last_called_at)}` : ""].filter(Boolean);
   const last = csLastNote(p);
   const ico = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1.9.4 1.8.7 2.7a2 2 0 01-.5 2.1L8 9.8a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c.9.3 1.8.6 2.7.7a2 2 0 011.7 2z"/></svg>`;
   const num = p.phone ? escapeHtml(formatPhone(prospectE164(p))) : "";
@@ -5565,7 +5530,7 @@ function csStripHtml(p){
       : `<a href="tel:${escapeHtml(prospectE164(p))}" class="cs-call" data-action="dial-tel" data-id="${p.id}">${ico}<span>Call <b>${num}</b></span></a>`;
   return `<div class="cs-strip">
     <div class="cs-who">
-      <span class="cs-eyebrow">${cs.hold === p.id ? "Booked ✓" : `Up now${pos ? ` · ${pos} of ${q.length}` : ""}`}</span>
+      ${cs.hold === p.id ? `<span class="cs-eyebrow">Booked ✓</span>` : ""}
       <h2 class="cs-biz" title="${escapeHtml(biz)}">${escapeHtml(biz)}</h2>
       <div class="cs-sub">${bits.map(b => `<span>${escapeHtml(b)}</span>`).join("")}${p.website ? `<a href="${escapeHtml(csUrl(p.website))}" target="_blank" rel="noopener">Website ↗</a>` : ""}</div>
       ${last ? `<div class="cs-last" title="${escapeHtml(last)}"><b>Last time</b>${escapeHtml(last)}</div>` : ""}
@@ -5589,15 +5554,15 @@ function csRailHtml(doc){
   </nav>`;
 }
 function csReplyHtml(r, i){
-  const go = r.go || "", log = go.startsWith("log:"), where = csGoLabel(go);
+  // Only a button that logs the call says so underneath (the rest just open the next words - no extra text).
+  const go = r.go || "", log = go.startsWith("log:"), where = log ? csGoLabel(go) : "";
   return `<button type="button" class="cs-reply${i === 0 && !log ? " primary" : ""}${log ? " log" : ""}" data-cs-go="${escapeHtml(go)}">${i < 9 ? `<kbd>${i + 1}</kbd>` : ""}<span><b>${escapeHtml(r.t || "")}</b>${where ? `<em>${log ? "" : "→ "}${escapeHtml(where)}</em>` : ""}</span></button>`;
 }
-function csOpenOpts(p){
-  const v = csRaw("open")?.variants || {}, st = csStyleNow(), list = csProofsFor(p), cur = list[0];
-  return `<div class="cs-open-opts">
-    ${Object.keys(v).length > 1 ? `<div class="cs-seg" role="group" aria-label="Opener">${Object.entries(v).map(([k, x]) => `<button type="button" class="${k === st ? "on" : ""}" data-cs-style="${escapeHtml(k)}">${escapeHtml(x.label || k)}</button>`).join("")}</div>` : ""}
-    ${list.length ? `<label class="cs-proof"><span>Name-drop</span><select data-cs-proof>${list.map(q => `<option value="${escapeHtml(q.name)}"${q === cur ? " selected" : ""}>${escapeHtml(q.name)}${q.place ? ` · ${escapeHtml(q.place)}` : ""}</option>`).join("")}</select></label>` : ""}
-  </div>`;
+// Only when a saved script has more than one opener.
+function csOpenOpts(){
+  const v = csRaw("open")?.variants || {}, st = csStyleNow();
+  if (Object.keys(v).length < 2) return "";
+  return `<div class="cs-open-opts"><div class="cs-seg" role="group" aria-label="Opener">${Object.entries(v).map(([k, x]) => `<button type="button" class="${k === st ? "on" : ""}" data-cs-style="${escapeHtml(k)}">${escapeHtml(x.label || k)}</button>`).join("")}</div></div>`;
 }
 function csBookHtml(p){
   const closer = csCloser(), slots = csSlots(closer), two = csTwo(slots), pick = cs.slot;
@@ -5641,24 +5606,50 @@ function csDoneHtml(card, p){
   return `<ul class="cs-check">${(card.qs || []).map(q => { const on = !!cs.caps[q.key] || (q.key === "d_sent" && sent);
     return `<li><button type="button" class="${on ? "on" : ""}" data-cs-tick="${escapeHtml(q.key)}"><i>${on ? "✓" : ""}</i>${escapeHtml(q.q || "")}</button></li>`; }).join("")}</ul>`;
 }
-function csCardHtml(id, V, p){
-  const doc = csDoc(), card = csRaw(id), idx = doc.steps.findIndex(s => s.id === id), obj = id.startsWith("obj:"), side = idx < 0;
-  const from = side && cs.from ? csRaw(cs.from) : null, replies = card.replies || [];
+// The steps along the top of the card (Rocky, 9 Dec 2026: the old left-hand list, goal and right-hand objections were "too much going on").
+function csPathHtml(doc){
+  const paused = !csIsStep(cs.at, doc) ? cs.from : null;
+  return `<nav class="cs-path" aria-label="The call">${doc.steps.map((s, i) => {
+    const on = s.id === cs.at, done = !on && cs.seen.has(s.id), pause = s.id === paused;
+    return `${i ? '<span class="cs-path-sep" aria-hidden="true"></span>' : ""}<button type="button" class="cs-ps${on ? " on" : ""}${done && !pause ? " done" : ""}${pause ? " paused" : ""}" data-cs-go="${escapeHtml(s.id)}"${on ? ' aria-current="step"' : ""} title="${escapeHtml(s.title || "Step")}"><i>${done && !pause ? "✓" : i + 1}</i><span>${escapeHtml(s.title || "Step")}</span></button>`;
+  }).join("")}</nav>`;
+}
+function csTipHtml(tip){
   const ico = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/></svg>`;
+  return `<details class="cs-tipd"><summary class="cs-tool" title="A tip for this part">${ico}<span>Tip</span></summary><div class="cs-tip-pop">${escapeHtml(tip)}</div></details>`;
+}
+// "What did they say?": this card's answers, or (Something else…) every other objection and the Not the owner detour.
+function csRepliesHtml(card, doc){
+  const replies = card.replies || [], gone = new Set(replies.map(r => r.go));
+  const others = [...(doc.objections || []).map(o => ({ go: "obj:" + o.id, t: `“${o.title || ""}”` })), ...(doc.detours || []).map(d => ({ go: d.id, t: d.title || "Detour" }))]
+    .filter(x => !gone.has(x.go) && x.go !== cs.at);
+  const more = cs.more && others.length > 0;
+  if (!replies.length && !others.length) return "";
+  const list = more ? others.map((x, i) => `<button type="button" class="cs-reply other" data-cs-go="${escapeHtml(x.go)}">${i < 9 ? `<kbd>${i + 1}</kbd>` : ""}<span><b>${escapeHtml(x.t)}</b></span></button>`).join("")
+    : replies.map(csReplyHtml).join("");
+  const n = more ? others.length : replies.length;
+  return `<div class="cs-replies${more ? " else" : ""}">
+    <div class="cs-replies-top"><div class="cs-replies-label">${more ? "What else did they say?" : "What did they say?"}</div>
+      ${others.length ? `<button type="button" class="cs-else-btn" data-cs-more>${more ? "‹ Back to the answers" : "Something else…"}</button>` : ""}</div>
+    ${n ? `<div class="cs-reply-grid${n <= 2 ? " two" : n <= 4 ? " four" : ""}">${list}</div>` : ""}
+  </div>`;
+}
+function csCardHtml(id, V, p){
+  const doc = csDoc(), card = csRaw(id), obj = id.startsWith("obj:"), side = !csIsStep(id, doc);
+  const from = side && cs.from ? csRaw(cs.from) : null;
   const widget = card.kind === "book" ? csBookHtml(p) : card.kind === "lock" ? csLockHtml(card, V) : card.kind === "done" ? csDoneHtml(card, p) : "";
   return `<section class="cs-card${obj ? " is-obj" : side ? " is-detour" : ""}">
-    <header class="cs-card-head">
-      <div class="cs-card-t"><span class="cs-k">${obj ? "They said" : side ? "Detour" : `Step ${idx + 1} of ${doc.steps.length}`}</span><h3>${obj ? `“${escapeHtml(card.title || "")}”` : escapeHtml(card.title || "")}</h3></div>
-      ${from ? `<button type="button" class="cs-back" data-cs-go="back">↩ Back to ${escapeHtml(from.title || "the call")} <kbd>Esc</kbd></button>` : ""}
-      ${card.kind === "open" ? csOpenOpts(p) : ""}
+    <header class="cs-card-head">${csPathHtml(doc)}
+      <div class="cs-head-tools">${card.tip ? csTipHtml(card.tip) : ""}<button type="button" class="cs-tool" data-cs-view="notes" title="Notes - ideas for closing, objections and the rest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span>Notes</span>${(sn.list || []).length ? `<em>${sn.list.length}</em>` : ""}</button><button type="button" class="cs-tool" data-cs-restart title="Start the call again">↺<span>Start again</span></button>${csCanEdit() ? `<button type="button" class="cs-tool" data-cs-edit title="Change the words (saves for everyone)">✎<span>Edit</span></button>` : ""}</div>
     </header>
     <div class="cs-card-body">
-      <div class="cs-say-label">Say this</div>
+      ${side ? `<div class="cs-aside"><div class="cs-card-t"><span class="cs-k">${obj ? "They said" : "Detour"}</span><h3>${obj ? `“${escapeHtml(card.title || "")}”` : escapeHtml(card.title || "")}</h3></div>
+        ${from ? `<button type="button" class="cs-back" data-cs-go="back">↩ Back to ${escapeHtml(from.title || "the call")} <kbd>Esc</kbd></button>` : ""}</div>` : ""}
+      ${card.kind === "open" ? csOpenOpts() : ""}
       <div class="cs-say">${csSayOf(card).map(l => csLineHtml(l, V)).join("")}</div>
       ${widget}
-      ${card.tip ? `<p class="cs-tip">${ico}<span>${escapeHtml(card.tip)}</span></p>` : ""}
     </div>
-    ${replies.length ? `<div class="cs-replies"><div class="cs-replies-label">What did they say?</div><div class="cs-reply-grid${replies.length <= 2 ? " two" : replies.length <= 4 ? " four" : ""}">${replies.map(csReplyHtml).join("")}</div></div>` : ""}
+    ${csRepliesHtml(card, doc)}
   </section>`;
 }
 function csObjsHtml(doc){
@@ -5673,10 +5664,12 @@ function csLogHtml(p){
     <div class="cs-outs"><button type="button" class="cs-out ghost" data-cs-ed-reset>Back to the original</button><button type="button" class="cs-out" data-cs-ed-cancel>Cancel</button><button type="button" class="cs-out gold" data-cs-ed-save>Save changes</button></div></div>`;
   if (!p) return "";
   if (cs.hold === p.id) return `<div class="cs-log booked"><span><b>Booked ✓</b> Check the invite's landed and they've pressed Yes, then</span><div class="cs-outs"><button type="button" class="cs-out gold" data-cs-go="next">Next call ›</button></div></div>`;
-  const outs = ["booked_meeting", "call_back", "dm_unavailable", "not_interested", "disqualified", "no_answer"];
+  // The four used most on show; the rest under More.
+  const btn = (o, cls = "") => `<button type="button" class="cs-out${cls}" data-cs-log="${o}" title="${escapeHtml(CS_LOG_HINT[o])}">${escapeHtml(CS_LOG_LABEL[o])}</button>`;
   return `<div class="cs-log">
     <label class="cs-notes"><span>Notes</span><input type="text" id="cs-notes" placeholder="Who to ask for, best time, what they said - saved with the call" value="${escapeHtml(cs.notes)}" autocomplete="off"></label>
-    <div class="cs-outs">${outs.map(o => `<button type="button" class="cs-out${o === "booked_meeting" ? " gold" : ""}" data-cs-log="${o}" title="${escapeHtml(CS_LOG_HINT[o])}">${escapeHtml(CS_LOG_LABEL[o])}</button>`).join("")}<button type="button" class="cs-out ghost" data-cs-log="dq_skip" title="${escapeHtml(CS_LOG_HINT.dq_skip)}">Didn't call</button></div>
+    <div class="cs-outs">${btn("booked_meeting", " gold")}${["no_answer", "call_back", "not_interested"].map(o => btn(o)).join("")}
+      <details class="cs-outmore"><summary class="cs-out">More ▾</summary><div class="cs-outmore-pop">${btn("dm_unavailable")}${btn("disqualified")}${btn("dq_skip", " ghost")}</div></details></div>
   </div>`;
 }
 // Edit script (Rocky and Max): the card on screen, changed in place, saved for everyone.
@@ -5698,7 +5691,7 @@ function csEditorHtml(id){
     <div class="cs-card-body">
       <label class="cs-ed-f"><span>${obj ? "What they say" : "Name of this card"}</span><input type="text" data-cs-ed="title" value="${escapeHtml(c.title || "")}"></label>
       ${c.variants ? Object.entries(c.variants).map(([k, v]) => sayBox(k, `What to say - ${v.label || k} opener`, v.say || [])).join("") : sayBox("say", "What to say", c.say || [])}
-      <p class="cs-ed-help">One line each. Fill-ins: {first} {me} {business} {trade} {tradies} {city} {closer} {time1} {time2} {proof} {proof_place} {proof_result}. Start a line with "If they ...:" for what to say in that case.</p>
+      <p class="cs-ed-help">One line each. Fill-ins: {first} {me} {business} {trade} {tradies} {city} {closer} {time1} {time2} {proof} (JC + their industry). Start a line with "If they ...:" for what to say in that case.</p>
       ${(c.kind === "lock" || c.kind === "done") ? `<div class="cs-ed-f"><span>${c.kind === "lock" ? "The questions (a box to fill in goes beside each)" : "The checklist"}</span>${(c.qs || []).map((q, i) => `<input type="text" data-cs-ed-q="${i}" value="${escapeHtml(q.q || "")}">`).join("")}</div>` : ""}
       <label class="cs-ed-f"><span>Tip (small, under the words)</span><input type="text" data-cs-ed="tip" value="${escapeHtml(c.tip || "")}"></label>
       <div class="cs-ed-f"><span>What they might say - and where it goes</span>
@@ -5917,7 +5910,10 @@ function renderScript(){
   const p = csPick(), doc = csDoc();
   if (!csRaw(cs.at, doc)){ cs.at = "open"; cs.from = null; }
   const fk = csFocusKey();
-  root.innerHTML = `<div class="cs${cs.edit ? " editing" : ""}">${cs.edit ? "" : csViewsHtml()}${csStripHtml(p)}<div class="cs-grid">${csRailHtml(doc)}${cs.edit ? csEditorHtml(cs.at) : csCardHtml(cs.at, csVals(p), p)}${csObjsHtml(doc)}</div>${csLogHtml(p)}</div>`;
+  // Editing keeps the three columns (every step and objection to pick from); a call is one calm column.
+  root.innerHTML = cs.edit
+    ? `<div class="cs editing">${csStripHtml(p)}<div class="cs-grid">${csRailHtml(doc)}${csEditorHtml(cs.at)}${csObjsHtml(doc)}</div>${csLogHtml(p)}</div>`
+    : `<div class="cs calm">${csStripHtml(p)}${csCardHtml(cs.at, csVals(p), p)}${csLogHtml(p)}</div>`;
   if (fk){ const el = root.querySelector(fk.sel); if (el){ el.focus({ preventScroll: true }); try { if (fk.s != null) el.setSelectionRange(fk.s, fk.e); } catch(e){} } }
   csFitSoon();
 }
@@ -5941,6 +5937,7 @@ document.addEventListener("keydown", (e) => {
   if (["input", "textarea", "select"].includes(tag) || a?.isContentEditable) return;
   if (document.querySelector(".overlay.visible, .modal.open, .lq-alert")) return;
   if (/^[1-9]$/.test(e.key)){ const b = $$("#cs-root .cs-reply")[Number(e.key) - 1]; if (b){ e.preventDefault(); b.click(); } return; }
+  if (e.key === "Escape" && cs.more){ e.preventDefault(); cs.more = false; renderScript(); return; }
   if (e.key === "Escape" && cs.from){ e.preventDefault(); csGo("back"); return; }
   if (e.key === "ArrowRight" || e.key === "ArrowLeft"){
     const ids = csDoc().steps.map(s => s.id), i = ids.indexOf(cs.at);
@@ -5954,12 +5951,17 @@ function setupScript(){
   if (!root) return;
   csSetupDone = true;
   setupScriptNotes(root);
+  // The Tip and More pop-ups close on a tap anywhere else.
+  document.addEventListener("click", (e) => {
+    $$("#cs-root details.cs-tipd[open], #cs-root details.cs-outmore[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  });
   root.addEventListener("click", async (e) => {
     const t = e.target;
     if (t.closest(".cs-call[data-action]")){ if (!cs.callAt) cs.callAt = Date.now(); const tm = $("#cs-timer"); if (tm) tm.classList.add("on"); return; }
     const g = t.closest("[data-cs-goto]"); if (g) return goPage(g.dataset.csGoto);
+    if (t.closest("[data-cs-more]")){ cs.more = !cs.more; return renderScript(); }
     const go = t.closest("[data-cs-go]"); if (go) return csGo(go.dataset.csGo);
-    const lg = t.closest("[data-cs-log]"); if (lg) return csLog(lg.dataset.csLog);
+    const lg = t.closest("[data-cs-log]"); if (lg){ lg.closest("details")?.removeAttribute("open"); return csLog(lg.dataset.csLog); }
     const st = t.closest("[data-cs-style]"); if (st){ try { localStorage.setItem("mp_cs_open2", st.dataset.csStyle); } catch(err){} return renderScript(); }
     const sl = t.closest("[data-cs-slot]"); if (sl){ const [day, time] = sl.dataset.csSlot.split("|"); cs.slot = { day, time }; return renderScript(); }
     const tk = t.closest("[data-cs-tick]"); if (tk){ cs.caps[tk.dataset.csTick] = !cs.caps[tk.dataset.csTick]; return renderScript(); }
@@ -6025,7 +6027,6 @@ function setupScript(){
     const t = e.target;
     if (t.dataset.csCap != null) return; // no redraw here: it would swallow the click into the next box
     if (t.matches("[data-cs-closer]")){ cs.closer = t.value; cs.slot = null; return renderScript(); }
-    if (t.matches("[data-cs-proof]")){ cs.proof = t.value; return renderScript(); }
     if (t.matches("[data-cs-day], [data-cs-time]")){
       const day = $("#cs-root [data-cs-day]")?.value, time = $("#cs-root [data-cs-time]")?.value;
       if (day && time){ cs.slot = { day, time }; renderScript(); }
