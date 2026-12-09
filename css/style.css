@@ -8982,3 +8982,16 @@ body.dialler-only #cmd-bar{display:none !important;}
 .deal-nc #deal-nc-name,.deal-nc .field-hint{grid-column:1 / -1;}
 .deal-nc .field-hint{margin:0;}
 @media (max-width:600px){ .deal-nc{grid-template-columns:1fr;} }
+
+/* Text beside Call (Rocky, 9 Dec 2026): opens Phone Link / the phone's Messages with the number in (textButtonHtml) */
+.dl-callrow{display:flex;align-items:stretch;justify-content:center;gap:10px;width:100%;max-width:600px;}
+.dl-callrow .dl-call{flex:1 1 auto;max-width:480px;}
+.dl-text,.cs-text{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;border-radius:999px;text-decoration:none;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap;transition:transform .15s,border-color .15s,background .15s;}
+.dl-text{padding:0 22px;font-size:16px;color:var(--text);background:var(--white);border:1.5px solid var(--line);}
+.dl-text:hover{border-color:var(--gold);transform:translateY(-1px);}
+.dl-text svg{width:20px;height:20px;color:var(--gold-deep);}
+.cs-text{padding:12px 18px;font-size:15px;color:var(--text-inverse);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);}
+.cs-text:hover{border-color:var(--gold-border);background:rgba(255,255,255,.12);transform:translateY(-1px);}
+.cs-text svg{width:18px;height:18px;color:var(--gold-bright);}
+@media (min-width:821px) and (max-height:780px){ .cs-text{padding:9px 14px;font-size:14px;} }
+@media (max-width:820px){ .cs-callbox{flex-wrap:wrap;} .cs-text{flex:1 1 100%;} .dl-callrow{flex-direction:column;align-items:stretch;} .dl-callrow .dl-call{max-width:none;} .dl-text{padding:13px 22px;} }
