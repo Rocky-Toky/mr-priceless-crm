@@ -5403,7 +5403,8 @@ function csVals(p){
     closer: closer === (pmMe() || window.getActivePerson?.()) ? soft("me") : real(pmPerson(closer)),
     time1: real(two[0] ? csWhen(two[0]) : ""),
     time2: real(two[1] ? csWhen(two[1]) : ""),
-    proof: proof ? real(proof) : soft("JC"),
+    // No industry saved: "JC" + a dashed "their industry" blank, so it's clear you say their trade (Rocky, 9 Dec 2026: "Make it clear you put their industry").
+    proof: proof ? real(proof) : { v: "JC", real: false, tail: "their industry" },
     // Older saved scripts may still use these (they named a real client) - plain words that read fine.
     proof_place: soft("another part of the country"),
     proof_places: soft("around the country"),
@@ -5417,6 +5418,7 @@ function csFill(text, V){
     .replace(/\{(\w+)\}/g, (m, k) => {
       if (!(k in V)) return m;
       const x = V[k];
+      if (x.v && x.tail) return `${escapeHtml(x.v)} <span class="cs-blank" data-cs-tok="${k}">${escapeHtml(x.tail)}</span>`;
       if (x.v) return x.real ? `<span class="cs-v" data-cs-tok="${k}">${escapeHtml(x.v)}</span>` : escapeHtml(x.v);
       return `<span class="cs-blank" data-cs-tok="${k}">${escapeHtml(CS_BLANK[k] || k)}</span>`;
     })
