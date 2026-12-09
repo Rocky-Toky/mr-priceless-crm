@@ -8938,6 +8938,13 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 .cs-head-tools{display:flex;align-items:center;gap:2px;flex-shrink:0;margin-left:auto;}
 .cs-tool{display:inline-flex;align-items:center;gap:6px;border:0;background:none;font:inherit;font-size:12.5px;font-weight:650;color:var(--text2);padding:6px 9px;border-radius:9px;cursor:pointer;white-space:nowrap;list-style:none;}
 .cs-tool::-webkit-details-marker{display:none;}
+/* Sales meeting notes (Max, 9 Dec 2026: "make it more obvious"): a gold pill, its words never hidden. */
+.cs-tool.cs-mnotes{background:linear-gradient(150deg,var(--gold-bright),var(--gold));color:var(--black);font-weight:750;padding:7px 13px;border-radius:999px;margin-right:6px;box-shadow:0 4px 12px rgba(184,145,44,.28);}
+.cs-tool.cs-mnotes:hover{color:var(--black);filter:brightness(1.05);background:linear-gradient(150deg,var(--gold-bright),var(--gold));}
+.cs-tool.cs-mnotes svg{color:var(--black);}
+.cs-tool.cs-mnotes b{font-weight:inherit;}
+.cs-tool.cs-mnotes em{background:rgba(0,0,0,.14);color:var(--black);}
+@media (max-width:1700px){ .cs-head-tools .cs-tool:not(.cs-mnotes) span{display:none;} }
 .cs-tool:hover{background:var(--paper);color:var(--text);}
 .cs-tool svg{width:15px;height:15px;color:var(--gold-deep);}
 .cs-tool em{font-style:normal;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:999px;background:var(--gold-soft);color:var(--gold-deep);}

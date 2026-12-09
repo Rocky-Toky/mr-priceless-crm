@@ -5667,7 +5667,7 @@ function csCardHtml(id, V, p){
   const widget = card.kind === "book" ? csBookHtml(p) : card.kind === "lock" ? csLockHtml(card, V) : card.kind === "done" ? csDoneHtml(card, p) : "";
   return `<section class="cs-card${obj ? " is-obj" : side ? " is-detour" : ""}">
     <header class="cs-card-head">${csPathHtml(doc)}
-      <div class="cs-head-tools">${card.tip ? csTipHtml(card.tip) : ""}<button type="button" class="cs-tool" data-cs-view="notes" title="Notes - ideas for closing, objections and the rest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span>Notes</span>${(sn.list || []).length ? `<em>${sn.list.length}</em>` : ""}</button><button type="button" class="cs-tool" data-cs-restart title="Start the call again">↺<span>Start again</span></button>${csCanEdit() ? `<button type="button" class="cs-tool" data-cs-edit title="Change the words (saves for everyone)">✎<span>Edit</span></button>` : ""}</div>
+      <div class="cs-head-tools">${card.tip ? csTipHtml(card.tip) : ""}<button type="button" class="cs-tool cs-mnotes" data-cs-view="notes" title="Sales meeting notes - ideas for closing, objections and the rest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><b>Sales meeting notes</b>${(sn.list || []).length ? `<em>${sn.list.length}</em>` : ""}</button><button type="button" class="cs-tool" data-cs-restart title="Start the call again">↺<span>Start again</span></button>${csCanEdit() ? `<button type="button" class="cs-tool" data-cs-edit title="Change the words (saves for everyone)">✎<span>Edit</span></button>` : ""}</div>
     </header>
     <div class="cs-card-body">
       ${side ? `<div class="cs-aside"><div class="cs-card-t"><span class="cs-k">${obj ? "They said" : "Detour"}</span><h3>${obj ? `“${escapeHtml(card.title || "")}”` : escapeHtml(card.title || "")}</h3></div>
@@ -5918,7 +5918,7 @@ function csViewsHtml(){
   const v = csViewNow(), n = (sn.list || []).length;
   return `<div class="cs-views" role="tablist" aria-label="Script or notes">
     <button type="button" role="tab" class="${v === "script" ? "on" : ""}" data-cs-view="script">Cold call script</button>
-    <button type="button" role="tab" class="${v === "notes" ? "on" : ""}" data-cs-view="notes">Notes${n ? ` <em>${n}</em>` : ""}</button>
+    <button type="button" role="tab" class="${v === "notes" ? "on" : ""}" data-cs-view="notes">Sales meeting notes${n ? ` <em>${n}</em>` : ""}</button>
   </div>`;
 }
 function renderScript(){
