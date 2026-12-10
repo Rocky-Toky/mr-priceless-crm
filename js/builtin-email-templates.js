@@ -14,14 +14,27 @@ window.MP_BUILTIN_EMAIL_TEMPLATES = [
    the old "Welcome and onboarding prep" email for this one. */
 { title: "Pre-onboarding · Welcome video", kind: "onboarding_pre", sort_order: 100,
   subject: "Welcome to Mr Priceless, X",
+  /* Rocky, 10 Dec 2026: "Add anything into the email that will be benifical from a retention perspective" -
+     what happens next, the one thing that wins them more work, an honest first few weeks, and how often
+     they'll hear from us (the 4 weekly check-in calls, sql/107, and the fortnightly reports, sql/108).
+     sql/174 swapped the saved copy over from the first version. */
   body: `Hey X,
 
-Stoked to have you on board mate.
+Stoked to have you on board - we're really looking forward to getting more of the right jobs coming your way.
 
 Before our kickoff call, have a quick watch of this short video. It runs through how everything works from here:
 https://youtu.be/QT97BCLd6dU
 
-Any questions, just give me a call.
+What happens next:
+1. Kickoff call - we go through the jobs you want more of, your area and your numbers, and set up your leads app on your phone.
+2. We build and launch your ads.
+3. New leads land straight in your app and text your phone.
+
+The biggest thing you can do to win more work is call new leads fast, and tap what happened with each one in the app. That's also how we keep sharpening your ads.
+
+The first few weeks are about testing what works best in your area, and it gets better from there. We'll check in with you every week for your first month, and you'll get a report every fortnight showing exactly how it's going.
+
+Any questions at all, just give me a call - always happy to chat.
 
 Cheers,
 [Your name]` },

@@ -9612,7 +9612,7 @@ async function onbVideoAction(btn, c){
    be the video and i want you to make a new little email template thats relevant"). Replaces the Welcome pack
    pop-up (its code is kept, nothing opens it now). The email is the Library's "Pre-onboarding · Welcome video"
    (js/builtin-email-templates.js; edits made in the Library show here), with their first name and yours filled
-   in and still editable. Opening it in Gmail, copying it or texting the video ticks the video step on their checklist. */
+   in and still editable. Opening it in Gmail ticks the video step on their checklist. */
 const OBW_TITLE = "Pre-onboarding · Welcome video";
 let obw = null;
 function obwTemplate(){
@@ -9632,7 +9632,6 @@ function obwOpen({ client, deal } = {}){
   if (first === "there") first = "";
   const name = c?.name || (d ? dealBusinessName(d) : "") || "them";
   const email = (c ? rcContact(c).email : "") || contact?.email || "";
-  const phone = c?.phone || contact?.phone || "";
   const me = etMyName() || ASSIGNEES[pmMe() || window.getActivePerson?.()]?.label || "";
   // (A newline on the end so a lone X right at the end of the subject counts as their name too.)
   const fill = (s, isSubject) => (String(s || "") + "\n").replace(ET_BLANK_RE, (all, label, pre) => {
@@ -9642,7 +9641,7 @@ function obwOpen({ client, deal } = {}){
     return all;
   }).replace(/\n$/, "").replace(/,\s*$/, "").replace(/,\s*-/, " -");
   const t = obwTemplate();
-  obw = { cid: c?.id || null, first, phone };
+  obw = { cid: c?.id || null, first };
   let el = $("#obw-modal");
   if (!el){
     el = document.createElement("div"); el.id = "obw-modal"; el.className = "obw"; el.hidden = true;
@@ -9662,8 +9661,6 @@ function obwOpen({ client, deal } = {}){
     </div>
     <div class="obw-foot">
       <button type="button" class="btn gold sm" data-obw="gmail">Open in Gmail</button>
-      <button type="button" class="btn ghost sm" data-obw="copy">Copy email</button>
-      ${phone ? `<button type="button" class="btn ghost sm" data-obw="text">Text the video</button>` : ""}
       <span class="obw-status" id="obw-status" aria-live="polite"></span>
       <button type="button" class="btn ghost sm obw-done" data-obw-close>Done</button>
     </div>
@@ -9682,24 +9679,17 @@ async function obwClick(e){
   if (e.target === el || e.target.closest("[data-obw-close]")) return obwClose();
   const play = e.target.closest("[data-obw-play]");
   if (play){ play.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${ONB_VIDEOS.pre.id}?autoplay=1&rel=0&modestbranding=1" title="Pre-onboarding video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`; play.removeAttribute("data-obw-play"); return; }
-  const btn = e.target.closest("[data-obw]");
+  // Just Open in Gmail (Rocky, 10 Dec 2026: Copy email / Text the video "dont need these 2 buttons").
+  const btn = e.target.closest('[data-obw="gmail"]');
   if (!btn || !obw) return;
   const to = $("#obw-to")?.value.trim() || "", su = $("#obw-subj")?.value || "", body = $("#obw-body")?.value || "";
   const say = (m) => { const s = $("#obw-status"); if (s) s.textContent = m; };
-  if (btn.dataset.obw === "gmail") window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(body)}`, "_blank", "noopener");
-  else if (btn.dataset.obw === "copy"){
-    let ok = false; try { await navigator.clipboard.writeText(`Subject: ${su}\n\n${body}`); ok = true; } catch(err){}
-    if (!ok) prompt("Copy this:", body);
-    say("Email copied ✓");
-  } else if (btn.dataset.obw === "text" && obw.phone){
-    const text = ONB_VIDEOS.pre.msg(obw.first || "there", ONB_VIDEOS.pre.url);
-    location.href = `sms:${String(obw.phone).replace(/[^\d+]/g, "")}${/iPhone|iPad|Mac/i.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(text)}`;
-  }
+  window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(body)}`, "_blank", "noopener");
   // Sent it: tick "Send them the pre-onboarding video" on their checklist.
   const c = obw.cid && state.clients.find(x => x.id === obw.cid);
   if (c && !(c.onboarding_progress || {}).video_pre){
     await saveLaunchProgress(c, { video_pre: true, video_pre_at: new Date().toISOString(), wp_sent: true, ...(obw.first ? { contact_first: obw.first } : {}) });
-    if (btn.dataset.obw !== "copy") say("Ticked on their checklist ✓");
+    say("Ticked on their checklist ✓");
     if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); } else { renderClients(); renderOnboarding(); }
   }
 }
