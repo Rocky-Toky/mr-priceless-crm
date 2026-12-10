@@ -7370,6 +7370,40 @@ body.page-entering #page-today .tdx-cards .tdx-card:nth-child(n+4){animation-del
 .obv-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0;}
 .obv-box footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;}
 .obv-box footer .btn.ghost{color:#fff6e0;border-color:rgba(255,255,255,.2);background:transparent;}
+/* Moved to Onboarding: the welcome video + a short email (obwOpen, Rocky 10 Dec 2026) */
+.obw{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;padding:20px;background:rgba(10,8,4,.6);backdrop-filter:blur(4px);opacity:0;transition:opacity .2s;}
+.obw[hidden]{display:none;}
+.obw.open{opacity:1;}
+.obw-box{width:min(600px,100%);max-height:calc(100vh - 40px);overflow:auto;border-radius:20px;background:var(--white);color:var(--text);box-shadow:0 30px 80px rgba(0,0,0,.35);transform:translateY(10px) scale(.98);transition:transform .25s cubic-bezier(.2,.8,.2,1);}
+.obw.open .obw-box{transform:none;}
+.obw-head{display:flex;align-items:flex-start;gap:12px;padding:18px 18px 12px 22px;}
+.obw-head h3{margin:0;font-family:var(--font-display);font-size:20px;font-weight:800;line-height:1.2;}
+.obw-head p{margin:3px 0 0;font-size:13.5px;color:var(--text2);}
+.obw-head .obv-x{flex:none;background:rgba(0,0,0,.06);color:var(--text);}
+.obw-head .obv-x:hover{background:rgba(0,0,0,.12);}
+.obw-vid{position:relative;display:block;width:calc(100% - 44px);margin:0 22px;padding:0;border:0;border-radius:14px;overflow:hidden;aspect-ratio:16/9;background:#000;cursor:pointer;}
+.obw-vid img{display:block;width:100%;height:100%;object-fit:cover;opacity:.88;transition:opacity .2s;}
+.obw-vid:hover img{opacity:1;}
+.obw-play{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:#111;box-shadow:0 8px 24px rgba(0,0,0,.35);}
+.obw-play svg{width:26px;height:26px;margin-left:3px;}
+.obw-vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0;}
+.obw-mail{margin:14px 22px 0;border:1px solid var(--line);border-radius:14px;overflow:hidden;}
+.obw-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);cursor:text;}
+.obw-row span{flex:none;width:58px;font-size:12px;font-weight:700;color:var(--text2);}
+.obw-row input{flex:1;min-width:0;border:0;padding:0;background:transparent;font:inherit;font-size:14px;color:var(--text);outline:none;}
+.obw-mail textarea{display:block;box-sizing:border-box;width:100%;min-height:200px;padding:12px;border:0;background:transparent;font:inherit;font-size:14px;line-height:1.5;color:var(--text);resize:vertical;outline:none;}
+.obw-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 22px 20px;}
+.obw-status{font-size:12.5px;font-weight:600;color:var(--success);}
+.obw-foot .obw-done{margin-left:auto;}
+@media (max-width:600px){
+  .obw{padding:10px;}
+  .obw-head{padding:16px 14px 10px 16px;}
+  .obw-vid{width:calc(100% - 32px);margin:0 16px;}
+  .obw-mail{margin:12px 16px 0;}
+  .obw-foot{padding:12px 16px 16px;}
+  .obw-foot .btn{flex:1 1 auto;}
+  .obw-foot .obw-done{margin-left:0;}
+}
 /* Stripe: name a payer once (30 Nov 2026) */
 .st-row-end{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;}
 .st-name-btn{flex:none;display:inline-grid;place-items:center;min-width:30px;height:28px;padding:0 8px;border-radius:9px;border:1px solid var(--line);background:var(--white);color:var(--text2);font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;}
@@ -8803,8 +8837,6 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
 .cs-calc-big em{font-style:normal;font-size:13px;font-weight:700;}
 .cs-calc-big.empty{background:rgba(255,255,255,.06);color:#9c968a;}
 .cs-calc-big.empty .cs-calc-q{color:#9c968a;}
-.cs-calc-say{margin:0;font-size:13.5px;line-height:1.45;color:#ece7dc;}
-.cs-calc-say b{display:inline-block;margin-right:7px;padding:1px 7px;border-radius:6px;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:rgba(232,196,104,.16);color:var(--gold-bright);vertical-align:2px;}
 @media (max-width:1000px){ .cs-lock.calc{grid-template-columns:minmax(0,1fr);} }
 
 /* Invite accepted: tick them off */
@@ -8879,7 +8911,6 @@ body.main-nav #page-clients #clients-list-view > .page-header{padding:18px 24px;
   #page-script .cs.f5 .cs-calc-cell b{font-size:15px;}
   #page-script .cs.f5 .cs-calc-big{padding:6px 10px;}
   #page-script .cs.f5 .cs-calc-big b{font-size:22px;}
-  #page-script .cs.f5 .cs-calc-say{font-size:12.5px;line-height:1.35;}
   #page-script .cs.f6 .cs-calc-head{display:none;}
   #page-script .cs.f6 .cs-calc-row{border-top:0;padding-top:0;}
   #page-script .cs.f6 .cs-calc-cell span{font-size:10.5px;}

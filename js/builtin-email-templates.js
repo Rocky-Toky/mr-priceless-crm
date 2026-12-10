@@ -7,32 +7,24 @@
    the yellow blanks filled in on the page before copying. */
 window.MP_BUILTIN_EMAIL_TEMPLATES = [
 
-/* ───────── Pre-onboarding: signed, before the onboarding meeting ───────── */
-{ title: "Pre-onboarding · Welcome and onboarding prep", kind: "onboarding_pre", sort_order: 100,
-  subject: "Welcome to Mr Priceless, X - see you on [onboarding day and time]",
+/* ───────── Pre-onboarding: they've just moved to Onboarding ─────────
+   Just the pre-onboarding video (Rocky, 10 Dec 2026: "the old pre onboarding stuff is no longer relevant
+   at all it should just be the video ... make a new little email template thats relevant"). It's also
+   what the pop-up shows when a deal is moved to Onboarding (onbWelcomeOpen in app.js). sql/173 swapped
+   the old "Welcome and onboarding prep" email for this one. */
+{ title: "Pre-onboarding · Welcome video", kind: "onboarding_pre", sort_order: 100,
+  subject: "Welcome to Mr Priceless, X",
   body: `Hey X,
 
-Great to catch up earlier mate - stoked to have you on board. Looking forward to our kickoff call on [onboarding day and time].
+Stoked to have you on board mate.
 
-Before then, just two quick things:
-
-1. Watch this short video. It walks you through how everything works:
+Before our kickoff call, have a quick watch of this short video. It runs through how everything works from here:
 https://youtu.be/QT97BCLd6dU
-
-2. Reply to this email with one full-body photo of yourself (head to toe, ideally in your work gear). A quick phone snap is perfect - we'll use it in your ads.
-
-I've also attached your welcome pack. It's a quick read with everything you need to know.
-
-How it'll go from here:
-
-- Kickoff call: we go through the jobs you want, your area and your numbers, and set up your leads app on your phone
-- Technical setup: we get access to your Meta and Google ads, build your ads and send a test lead
-- Live: every new lead lands in your app and texts your phone. You call them fast, tap what happened, and we keep sharpening your ads
 
 Any questions, just give me a call.
 
 Cheers,
-Rocky` },
+[Your name]` },
 
 /* ───────── Sales: after the first meeting ───────── */
 { title: "First meeting · Wrap up", kind: "sales", sort_order: 200,

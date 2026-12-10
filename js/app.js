@@ -1940,7 +1940,7 @@ const MAIN_NAV = [
     firstAlways: true, // Pipeline first, and the Sales button always opens it (Rocky, 30 Nov 2026)
     // Script = the cold call script, rebuilt for using on a live call (Rocky, 9 Dec 2026: "over here add on script",
     // then "nah you put the actual sales meeting we need the old cold call script" - renderScript, #page-script).
-    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["meetings", "Meetings"], ["territory", "Territory"], ["script", "Script"], ["meeting-notes", "Meeting notes"]] }, // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
+    pages: [["deals", "Pipeline"], ["dialer", "Dialler"], ["script", "Script"], ["meetings", "Meetings"], ["territory", "Territory"], ["meeting-notes", "Meeting notes"]] }, // Script beside the Dialler (Rocky, 10 Dec 2026) // Inbound leads now land in the Pipeline (Rocky, 30 Nov 2026). Booked today + Follow-ups off the menu (Rocky, 30 Nov 2026)
   // Commission: only Dialler only logins see it - who they're paid for (Rocky, 9 Dec 2026, renderMyCommission).
   { key: "commission", label: "Commission", icon: '<path d="M20 12V8H6a2 2 0 010-4h12v4"/><path d="M4 6v12a2 2 0 002 2h14v-4"/><path d="M18 12a2 2 0 000 4h4v-4z"/>',
     pages: [["my-commission", "Commission"]] },
@@ -4190,8 +4190,8 @@ async function changeDealStage(dealId, stage){
   if (patch.lost_reason) await DataLayer.insert("notes", { deal_id: dealId, title: "Lost", body: `Lost because: ${patch.lost_reason}` });
   await onDealStageChanged(updated, before);
   const created = await maybeCreateClientFromDeal(updated);
-  // Already a client (so no new pack popped up)? Still offer the pack on signing.
-  if (!created && stage === "onboarding" && before !== "onboarding") openWelcomePackForDeal(updated || state.deals.find(d => d.id === dealId));
+  // Already a client (so no pop-up came with a new card)? Still offer the welcome video on signing.
+  if (!created && stage === "onboarding" && before !== "onboarding") obwOpen({ deal: updated || state.deals.find(d => d.id === dealId) });
   await maybeCreateNoShowFollowup(updated);
 }
 async function markDealCalled(dealId){
@@ -5158,7 +5158,7 @@ const CS_DEFAULT = {
         { t: "Not interested", go: "obj:not_interested" },
       ] },
     { id: "book", title: "Book it", kind: "book", say: [
-        "Sweet - would you have 10-15 minutes to put aside with a laptop handy? We'll break down the numbers for you, no need to rush into anything.",
+        "Sweet man - I mean, what it would be good to do is just share screen with you and show you what our guys are actually spending and making on the ads. When do you actually have 5-10 minutes with a laptop handy?",
         "Are you better mornings or arvos? ... Would {time1} or {time2} work better?",
         "Perfect - what's the best mobile and email to send the invite to?",
       ],
@@ -5309,9 +5309,43 @@ function csCityOf(region){
   let c = ""; try { c = trCity(r); } catch(e){}
   return !c || /\(/.test(c) ? r.replace(/\s*\(.*\)$/, "") : c;
 }
+// Their industry and area for the script, from the lead up on the Dialler (Rocky, 10 Dec 2026). When the lead has
+// none saved (imported lists often don't): the trade in their business name ("Shamrock Roofing Ltd" = Roofing), and
+// a place in their name ("Taranaki Concrete"), else what their landline's area code covers (09 Auckland, 04 Wellington).
+const CS_NAME_IND = { "heat pump": "Heat Pumps", kitchen: "Kitchens", renovation: "Renovations", tree: "Tree Services", pool: "Pools" };
+function csIndustryOf(p){
+  const own = String(p?.industry || "").trim();
+  if (own) return own;
+  const hit = CS_TRADES.find(([re]) => re.test(`${p?.company || ""} ${p?.name || ""}`));
+  return hit ? CS_NAME_IND[hit[1]] || hit[1].replace(/\b\w/g, ch => ch.toUpperCase()) : "";
+}
+function csAreaOf(p){
+  if (!p) return "";
+  if (String(p.region || "").trim()) return csCityOf(p.region);
+  const named = importRegionFrom(String(p.company || p.name || ""));
+  if (named) return named.replace(/\s*\(.*\)$/, "");
+  let tel = ""; try { tel = prospectE164(p) || ""; } catch(e){}
+  if (/^\+6494[03]/.test(tel)) return "Northland";
+  if (/^\+649/.test(tel)) return "Auckland";
+  if (/^\+644/.test(tel)) return "Wellington";
+  return "";
+}
 const cs = { pid: null, at: "open", from: null, seen: new Set(["open"]), notes: "", caps: {}, slot: null, moreTimes: false, closer: null, det: null,
   callAt: 0, hold: null, bookAt: 0, edit: false, draft: null, descOpen: false, more: false };
 let csSaved = null, csLoadedAt = 0, csLoading = false, csBookPre = null, csSetupDone = false;
+// Lines Rocky has since reworded: a saved script still carrying the old wording gets the new one.
+const CS_SWAPS = [
+  // Book it's first line (Rocky, 10 Dec 2026)
+  [/^Sweet - would you have 10-15 minutes to put aside with a laptop handy\?/, () => CS_DEFAULT.steps.find(s => s.id === "book").say[0]],
+];
+function csSwapOld(doc){
+  const fix = (arr) => Array.isArray(arr) ? arr.map(l => { const hit = typeof l === "string" && CS_SWAPS.find(([re]) => re.test(l)); return hit ? hit[1]() : l; }) : arr;
+  [...(doc.steps || []), ...(doc.detours || []), ...(doc.objections || [])].forEach(c => {
+    if (c && Array.isArray(c.say)) c.say = fix(c.say);
+    if (c && c.variants) Object.values(c.variants).forEach(v => { if (v && Array.isArray(v.say)) v.say = fix(v.say); });
+  });
+  return doc;
+}
 function csReset(pid){
   Object.assign(cs, { pid, at: "open", from: null, seen: new Set(["open"]), notes: "", caps: {}, slot: null, moreTimes: false, det: null, callAt: 0, bookAt: 0, descOpen: false, more: false });
 }
@@ -5330,11 +5364,14 @@ function csStyleNow(){
   let st = ""; try { st = localStorage.getItem("mp_cs_open2") || ""; } catch(e){}
   return v[st] ? st : v.proof ? "proof" : Object.keys(v)[0] || "";
 }
-// The prospect on screen: the Dialler's Up now, kept until a call outcome takes them out of the queue.
+// The prospect on screen: always the Dialler's Up now (Rocky, 10 Dec 2026: "based on the prospect you have open on
+// the dialer"), except once you've started on someone here (called, moved a step, typed) - they stay until a call
+// outcome takes them out of the queue.
 function csPick(){
   if (cs.hold){ const h = state.prospects.find(x => x.id === cs.hold); if (h) return h; cs.hold = null; }
   const q = dialerQueue();
-  const cur = cs.pid ? q.find(x => x.id === cs.pid) : null;
+  const started = cs.callAt || cs.at !== "open" || cs.seen.size > 1 || cs.notes || Object.values(cs.caps).some(v => String(v || "").trim());
+  const cur = cs.pid && started ? q.find(x => x.id === cs.pid) : null;
   if (cur) return cur;
   const p = q[0] || null, prev = cs.pid;
   if ((p?.id || null) !== cs.pid){
@@ -5390,8 +5427,8 @@ function csProofName(p){
 }
 function csVals(p){
   const me = ASSIGNEES[pmMe() || window.getActivePerson?.()]?.label || "";
-  const first = csFirstName(p), tr = csTradeOf(p?.industry), closer = csCloser();
-  const two = csTwo(csSlots(closer)), proof = csProofName(p);
+  const ind = csIndustryOf(p), first = csFirstName(p), tr = csTradeOf(ind), closer = csCloser();
+  const two = csTwo(csSlots(closer)), proof = csProofName({ industry: ind });
   const c = cs.caps, job = moneyParse(c.job);
   const real = (v) => ({ v: v == null ? "" : String(v), real: true });
   const soft = (v) => ({ v, real: false });
@@ -5401,7 +5438,7 @@ function csVals(p){
     business: p && (p.company || p.name) ? real(p.company || p.name) : soft("your business"),
     trade: tr.trade ? real(tr.trade) : soft("trade"),
     tradies: tr.tradies ? real(tr.tradies) : soft("tradies"),
-    city: real(csCityOf(p?.region)),
+    city: real(csAreaOf(p)),
     closer: closer === (pmMe() || window.getActivePerson?.()) ? soft("me") : real(pmPerson(closer)),
     time1: real(two[0] ? csWhen(two[0]) : ""),
     time2: real(two[1] ? csWhen(two[1]) : ""),
@@ -5476,7 +5513,7 @@ function csCalc(){
   const nowJobs = visits * rate, addJobs = more * rate;
   return { visits, won, job, margin, more, rate,
     nowJobs, nowWork: nowJobs * job, nowProfit: nowJobs * job * cut,
-    addJobs, addWork: addJobs * job, addProfit: addJobs * job * cut, addYear: addJobs * job * cut * 12,
+    addJobs, addWork: addJobs * job, addProfit: addJobs * job * cut,
     hasNow: visits > 0 && won > 0, hasAdd: more > 0 && won > 0 && job > 0 && margin > 0 };
 }
 const csMoney = (n) => "$" + Math.round(n).toLocaleString("en-NZ");
@@ -5496,8 +5533,8 @@ function csCalcHtml(){
       ${cell("Extra jobs a month", "+" + csJobs(k.addJobs), k.more > 0 && k.won > 0)}
       ${cell("Extra work a month", "+" + csMoney(k.addWork), k.more > 0 && k.won > 0 && k.job > 0)}
     </div>
-    <div class="cs-calc-big${k.hasAdd ? "" : " empty"}"><span>More profit</span><b>${k.hasAdd ? csMoney(k.addProfit) : dash}<small> a month</small></b><em>${k.hasAdd ? `${csMoney(k.addYear)} a year` : "Fill in their numbers"}</em></div>
-    ${k.hasAdd ? `<p class="cs-calc-say"><b>Say</b>So that's about ${csMoney(k.addProfit)} more profit a month - ${csMoney(k.addYear)} a year - what would that let you do?</p>` : ""}`;
+    <div class="cs-calc-big${k.hasAdd ? "" : " empty"}"><span>More profit</span><b>${k.hasAdd ? csMoney(k.addProfit) : dash}<small> a month</small></b>${k.hasAdd ? "" : "<em>Fill in their numbers</em>"}</div>`;
+  // Monthly only - no Say line or yearly figure (Rocky, 10 Dec 2026: "just focus on the monthly ... so these sections arnt overwhelmed").
 }
 // The sit rate numbers, as they go in the calendar invite's description.
 function csInviteDesc(){
@@ -5507,7 +5544,7 @@ function csInviteDesc(){
   if (k.job) L.push(`- Average job value: ${csMoney(k.job)}`);
   if (k.margin) L.push(`- Average margin: ${k.margin}%`);
   if (k.hasNow && k.job && k.margin) L.push(`- Right now: about ${csJobs(k.nowJobs)} and ${csMoney(k.nowProfit)} profit a month`);
-  if (k.hasAdd) L.push(`- With ${k.more.toLocaleString("en-NZ")} more site visits a month: about ${csJobs(k.addJobs)} more and ${csMoney(k.addProfit)} more profit a month (${csMoney(k.addYear)} a year)`);
+  if (k.hasAdd) L.push(`- With ${k.more.toLocaleString("en-NZ")} more site visits a month: about ${csJobs(k.addJobs)} more and ${csMoney(k.addProfit)} more profit a month`);
   if (String(c.cover || "").trim()) L.push(`- What you wanted to cover: ${String(c.cover).trim()}`);
   return L.length ? [...L, "- I'll share my screen to go over what your competitors are doing with their ads."].join("\n") : "";
 }
@@ -5526,7 +5563,7 @@ async function csLoad(){
     const { data, error } = await supabase.from("call_scripts").select("id, doc, updated_at, updated_by").eq("id", "cold_call");
     if (!error){
       const w = (data || [])[0];
-      if (!cs.edit) csSaved = w?.doc && Array.isArray(w.doc.steps) ? w.doc : null;
+      if (!cs.edit) csSaved = w?.doc && Array.isArray(w.doc.steps) ? csSwapOld(w.doc) : null;
     }
   } catch(e){ console.warn("call script:", e); }
   csLoading = false;
@@ -6077,10 +6114,10 @@ function setupScript(){
       cs.caps[t.dataset.csCap] = t.value;
       const calc = $("#cs-calc");
       if (calc){
-        const was = calc.offsetHeight; calc.innerHTML = csCalcHtml();
-        // The "Say" line appears once the numbers are in: step the fit level up (never down while typing) so nothing gets cut off.
+        calc.innerHTML = csCalcHtml();
+        // If the card grows as the numbers come in, step the fit level up (never down while typing) so nothing gets cut off.
         const fbox = $("#cs-root .cs"), fbody = fbox?.querySelector(".cs-card-body");
-        if (calc.offsetHeight > was && fbox && fbody && innerWidth >= 821)
+        if (fbox && fbody && innerWidth >= 821 && innerHeight >= 560)
           for (let lvl = Number(fbox.dataset.fit || 0) + 1; lvl <= 6 && fbody.scrollHeight > fbody.clientHeight + 2; lvl++){ fbox.dataset.fit = String(lvl); fbox.classList.add("f" + lvl); }
       }
       const d = $("#cs-desc-text"); if (d) d.textContent = csInviteDesc() || "Their numbers go here as you fill them in.";
@@ -7891,7 +7928,7 @@ async function moveClientStage(c, stage){
   if (before === "onboarding" && stage !== "onboarding" && !(c.onboarding_progress || {}).live_at)
     patch.onboarding_progress = { ...(patch.onboarding_progress || c.onboarding_progress || {}), live_at: now };
   await DataLayer.update("clients", c.id, patch);
-  if (stage === "onboarding") openWelcomePack(c.id);
+  if (stage === "onboarding") obwOpen({ client: c });
   if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
 }
 function clientRetainer(c){
@@ -8836,7 +8873,7 @@ function renderContentProduction(){
   setupContentDragDrop();
 }
 
-/* ───────── Welcome pack (pops up when a client moves into Onboarding) ─────────
+/* ───────── Welcome pack (no longer opened: moving into Onboarding shows the welcome video, obwOpen - Rocky, 10 Dec 2026) ─────────
    Draws the client's details onto the branded template
    (assets/welcome-pack-template.pdf) at the spots and styles listed in
    assets/welcome-pack-layout.json, so the PDF that goes out is plain,
@@ -8997,7 +9034,7 @@ const LAUNCH_ESSENTIALS = [
 ];
 const LAUNCH_MILESTONES = [
   { key: "welcome", label: "Welcome", blurb: "Pack out, app login sent", tasks: [
-    { key: "wp_sent", label: "Welcome pack sent", hint: "Ticks itself when you make their pack." },
+    { key: "wp_sent", label: "Welcome video sent", hint: "Ticks itself when you send their welcome video." },
     { key: "app_login", label: "App login sent and they can sign in" },
   ]},
   { key: "kickoff", label: "Kickoff Call", blurb: "Learn the business", tasks: [
@@ -9570,6 +9607,102 @@ async function onbVideoAction(btn, c){
   }
   if (c){ if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); } else { renderClients(); renderOnboarding(); } }
 }
+/* Moved to Onboarding: just the pre-onboarding video and a short email (Rocky, 10 Dec 2026: "when they are
+   dragged into the onboarding stage the old pre onboarding stuff is no longer relevant at all it should just
+   be the video and i want you to make a new little email template thats relevant"). Replaces the Welcome pack
+   pop-up (its code is kept, nothing opens it now). The email is the Library's "Pre-onboarding · Welcome video"
+   (js/builtin-email-templates.js; edits made in the Library show here), with their first name and yours filled
+   in and still editable. Opening it in Gmail, copying it or texting the video ticks the video step on their checklist. */
+const OBW_TITLE = "Pre-onboarding · Welcome video";
+let obw = null;
+function obwTemplate(){
+  const low = OBW_TITLE.toLowerCase();
+  return (state.emailTemplates || []).find(t => (t.title || "").trim().toLowerCase() === low)
+    || (window.MP_BUILTIN_EMAIL_TEMPLATES || []).find(t => t.title === OBW_TITLE)
+    || { subject: "Welcome to Mr Priceless, X", body: `Hey X,\n\nBefore our kickoff call, have a quick watch of this short video:\n${ONB_VIDEOS.pre.url}\n\nCheers,\n[Your name]` };
+}
+function obwOpen({ client, deal } = {}){
+  let c = client ? (state.clients.find(x => x.id === client.id) || client) : null;
+  if (!c && deal) c = state.clients.find(x => x.source_deal_id === deal.id) || null;
+  const d = deal || (c?.source_deal_id ? state.deals.find(x => x.id === c.source_deal_id) : null);
+  if (!c && !d) return;
+  const contact = d?.contact_id ? state.contacts.find(x => x.id === d.contact_id) : null;
+  const firstOf = (s) => String(s || "").trim().split(/\s+/)[0] || "";
+  let first = c ? onbFirst(c) : firstOf(contact?.name || (d?.contact_name || "").split(" - ")[0]);
+  if (first === "there") first = "";
+  const name = c?.name || (d ? dealBusinessName(d) : "") || "them";
+  const email = (c ? rcContact(c).email : "") || contact?.email || "";
+  const phone = c?.phone || contact?.phone || "";
+  const me = etMyName() || ASSIGNEES[pmMe() || window.getActivePerson?.()]?.label || "";
+  // (A newline on the end so a lone X right at the end of the subject counts as their name too.)
+  const fill = (s, isSubject) => (String(s || "") + "\n").replace(ET_BLANK_RE, (all, label, pre) => {
+    const key = label ? etKey(label) : "their first name";
+    if (key === "their first name") return first ? (label ? first : `${pre}${first}`) : isSubject ? "" : (label ? "there" : `${pre}there`);
+    if (key === "your name") return me || all;
+    return all;
+  }).replace(/\n$/, "").replace(/,\s*$/, "").replace(/,\s*-/, " -");
+  const t = obwTemplate();
+  obw = { cid: c?.id || null, first, phone };
+  let el = $("#obw-modal");
+  if (!el){
+    el = document.createElement("div"); el.id = "obw-modal"; el.className = "obw"; el.hidden = true;
+    document.body.appendChild(el);
+    el.addEventListener("click", obwClick);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && el.classList.contains("open")) obwClose(); });
+  }
+  const v = ONB_VIDEOS.pre;
+  el.innerHTML = `<div class="obw-box" role="dialog" aria-modal="true" aria-label="Welcome video">
+    <div class="obw-head"><div><h3>Welcome ${escapeHtml(name)}</h3><p>Send ${escapeHtml(first || "them")} the pre-onboarding video</p></div>
+      <button type="button" class="obv-x" data-obw-close aria-label="Close">×</button></div>
+    <button type="button" class="obw-vid" data-obw-play aria-label="Watch the pre-onboarding video"><img src="${onbVideoThumb(v)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><span class="obw-play">${ONB_PLAY_SVG}</span></button>
+    <div class="obw-mail">
+      <label class="obw-row"><span>To</span><input id="obw-to" type="email" value="${escapeHtml(email)}" placeholder="Their email"></label>
+      <label class="obw-row"><span>Subject</span><input id="obw-subj" type="text" value="${escapeHtml(fill(t.subject, true))}"></label>
+      <textarea id="obw-body" rows="9" aria-label="Email">${escapeHtml(fill(t.body))}</textarea>
+    </div>
+    <div class="obw-foot">
+      <button type="button" class="btn gold sm" data-obw="gmail">Open in Gmail</button>
+      <button type="button" class="btn ghost sm" data-obw="copy">Copy email</button>
+      ${phone ? `<button type="button" class="btn ghost sm" data-obw="text">Text the video</button>` : ""}
+      <span class="obw-status" id="obw-status" aria-live="polite"></span>
+      <button type="button" class="btn ghost sm obw-done" data-obw-close>Done</button>
+    </div>
+  </div>`;
+  el.hidden = false;
+  requestAnimationFrame(() => el.classList.add("open"));
+}
+function obwClose(){
+  const el = $("#obw-modal");
+  if (!el) return;
+  el.classList.remove("open");
+  setTimeout(() => { if (!el.classList.contains("open")){ el.hidden = true; el.innerHTML = ""; } }, 200);
+}
+async function obwClick(e){
+  const el = e.currentTarget;
+  if (e.target === el || e.target.closest("[data-obw-close]")) return obwClose();
+  const play = e.target.closest("[data-obw-play]");
+  if (play){ play.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${ONB_VIDEOS.pre.id}?autoplay=1&rel=0&modestbranding=1" title="Pre-onboarding video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`; play.removeAttribute("data-obw-play"); return; }
+  const btn = e.target.closest("[data-obw]");
+  if (!btn || !obw) return;
+  const to = $("#obw-to")?.value.trim() || "", su = $("#obw-subj")?.value || "", body = $("#obw-body")?.value || "";
+  const say = (m) => { const s = $("#obw-status"); if (s) s.textContent = m; };
+  if (btn.dataset.obw === "gmail") window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(body)}`, "_blank", "noopener");
+  else if (btn.dataset.obw === "copy"){
+    let ok = false; try { await navigator.clipboard.writeText(`Subject: ${su}\n\n${body}`); ok = true; } catch(err){}
+    if (!ok) prompt("Copy this:", body);
+    say("Email copied ✓");
+  } else if (btn.dataset.obw === "text" && obw.phone){
+    const text = ONB_VIDEOS.pre.msg(obw.first || "there", ONB_VIDEOS.pre.url);
+    location.href = `sms:${String(obw.phone).replace(/[^\d+]/g, "")}${/iPhone|iPad|Mac/i.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(text)}`;
+  }
+  // Sent it: tick "Send them the pre-onboarding video" on their checklist.
+  const c = obw.cid && state.clients.find(x => x.id === obw.cid);
+  if (c && !(c.onboarding_progress || {}).video_pre){
+    await saveLaunchProgress(c, { video_pre: true, video_pre_at: new Date().toISOString(), wp_sent: true, ...(obw.first ? { contact_first: obw.first } : {}) });
+    if (btn.dataset.obw !== "copy") say("Ticked on their checklist ✓");
+    if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); } else { renderClients(); renderOnboarding(); }
+  }
+}
 function renderOnbModal(){
   const body = $("#onb-modal-body");
   const c = state.clients.find(x => x.id === state.onbOpenId);
@@ -9676,7 +9809,7 @@ async function handleOnbAction(action, id, btn){
   }
   if (action === "onb-move"){ await moveOnbStage(c, btn.dataset.stage); return true; }
   if (action === "onb-finish"){ await finishOnboarding(c); return true; }
-  if (action === "onb-pack"){ state.onbOpenId = null; closeModal("onb-modal"); openWelcomePack(c.id); return true; }
+  if (action === "onb-pack"){ state.onbOpenId = null; closeModal("onb-modal"); obwOpen({ client: c }); return true; }
   if (action === "onb-client-page"){
     state.onbOpenId = null; closeModal("onb-modal");
     state.selectedClientId = id; renderClients(); $('.nav-item[data-page="clients"]')?.click();
@@ -10499,8 +10632,8 @@ async function maybeCreateClientFromDealNow(deal){
     notes: `Auto-created when "${deal.title}" moved to ${STAGES.find(s => s.key === deal.stage)?.label || deal.stage}.`,
   });
   if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
-  // A new client - time for their welcome pack.
-  if (created?.id) openWelcomePack(created.id);
+  // A new client being set up - send them the welcome video (Rocky, 10 Dec 2026).
+  if (created?.id && created.stage === "onboarding") obwOpen({ client: created, deal });
   return created || null;
 }
 
@@ -25274,7 +25407,7 @@ function setupModals(){
     const deal = id ? await DataLayer.update("deals", id, row) : await DataLayer.insert("deals", { ...row, notes: "" });
     if (deal) await saveDealContactRows(deal.id);
     const createdClient = deal ? await maybeCreateClientFromDeal(deal) : null;
-    if (deal && !createdClient && row.stage === "onboarding" && stageBefore !== "onboarding") openWelcomePackForDeal(deal);
+    if (deal && !createdClient && row.stage === "onboarding" && stageBefore !== "onboarding") obwOpen({ deal });
     if (deal) await maybeCreateNoShowFollowup(deal);
     if (deal) await onDealStageChanged(deal, stageBefore);
     // Keep the linked client's Ad Start Date lined up with what was just
@@ -25422,7 +25555,7 @@ function setupModals(){
     closeModal("client-modal");
     const enteredOnboarding = stage === "onboarding" && (!existing || existing.stage !== "onboarding");
     if (IS_CONFIGURED) renderAll();
-    if (enteredOnboarding && savedId) openWelcomePack(savedId);
+    if (enteredOnboarding && savedId) obwOpen({ client: { id: savedId } });
     if (row.meta_ad_account_id && row.meta_ad_account_id !== (existing?.meta_ad_account_id || "")) autoSyncAds(savedId);
     if (existing && row.ad_start_date !== (existing.ad_start_date || null)) await syncDealAdsLive(existing, row.ad_start_date);
     const ren = existing && clientNameToDealTitle({ ...existing }, existingName, row.name);
@@ -26002,7 +26135,7 @@ function setupModals(){
       await DataLayer.update("clients", id, { stage: "live", stage_changed_at: new Date().toISOString() });
       if (!IS_CONFIGURED) return; await DataLayer.fetchAll(); renderAll();
     }
-    if (action === "open-welcome-pack"){ if (state.selectedClientId) openWelcomePack(state.selectedClientId); }
+    if (action === "open-welcome-pack"){ if (state.selectedClientId) obwOpen({ client: { id: state.selectedClientId } }); }
     if (action === "edit-client-header"){
       const c = state.clients.find(x => x.id === state.selectedClientId);
       if (c) openEditClientModal(c);
