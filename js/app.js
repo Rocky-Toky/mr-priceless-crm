@@ -513,7 +513,7 @@ const ONBOARDING_SECTIONS = [
   { section: "Meta Access", items: [
     { key: "meta_partner_access", plat: "meta", text: "Get full partner access on their Meta ad account." },
     { key: "fb_page_access", plat: "meta", text: "On their Facebook Page, get access to Content, Ads, Insights, Leads, Creator Content, and Creator Management." },
-    { key: "fb_page_system_user", plat: "meta", text: "Share their Facebook Page with our Meta system user, so their leads come straight into their app (Clients → App usage → Check Facebook Pages shows \"We can read them\")." },
+    { key: "fb_page_system_user", plat: "meta", text: "Share their Facebook Page with our Meta system user, so we can pull their leads in (the \"Sync their Meta leads\" step below checks it)." },
     { key: "meta_card_details", plat: "meta", text: "Have them add their card details to the Meta ad account so the ads can run." },
   ]},
   { section: "Google Ads Access", items: [
@@ -545,6 +545,10 @@ const ONBOARDING_SECTIONS = [
   ]},
   { section: "Launch Prep", items: [
     { key: "meta_ad_account_id", plat: "meta", text: "Add their Meta Ad Account ID to Clients, so their campaigns and creatives start syncing in automatically.", derivedFrom: "meta_ad_account_id" },
+    // Rocky, 11 Dec 2026: "Add an onboarding step for Sync Meta Leads to CRM if its not there already". Check now
+    // (onb-mlp → sync-meta-leads client_check for this client) looks up the Facebook Page their ads run under and
+    // whether we can read its lead forms; once we can, it ticks itself and their leads flow in every 2 minutes.
+    { key: "meta_leads_sync", plat: "meta", text: "Sync their Meta leads to the CRM - press Check now. Once we can read their Facebook Page, every new lead from their ads lands straight in their app.", sync: "meta_leads" },
     // Rocky, 11 Dec 2026: "Add as an onboarding setup to set up conversation API". Replaced the old manual
     // "Create a dataset in their Meta Events Manager" step (key meta_dataset_card, retired): Find or make it
     // (capiSetup, the same as Edit details) uses the dataset on their ad account or makes one, so it needs the
@@ -564,6 +568,7 @@ const ONBOARDING_STEPS = ONBOARDING_SECTIONS.flatMap((s) => s.items.map((item) =
   derivedFrom: item.derivedFrom || null,
   targetField: item.targetField || null,
   video: item.video || null,
+  sync: item.sync || null,
   plat: item.plat || null,
   optional: Boolean(item.optional),
 })));
@@ -9534,6 +9539,8 @@ function onbChecklistHtml(c, inline = false){
       extra = `<input class="ob-input${red}" type="text" data-onb-field="ess:${s.key}" value="${escapeHtml(p[s.key + ONBOARDING_ANSWER_SUFFIX] || "")}" placeholder="${escapeHtml(s.fieldLabel || "Their answer")}">`;
     } else if (s.video){
       extra = onbVideoStepHtml(c, s);
+    } else if (s.sync === "meta_leads"){
+      extra = mlpStepHtml(c);
     }
     const check = `<span class="ob-check">${TASK_CHECK_SVG}</span>`;
     return `<li class="ob-step obc-step ${isDone ? "done" : ""}${red}">
@@ -9807,6 +9814,28 @@ async function handleOnbAction(action, id, btn){
     const on = !(c.onboarding_progress || {})[key];
     await saveLaunchProgress(c, { [key]: on ? true : null });
     if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
+    return true;
+  }
+  if (action === "onb-mlp"){
+    // Sync their Meta leads: check just this client's Facebook Page, then show what it found.
+    const say = (m) => { state.mlpMsg = { ...(state.mlpMsg || {}), [c.id]: m }; };
+    if (!c.meta_ad_account_id) say("Add their Meta Ad Account ID (above) first.");
+    else if (!IS_CONFIGURED) say("Demo mode: this checks their Facebook Page on the live CRM.");
+    else {
+      btn.disabled = true; btn.textContent = "Checking Meta...";
+      try {
+        const { data, error } = await supabase.functions.invoke("sync-meta-leads", { body: { action: "client_check", client_id: c.id } });
+        if (error || data?.error) say(data?.error || "Couldn't reach Meta. Try again.");
+        else {
+          if (state.mlpMsg) delete state.mlpMsg[c.id];
+          if (state.mlp) delete state.mlp[c.id];
+          await mlpLoad(c.id);
+          return true;
+        }
+      } catch (_) { say("Couldn't reach Meta. Try again."); }
+    }
+    if (state.onbOpenId) renderOnbModal();
+    renderClientOnboarding(c);
     return true;
   }
   if (action === "onb-capi"){
@@ -14019,6 +14048,47 @@ async function capiSetup(id, typed){
     if (c) c.meta_dataset_id = data.dataset_id;
     return { ok: true, dataset_id: data.dataset_id, msg: (data.made ? "Made a new dataset" : "Found their dataset") + (data.name ? ` (${data.name})` : "") + ". Lead stages will start going to Meta." };
   } catch (_) { return { ok: false, msg: "Couldn't reach Meta. Try again." }; }
+}
+// The onboarding step "Sync their Meta leads to the CRM" (Rocky, 11 Dec 2026): what the last check of their
+// Facebook Page found (client_meta_pages, loaded once per client per visit), and Check now (onb-mlp).
+const mlpBusy = new Set();
+const mlpOk = (cid) => (state.mlp?.[cid] || []).some(r => r.can_read);
+async function mlpLoad(cid){
+  state.mlp = state.mlp || {};
+  if (!IS_CONFIGURED || state.mlp[cid] !== undefined || mlpBusy.has(cid)) return;
+  mlpBusy.add(cid);
+  try {
+    const { data } = await supabase.from("client_meta_pages").select("page_name, can_read, forms, meta_leads_30d, error, checked_at").eq("client_id", cid);
+    state.mlp[cid] = data || [];
+  } catch (_) { state.mlp[cid] = []; }
+  mlpBusy.delete(cid);
+  const c = state.clients.find(x => x.id === cid);
+  if (!c) return;
+  // We can read their Page: the step is done.
+  if (mlpOk(cid) && !(c.onboarding_progress || {}).meta_leads_sync) await saveLaunchProgress(c, { meta_leads_sync: true });
+  if (state.onbOpenId === cid) renderOnbModal();
+  if (state.selectedClientId === cid) renderClientOnboarding(c);
+}
+function mlpSummary(c){
+  if (!c.meta_ad_account_id) return { t: "Add their Meta Ad Account ID (above) first." };
+  const rows = state.mlp?.[c.id];
+  if (rows === undefined) return { t: IS_CONFIGURED ? "Looking up the last check…" : "Not checked yet." };
+  if (!rows.length) return { t: "Not checked yet." };
+  const ok = rows.filter(r => r.can_read);
+  const when = rows[0]?.checked_at ? ` (checked ${fmtShortDate(rows[0].checked_at)})` : "";
+  if (ok.length){
+    const forms = ok.reduce((n, r) => n + (Number(r.forms) || 0), 0), leads = ok.reduce((n, r) => n + (Number(r.meta_leads_30d) || 0), 0);
+    const names = ok.map(r => r.page_name).filter(Boolean).join(", ");
+    return { ok: true, t: `Syncing - we can read ${names || "their Page"}: ${forms} lead form${forms === 1 ? "" : "s"}, ${leads} Meta lead${leads === 1 ? "" : "s"} in the last 30 days${when}.` };
+  }
+  const err = rows.find(r => r.error)?.error || "We can't read their leads yet";
+  return { bad: true, t: `Not syncing yet: ${err}${when}.` };
+}
+function mlpStepHtml(c){
+  if (state.mlp?.[c.id] === undefined && c.meta_ad_account_id) setTimeout(() => mlpLoad(c.id), 0);
+  const msg = state.mlpMsg?.[c.id];
+  const s = msg ? { t: msg } : mlpSummary(c);
+  return `<div class="obc-mlp"><button type="button" class="btn ${s.ok ? "ghost" : "gold"} sm" data-action="onb-mlp" data-id="${c.id}">Check now</button><small class="obc-mlp-note${s.ok ? " ok" : s.bad ? " bad" : ""}">${escapeHtml(s.t)}</small></div>`;
 }
 async function capiFind(){
   const id = $("#client-form-id")?.value;
