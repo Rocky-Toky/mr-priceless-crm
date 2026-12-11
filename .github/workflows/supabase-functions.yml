@@ -213,6 +213,10 @@ on:
         description: "Type yes to find or make every client's Meta dataset (Conversions API for CRM, sql/175), then send what's waiting (counts only)"
         required: false
         default: ""
+      read_capi:
+        description: "Paste a base64 public key to get each client's Meta dataset and Conversions API event counts (name, ad account, dataset, sent / waiting / failed, last error) encrypted to it (read-only)"
+        required: false
+        default: ""
       check_ads_live:
         description: "Type yes to sync every client's Meta ad numbers now and print how the live Meta / Google sync is going (counts only)"
         required: false
@@ -701,6 +705,25 @@ jobs:
           echo "Events (counts):"
           q "select status, count(*), left(coalesce(regexp_replace(max(error), '[0-9]{5,}', '#', 'g'),''),120) as last_error from meta_crm_events group by 1 order by 1" | jq -c '.[]'
           q "select count(*) filter (where coalesce(meta_dataset_id,'') <> '') as with_dataset, count(*) filter (where coalesce(meta_ad_account_id,'') <> '') as with_ad_account from clients where not coalesce(is_test,false)" | jq -c '.[0]'
+      # Run by hand with read_capi: per client, the Meta ad account, dataset and Conversions API
+      # event counts - encrypted to the base64 PEM public key given, since these logs are public.
+      - name: Read client Meta datasets (encrypted)
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.read_capi != ''
+        env:
+          REPORT_KEY: ${{ inputs.read_capi }}
+        run: |
+          q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
+          q "select coalesce(json_agg(json_build_object('name', c.name, 'stage', c.stage, 'is_test', c.is_test, 'ad_account', c.meta_ad_account_id, 'dataset', c.meta_dataset_id, 'meta_leads_7d', (select count(*) from client_leads l where l.client_id = c.id and l.external_lead_id like 'meta:%' and coalesce(l.lead_created_at, l.created_at) > now() - interval '7 days'), 'events', (select coalesce(json_object_agg(status, n), '{}'::json) from (select status, count(*) as n from meta_crm_events e where e.client_id = c.id group by 1) x), 'by_stage', (select coalesce(json_object_agg(event_name, n), '{}'::json) from (select event_name, count(*) as n from meta_crm_events e where e.client_id = c.id and status = 'sent' group by 1) y), 'last_sent', (select max(sent_at) from meta_crm_events e where e.client_id = c.id), 'last_error', (select max(error) from meta_crm_events e where e.client_id = c.id and error is not null)) order by c.name), '[]'::json) as r from clients c where coalesce(c.meta_ad_account_id, '') <> '' or coalesce(c.meta_dataset_id, '') <> ''" | jq '.[0].r' > /tmp/report.json
+          jq -c '{clients: length, with_dataset: ([.[] | select((.dataset // "") != "")] | length)}' /tmp/report.json
+          if [ "$REPORT_KEY" != "yes" ]; then
+            echo "$REPORT_KEY" | base64 -d > /tmp/pub.pem
+            openssl rand -hex 32 > /tmp/k
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/report.json -out /tmp/report.enc -pass file:/tmp/k
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k -out /tmp/k.enc
+            echo "ENCRYPTED KEY:"; base64 -w0 /tmp/k.enc; echo
+            echo "ENCRYPTED REPORT:"; base64 -w0 /tmp/report.enc; echo
+          fi
+          rm -f /tmp/report.json /tmp/k
       # Run by hand with check_ads_live=yes: sync every client's Meta numbers now
       # and say how the live Meta / Google sync is going. Counts only.
       - name: Check the live ad numbers
