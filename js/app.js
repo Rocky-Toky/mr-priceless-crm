@@ -514,7 +514,6 @@ const ONBOARDING_SECTIONS = [
     { key: "meta_partner_access", plat: "meta", text: "Get full partner access on their Meta ad account." },
     { key: "fb_page_access", plat: "meta", text: "On their Facebook Page, get access to Content, Ads, Insights, Leads, Creator Content, and Creator Management." },
     { key: "fb_page_system_user", plat: "meta", text: "Share their Facebook Page with our Meta system user, so their leads come straight into their app (Clients → App usage → Check Facebook Pages shows \"We can read them\")." },
-    { key: "meta_dataset_card", plat: "meta", text: "Create a dataset in their Meta Events Manager." },
     { key: "meta_card_details", plat: "meta", text: "Have them add their card details to the Meta ad account so the ads can run." },
   ]},
   { section: "Google Ads Access", items: [
@@ -546,6 +545,11 @@ const ONBOARDING_SECTIONS = [
   ]},
   { section: "Launch Prep", items: [
     { key: "meta_ad_account_id", plat: "meta", text: "Add their Meta Ad Account ID to Clients, so their campaigns and creatives start syncing in automatically.", derivedFrom: "meta_ad_account_id" },
+    // Rocky, 11 Dec 2026: "Add as an onboarding setup to set up conversation API". Replaced the old manual
+    // "Create a dataset in their Meta Events Manager" step (key meta_dataset_card, retired): Find or make it
+    // (capiSetup, the same as Edit details) uses the dataset on their ad account or makes one, so it needs the
+    // ad account ID above first.
+    { key: "meta_capi", plat: "meta", text: "Set up the Conversions API - press Find or make it, so every lead's stage in their app (site visit, quote sent, job won) goes back to Meta and their ads learn which leads turn into work.", derivedFrom: "meta_dataset_id" },
     { key: "test_lead", text: "Send a test lead through their form and check it lands in their app and texts them." },
     { key: "ad_start_date", text: "Add the date we start running their ads to Clients, so we know when to invoice them.", derivedFrom: "ad_start_date" },
   ]},
@@ -566,7 +570,7 @@ const ONBOARDING_STEPS = ONBOARDING_SECTIONS.flatMap((s) => s.items.map((item) =
 // What has to be filled in before a client can go Live (Rocky, 8 Dec 2026: "make it so it doesn't allow me to
 // drag it into live unless every non optional field is filled"): which ads we run, and every box on their
 // checklist for their platform except optional ones (Rough margin) and the ads live date (going Live sets it).
-const ONB_FIELD_NAMES = { website: "Their website", phone: "Their phone number", email: "Their email", meta_ad_account_id: "Meta ad account ID" };
+const ONB_FIELD_NAMES = { website: "Their website", phone: "Their phone number", email: "Their email", meta_ad_account_id: "Meta ad account ID", meta_dataset_id: "Conversions API (Meta dataset)" };
 function onbMissing(c){
   const miss = [];
   if (!onbPicked(c)) miss.push({ key: "plat", label: "Meta, Google or both", phase: 0 });
@@ -9474,7 +9478,7 @@ function openOnbModal(id){
 // one clean list. Steps tied to a client field tick themselves once it's
 // filled in (and can be filled in right here); question steps take the
 // client's answer, which also feeds their qualified lead structure.
-const OB_FIELD_INPUT = { website: "text", phone: "tel", email: "email", meta_ad_account_id: "text", ad_start_date: "date" };
+const OB_FIELD_INPUT = { website: "text", phone: "tel", email: "email", meta_ad_account_id: "text", meta_dataset_id: "text", ad_start_date: "date" };
 function onbStepDone(c, s){
   const p = c.onboarding_progress || {};
   if (s.derivedFrom) return Boolean(String(c[s.derivedFrom] ?? "").trim());
@@ -9519,7 +9523,13 @@ function onbChecklistHtml(c, inline = false){
     if (s.derivedFrom){
       const type = OB_FIELD_INPUT[s.derivedFrom] || "text";
       const val = type === "date" ? String(c[s.derivedFrom] || "").slice(0, 10) : (c[s.derivedFrom] || "");
-      extra = `<input class="ob-input${red}" type="${type}" data-onb-field="client:${s.derivedFrom}" value="${escapeHtml(val)}" placeholder="${escapeHtml(s.derivedFrom === "meta_ad_account_id" ? "e.g. act_1234567890" : "Type it here")}">`;
+      const ph = s.derivedFrom === "meta_ad_account_id" ? "e.g. act_1234567890" : s.derivedFrom === "meta_dataset_id" ? "Their dataset ID (or press Find or make it)" : "Type it here";
+      extra = `<input class="ob-input${red}" type="${type}" data-onb-field="client:${s.derivedFrom}" value="${escapeHtml(val)}" placeholder="${escapeHtml(ph)}">`;
+      // The Conversions API step: one button that finds their Meta dataset or makes one (capiSetup).
+      if (s.derivedFrom === "meta_dataset_id"){
+        const note = state.capiMsg?.[c.id] || (c.meta_dataset_id ? "Set - lead stages from their app go back to Meta." : !c.meta_ad_account_id ? "Add their Meta Ad Account ID above first." : "");
+        extra = `<div class="obc-capi">${extra}<button type="button" class="btn ${c.meta_dataset_id ? "ghost" : "gold"} sm" data-action="onb-capi" data-id="${c.id}">Find or make it</button></div>${note ? `<small class="obc-capi-note">${escapeHtml(note)}</small>` : ""}`;
+      }
     } else if (s.answerable){
       extra = `<input class="ob-input${red}" type="text" data-onb-field="ess:${s.key}" value="${escapeHtml(p[s.key + ONBOARDING_ANSWER_SUFFIX] || "")}" placeholder="${escapeHtml(s.fieldLabel || "Their answer")}">`;
     } else if (s.video){
@@ -9797,6 +9807,20 @@ async function handleOnbAction(action, id, btn){
     const on = !(c.onboarding_progress || {})[key];
     await saveLaunchProgress(c, { [key]: on ? true : null });
     if (IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
+    return true;
+  }
+  if (action === "onb-capi"){
+    // Conversions API step: find their Meta dataset or make one, using whatever ID is typed in the box.
+    const typed = (btn.closest(".obc-capi")?.querySelector("input")?.value || "").replace(/\D/g, "");
+    if (!c.meta_ad_account_id && !typed && IS_CONFIGURED){ state.capiMsg = { ...(state.capiMsg || {}), [c.id]: "Add their Meta Ad Account ID above first." }; }
+    else {
+      btn.disabled = true; btn.textContent = "Checking Meta...";
+      const r = await capiSetup(c.id, typed);
+      state.capiMsg = { ...(state.capiMsg || {}), [c.id]: r.msg };
+      if (r.ok && IS_CONFIGURED){ await DataLayer.fetchAll(); renderAll(); }
+    }
+    if (state.onbOpenId) renderOnbModal();
+    renderClientOnboarding(c);
     return true;
   }
   if (action === "onb-move"){ await moveOnbStage(c, btn.dataset.stage); return true; }
@@ -13982,23 +14006,28 @@ async function capiNote(c){
       : "Set. Lead stages will go to Meta as their Facebook leads move in their app.";
   } catch (_) {}
 }
-async function capiFind(){
-  const id = $("#client-form-id")?.value;
-  const btn = $("#client-meta-dataset-find"), note = $("#client-meta-dataset-note");
-  if (!id){ note.textContent = "Save the client first."; return; }
-  if (!IS_CONFIGURED){ note.textContent = "Demo mode: this finds their dataset on the live CRM."; return; }
-  const typed = $("#client-meta-dataset").value.replace(/\D/g, "");
-  btn.disabled = true; note.textContent = "Checking Meta...";
+// Finds the client's Meta dataset or makes one (sync-meta-leads capi_setup), saving a typed ID first.
+// Shared by Edit details and the onboarding checklist's Conversions API step. Returns { ok, msg, dataset_id }.
+async function capiSetup(id, typed){
+  if (!id) return { ok: false, msg: "Save the client first." };
+  if (!IS_CONFIGURED) return { ok: false, msg: "Demo mode: this finds their dataset on the live CRM." };
   try {
     if (typed) await supabase.from("clients").update({ meta_dataset_id: typed }).eq("id", id);
     const { data, error } = await supabase.functions.invoke("sync-meta-leads", { body: { action: "capi_setup", client_id: id } });
-    if (error || data?.error){ note.textContent = data?.error || "Couldn't reach Meta. Try again."; return; }
-    $("#client-meta-dataset").value = data.dataset_id;
+    if (error || data?.error) return { ok: false, msg: data?.error || "Couldn't reach Meta. Try again." };
     const c = state.clients.find(x => x.id === id);
     if (c) c.meta_dataset_id = data.dataset_id;
-    note.textContent = (data.made ? "Made a new dataset" : "Found their dataset") + (data.name ? ` (${data.name})` : "") + ". Lead stages will start going to Meta.";
-  } catch (_) { note.textContent = "Couldn't reach Meta. Try again."; }
-  finally { btn.disabled = false; }
+    return { ok: true, dataset_id: data.dataset_id, msg: (data.made ? "Made a new dataset" : "Found their dataset") + (data.name ? ` (${data.name})` : "") + ". Lead stages will start going to Meta." };
+  } catch (_) { return { ok: false, msg: "Couldn't reach Meta. Try again." }; }
+}
+async function capiFind(){
+  const id = $("#client-form-id")?.value;
+  const btn = $("#client-meta-dataset-find"), note = $("#client-meta-dataset-note");
+  btn.disabled = true; note.textContent = id && IS_CONFIGURED ? "Checking Meta..." : "";
+  const r = await capiSetup(id, $("#client-meta-dataset").value.replace(/\D/g, ""));
+  if (r.ok) $("#client-meta-dataset").value = r.dataset_id;
+  note.textContent = r.msg;
+  btn.disabled = false;
 }
 
 async function autoSyncAds(clientId){
