@@ -713,8 +713,8 @@ jobs:
           REPORT_KEY: ${{ inputs.read_capi }}
         run: |
           q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
-          q "select coalesce(json_agg(json_build_object('name', c.name, 'stage', c.stage, 'is_test', c.is_test, 'ad_account', c.meta_ad_account_id, 'dataset', c.meta_dataset_id, 'meta_leads_7d', (select count(*) from client_leads l where l.client_id = c.id and l.external_lead_id like 'meta:%' and coalesce(l.lead_created_at, l.created_at) > now() - interval '7 days'), 'events', (select coalesce(json_object_agg(status, n), '{}'::json) from (select status, count(*) as n from meta_crm_events e where e.client_id = c.id group by 1) x), 'by_stage', (select coalesce(json_object_agg(event_name, n), '{}'::json) from (select event_name, count(*) as n from meta_crm_events e where e.client_id = c.id and status = 'sent' group by 1) y), 'last_sent', (select max(sent_at) from meta_crm_events e where e.client_id = c.id), 'last_error', (select max(error) from meta_crm_events e where e.client_id = c.id and error is not null)) order by c.name), '[]'::json) as r from clients c where coalesce(c.meta_ad_account_id, '') <> '' or coalesce(c.meta_dataset_id, '') <> ''" | jq '.[0].r' > /tmp/report.json
-          jq -c '{clients: length, with_dataset: ([.[] | select((.dataset // "") != "")] | length)}' /tmp/report.json
+          q "$(cat .github/read_capi.sql)" | jq '.[0].r' > /tmp/report.json
+          jq -c '{clients: (.clients | length), with_dataset: ([.clients[] | select((.dataset // "") != "")] | length), events: .events_total, job: .job, runs: (.job_runs | length)}' /tmp/report.json
           if [ "$REPORT_KEY" != "yes" ]; then
             echo "$REPORT_KEY" | base64 -d > /tmp/pub.pem
             openssl rand -hex 32 > /tmp/k
