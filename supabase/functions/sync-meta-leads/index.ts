@@ -368,6 +368,26 @@ async function capiSetup(admin: any, clientId: string) {
   }
 }
 
+// Every current client with a Meta ad account: find or make their dataset (manual workflow run setup_capi=yes).
+async function capiSetupAll(admin: any) {
+  const { data: cs } = await admin.from("clients").select("id, stage, is_test, meta_ad_account_id")
+    .not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
+  const out = { clients: 0, found: 0, made: 0, checked: 0, failed: 0, why: {} as Record<string, number> };
+  for (const c of cs || []) {
+    if (c.is_test || ["churned", "archived"].includes(String(c.stage || ""))) continue;
+    out.clients++;
+    const r: any = await capiSetup(admin, c.id);
+    if (r.error) {
+      out.failed++;
+      const why = String(r.error).replace(/\d{5,}/g, "#").slice(0, 120);   // no ids in public logs
+      out.why[why] = (out.why[why] || 0) + 1;
+    } else if (r.checked) out.checked++;
+    else if (r.made) out.made++;
+    else out.found++;
+  }
+  return out;
+}
+
 // Send waiting events (oldest first) for every client with a dataset.
 async function capiSend(admin: any) {
   const token = metaToken();
@@ -438,6 +458,7 @@ Deno.serve(async (req: Request) => {
     if (cb.action === "client_check") return json(await clientCheck(admin));
     if (cb.action === "client_leads") return json(await clientLeadsSync(admin));
     if (cb.action === "capi_send") return json(await capiSend(admin));
+    if (cb.action === "capi_setup_all") return json(await capiSetupAll(admin));
     if (cb.action === "client_catchup") {
       const days = Math.min(45, Math.max(1, Number(cb.days) || 30));
       return json(await clientLeadsSync(admin, days * 86400e3));
