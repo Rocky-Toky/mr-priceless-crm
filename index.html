@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=579">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=579">
-<link rel="stylesheet" href="css/priorities.css?v=579">
-<link rel="stylesheet" href="css/fx.css?v=579">
+<link rel="stylesheet" href="css/style.css?v=580">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=580">
+<link rel="stylesheet" href="css/priorities.css?v=580">
+<link rel="stylesheet" href="css/fx.css?v=580">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -25,7 +25,7 @@
     <p class="boot-slow" id="boot-slow" hidden>Taking a little longer than usual - hang tight.</p>
   </div>
 </div>
-<script src="js/waves.js?v=21"></script>
+<script src="js/waves.js?v=22"></script>
 
 <!-- ───────── Shared celebration layer (confetti / ambient glow / floating clouds) ───────── -->
 <div id="amb"><div id="amb-g"></div></div>
@@ -2448,7 +2448,7 @@
         <span class="wp-file-icon">PDF</span>
         <span class="wp-file-text"><strong id="wp-file-name">Welcome pack.pdf</strong><span>Drag this straight into your email, or click to download again</span></span>
       </a>
-      <a class="wp-file" id="wp-intro-file" draggable="true" href="assets/company-introduction.pdf?v=22" download="Mr Priceless Company Introduction.pdf">
+      <a class="wp-file" id="wp-intro-file" draggable="true" href="assets/company-introduction.pdf?v=23" download="Mr Priceless Company Introduction.pdf">
         <span class="wp-file-icon">PDF</span>
         <span class="wp-file-text"><strong>Mr Priceless Company Introduction.pdf</strong><span>Drag this in too, or click to download</span></span>
       </a>
@@ -2690,6 +2690,9 @@
 
       <div class="modal-section-label">Meta &amp; Reporting</div>
       <div class="field"><label>Meta Ad Account ID</label><input type="text" id="client-meta-account" placeholder="e.g. 1234567890 (act_ prefix added automatically)"></div>
+      <div class="field"><label>Meta dataset ID <span class="muted">(sends lead stages back to Meta)</span></label>
+        <div style="display:flex;gap:8px"><input type="text" id="client-meta-dataset" placeholder="e.g. 1234567890123456" style="flex:1"><button type="button" class="btn ghost sm" id="client-meta-dataset-find">Find or make it</button></div>
+        <div class="muted" id="client-meta-dataset-note" style="font-size:12px;margin-top:4px"></div></div>
       <div class="field"><label>Ad Start Date</label><input type="date" id="client-ad-start-date"></div>
       <div class="field"><label>Report Email</label><input type="email" id="client-report-email" placeholder="Where the automated fortnightly ad report gets sent"></div>
       <div class="modal-actions">
@@ -3068,18 +3071,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=579"></script>
-<script src="js/supabaseClient.js?v=579"></script>
-<script src="js/report-pdf.js?v=579"></script>
-<script src="js/plan-pdf.js?v=579"></script>
-<script src="js/workshop-pdf.js?v=579"></script>
-<script src="js/receipt-pdf.js?v=579"></script>
-<script src="js/welcome-pdf.js?v=579"></script>
-<script src="js/builtin-playbooks.js?v=579"></script>
-<script src="js/builtin-email-templates.js?v=579"></script>
-<script src="js/app.js?v=579"></script>
-<script src="js/meetings-tracker.js?v=579"></script>
-<script src="js/todo.js?v=579"></script>
-<script src="js/fx.js?v=579"></script>
+<script src="js/config.js?v=580"></script>
+<script src="js/supabaseClient.js?v=580"></script>
+<script src="js/report-pdf.js?v=580"></script>
+<script src="js/plan-pdf.js?v=580"></script>
+<script src="js/workshop-pdf.js?v=580"></script>
+<script src="js/receipt-pdf.js?v=580"></script>
+<script src="js/welcome-pdf.js?v=580"></script>
+<script src="js/builtin-playbooks.js?v=580"></script>
+<script src="js/builtin-email-templates.js?v=580"></script>
+<script src="js/app.js?v=580"></script>
+<script src="js/meetings-tracker.js?v=580"></script>
+<script src="js/todo.js?v=580"></script>
+<script src="js/fx.js?v=580"></script>
 </body>
 </html>
