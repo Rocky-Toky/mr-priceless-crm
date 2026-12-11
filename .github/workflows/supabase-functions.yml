@@ -209,6 +209,10 @@ on:
         description: "Type yes to check which client Facebook Pages we can read leads from directly, or catchup to also pull in the last 30 days of Facebook leads the clients' apps missed (quiet - no new-lead texts; counts only)"
         required: false
         default: ""
+      setup_capi:
+        description: "Type yes to find or make every client's Meta dataset (Conversions API for CRM, sql/175), then send what's waiting (counts only)"
+        required: false
+        default: ""
       check_ads_live:
         description: "Type yes to sync every client's Meta ad numbers now and print how the live Meta / Google sync is going (counts only)"
         required: false
@@ -678,6 +682,25 @@ jobs:
           q "with c as (select distinct client_id from meta_daily), m as (select client_id, sum(leads) filter (where day >= current_date - 7) as meta_7d, sum(leads) filter (where day >= current_date - 30) as meta_30d from meta_daily group by 1), p as (select client_id, bool_or(can_read) as page_readable, count(*) as pages from client_meta_pages group by 1), l as (select client_id, count(*) filter (where coalesce(lead_created_at, created_at) >= now() - interval '7 days' and coalesce(source,'') <> 'website') as app_7d, count(*) filter (where coalesce(lead_created_at, created_at) >= now() - interval '30 days' and coalesce(source,'') <> 'website') as app_30d, count(*) filter (where coalesce(lead_created_at, created_at) >= now() - interval '30 days' and source = 'meta') as from_meta_30d, count(*) filter (where coalesce(lead_created_at, created_at) >= now() - interval '30 days' and source not in ('meta','website')) as other_30d from client_leads group by 1) select row_number() over (order by coalesce(m.meta_30d,0) desc) as client_no, p.page_readable, p.pages, m.meta_7d, coalesce(l.app_7d,0) as app_7d, m.meta_30d, coalesce(l.app_30d,0) as app_30d, coalesce(l.from_meta_30d,0) as from_meta_30d, coalesce(l.other_30d,0) as via_ghl_or_other_30d from c left join m using (client_id) left join p using (client_id) left join l using (client_id) order by 1" | jq -c '.[]'
           echo "Latest lead pulled straight from Meta, and the last Page check:"
           q "select max(created_at) filter (where source='meta') as last_meta_insert, (select max(checked_at) from client_meta_pages) as last_page_check from client_leads" | jq -c '.[0]'
+      # Run by hand with setup_capi=yes: every client's Meta dataset for the
+      # Conversions API for CRM (sql/175), then send what's waiting. Counts only.
+      - name: Set up client Meta datasets
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.setup_capi == 'yes'
+        run: |
+          q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
+          secret=$(q "select value from app_secrets where name = 'inbound_cron_secret'" | jq -r '.[0].value')
+          echo "::add-mask::$secret"
+          echo "Datasets:"
+          curl -sS -m 300 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/sync-meta-leads" \
+            -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
+            -H "x-cron-secret: $secret" --data '{"action":"capi_setup_all"}' | jq -c '.'
+          echo "Sending what's waiting:"
+          curl -sS -m 150 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/sync-meta-leads" \
+            -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
+            -H "x-cron-secret: $secret" --data '{"action":"capi_send"}' | jq -c '.'
+          echo "Events (counts):"
+          q "select status, count(*), left(coalesce(regexp_replace(max(error), '[0-9]{5,}', '#', 'g'),''),120) as last_error from meta_crm_events group by 1 order by 1" | jq -c '.[]'
+          q "select count(*) filter (where coalesce(meta_dataset_id,'') <> '') as with_dataset, count(*) filter (where coalesce(meta_ad_account_id,'') <> '') as with_ad_account from clients where not coalesce(is_test,false)" | jq -c '.[0]'
       # Run by hand with check_ads_live=yes: sync every client's Meta numbers now
       # and say how the live Meta / Google sync is going. Counts only.
       - name: Check the live ad numbers
