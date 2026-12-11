@@ -4420,6 +4420,8 @@ function openEditClientModal(c){
   $("#client-monthly-ad-spend").value = c.monthly_ad_spend != null ? c.monthly_ad_spend : "";
   $("#client-notes").value = c.notes||"";
   $("#client-meta-account").value = c.meta_ad_account_id||"";
+  $("#client-meta-dataset").value = c.meta_dataset_id||"";
+  capiNote(c);
   $("#client-ad-start-date").value = c.ad_start_date||"";
   $("#client-report-email").value = c.report_email||"";
   $("#client-churn-risk").value = c.churn_risk||"";
@@ -13961,6 +13963,44 @@ async function handleWorkshopAction(action, id, btn){
 // A Meta ad account ID was just added or changed: pull its campaigns and ads
 // in straight away (quietly), so the call screen's "About the ad they saw"
 // and the creative pages fill in without waiting for the daily sync.
+// Conversions API for CRM (sql/175): each Meta lead's stage moves in the client's app go back to
+// Meta through their dataset. capiNote shows what's been sent; capiFind finds or makes the dataset.
+async function capiNote(c){
+  const el = $("#client-meta-dataset-note");
+  if (!el) return;
+  el.textContent = c?.meta_dataset_id ? "" : "Not set yet: lead stages aren't going back to Meta for this client.";
+  if (!IS_CONFIGURED || !c?.id || !c.meta_dataset_id) return;
+  try {
+    const since = new Date(Date.now() - 30 * 86400e3).toISOString();
+    const { data } = await supabase.from("meta_crm_events").select("status, error, sent_at").eq("client_id", c.id).gte("created_at", since).order("created_at", { ascending: false }).limit(1000);
+    if ($("#client-form-id")?.value !== c.id) return;
+    const rows = data || [];
+    const n = (st) => rows.filter(r => r.status === st).length;
+    const err = rows.find(r => r.error && r.status !== "sent")?.error;
+    el.textContent = rows.length
+      ? `Last 30 days: ${n("sent")} sent to Meta, ${n("waiting")} waiting${n("failed") ? `, ${n("failed")} failed` : ""}.${err ? " Last problem: " + err : ""}`
+      : "Set. Lead stages will go to Meta as their Facebook leads move in their app.";
+  } catch (_) {}
+}
+async function capiFind(){
+  const id = $("#client-form-id")?.value;
+  const btn = $("#client-meta-dataset-find"), note = $("#client-meta-dataset-note");
+  if (!id){ note.textContent = "Save the client first."; return; }
+  if (!IS_CONFIGURED){ note.textContent = "Demo mode: this finds their dataset on the live CRM."; return; }
+  const typed = $("#client-meta-dataset").value.replace(/\D/g, "");
+  btn.disabled = true; note.textContent = "Checking Meta...";
+  try {
+    if (typed) await supabase.from("clients").update({ meta_dataset_id: typed }).eq("id", id);
+    const { data, error } = await supabase.functions.invoke("sync-meta-leads", { body: { action: "capi_setup", client_id: id } });
+    if (error || data?.error){ note.textContent = data?.error || "Couldn't reach Meta. Try again."; return; }
+    $("#client-meta-dataset").value = data.dataset_id;
+    const c = state.clients.find(x => x.id === id);
+    if (c) c.meta_dataset_id = data.dataset_id;
+    note.textContent = (data.made ? "Made a new dataset" : "Found their dataset") + (data.name ? ` (${data.name})` : "") + ". Lead stages will start going to Meta.";
+  } catch (_) { note.textContent = "Couldn't reach Meta. Try again."; }
+  finally { btn.disabled = false; }
+}
+
 async function autoSyncAds(clientId){
   if (!IS_CONFIGURED || !clientId) return;
   try {
@@ -25506,12 +25546,13 @@ function setupModals(){
   });
 
   $("#add-client-btn")?.addEventListener("click", () => {
-    $("#client-form").reset(); $("#client-form-id").value="";
+    $("#client-form").reset(); $("#client-form-id").value=""; $("#client-meta-dataset-note").textContent = "";
     $("#client-stage").innerHTML = clientPickStages().map(s => `<option value="${s.key}">${s.label}</option>`).join("");
     toggleClientQuoteTargetField();
     $("#client-modal-title").textContent="Add Client"; openModal("client-modal");
   });
   $("#client-stage")?.addEventListener("change", toggleClientQuoteTargetField);
+  $("#client-meta-dataset-find")?.addEventListener("click", capiFind);
   $("#client-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = $("#client-form-id").value;
@@ -25536,6 +25577,9 @@ function setupModals(){
       updated_at: new Date().toISOString(),
     };
     if (!existing || existing.stage !== stage) row.stage_changed_at = new Date().toISOString();
+    // Only sent when it changes, so the form still saves where the column isn't there yet (sql/175).
+    const datasetId = $("#client-meta-dataset").value.replace(/\D/g, "") || null;
+    if (datasetId !== (existing?.meta_dataset_id || null)) row.meta_dataset_id = datasetId;
     // The renewal / review date follows the ads live date (Max, 1 Dec 2026).
     if (row.ad_start_date && row.ad_start_date !== (existing?.ad_start_date || null)) row.renewal_date = row.ad_start_date;
     if (!row.name) return;

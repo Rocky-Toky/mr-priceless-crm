@@ -8,6 +8,8 @@
 //     { action: "pages" }              the Facebook pages the token can see
 //     { action: "pick", page_ids }     which page(s) the leads come from
 //     { action: "sync" }               copy new leads in now
+//     { action: "capi_setup", client_id }  find or make the client's Meta dataset (sql/175)
+//     { action: "capi_send" }          send waiting lead stage events to Meta now (also cron)
 //
 // Uses the META_SYSTEM_USER_TOKEN function secret (the same one sync-client-ads
 // uses). For leads it needs the Mr Priceless page assigned to that system user
@@ -16,6 +18,7 @@
 // run catches up on 90 days. Logs carry counts only.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { BATCH, buildEvent, type CrmEvent, MAX_TRIES, tooOld } from "./capi.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -330,6 +333,94 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
   return { saved, seen, errors, rechecked, cut };
 }
 
+
+// ---- Conversions API for CRM (sql/175) ----
+const metaToken = () => Deno.env.get("META_SYSTEM_USER_TOKEN") || "";
+
+// Find the client's dataset (pixel) on their ad account, or make one. Saves it on the client.
+async function capiSetup(admin: any, clientId: string) {
+  const token = metaToken();
+  if (!token) return { error: "The Meta token isn't set up on the server." };
+  const { data: c } = await admin.from("clients").select("id, name, meta_ad_account_id, meta_dataset_id").eq("id", clientId).maybeSingle();
+  if (!c) return { error: "Client not found." };
+  try {
+    if (c.meta_dataset_id) {
+      const d = await graph(String(c.meta_dataset_id).replace(/\D/g, ""), { fields: "id,name" }, token);
+      return { dataset_id: String(d.id), name: d.name || null, made: false, checked: true };
+    }
+    const act = String(c.meta_ad_account_id || "").replace(/\D/g, "");
+    if (!act) return { error: "Add their Meta ad account ID first." };
+    const have = await graph(`act_${act}/adspixels`, { fields: "id,name" }, token);
+    let d = Array.isArray(have?.data) && have.data.length ? have.data[0] : null;
+    let made = false;
+    if (!d) {
+      const q = new URLSearchParams({ name: `${String(c.name || "Client").slice(0, 60)} - leads`, access_token: token });
+      const res = await fetch(`${GRAPH}/act_${act}/adspixels`, { method: "POST", body: q });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body?.error) throw new Error(plainMetaError(body?.error, res.status));
+      d = { id: body.id, name: `${c.name} - leads` };
+      made = true;
+    }
+    await admin.from("clients").update({ meta_dataset_id: String(d.id), updated_at: new Date().toISOString() }).eq("id", c.id);
+    return { dataset_id: String(d.id), name: d.name || null, made };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+// Send waiting events (oldest first) for every client with a dataset.
+async function capiSend(admin: any) {
+  const token = metaToken();
+  if (!token) return { error: "no token" };
+  const started = Date.now();
+  const out = { sent: 0, failed: 0, skipped: 0, clients: 0, errors: 0 };
+  const { data: clients } = await admin.from("clients").select("id, meta_dataset_id").not("meta_dataset_id", "is", null).neq("meta_dataset_id", "");
+  // Too old for Meta, whether or not the client has a dataset yet.
+  const cut = new Date(Date.now() - 7 * 86400e3 + 3600e3).toISOString();
+  const { data: old } = await admin.from("meta_crm_events").update({ status: "skipped", error: "Over 7 days old" }).eq("status", "waiting").lt("event_time", cut).select("id");
+  out.skipped += (old || []).length;
+  for (const c of clients || []) {
+    if (Date.now() - started > RUN_BUDGET_MS) break;
+    const dataset = String(c.meta_dataset_id).replace(/\D/g, "");
+    if (!dataset) continue;
+    const { data: evs } = await admin.from("meta_crm_events").select("id, lead_id, meta_lead_id, stage, event_name, event_time, value, tries")
+      .eq("client_id", c.id).eq("status", "waiting").order("event_time").limit(500);
+    if (!evs?.length) continue;
+    out.clients++;
+    const leadIds = [...new Set(evs.map((e: any) => e.lead_id))];
+    const leads = new Map<string, any>();
+    for (let i = 0; i < leadIds.length; i += 100) {
+      const { data } = await admin.from("client_leads").select("id, phone, email, lead_created_at, created_at").in("id", leadIds.slice(i, i + 100));
+      for (const l of data || []) leads.set(l.id, l);
+    }
+    for (let i = 0; i < evs.length; i += BATCH) {
+      const batch = evs.slice(i, i + BATCH).filter((e: any) => !tooOld(e as CrmEvent));
+      if (!batch.length) continue;
+      const data = await Promise.all(batch.map((e: any) => buildEvent(e as CrmEvent, leads.get(e.lead_id))));
+      const res = await fetch(`${GRAPH}/${dataset}/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data, access_token: token }),
+      });
+      const body = await res.json().catch(() => ({}));
+      const ids = batch.map((e: any) => e.id);
+      if (res.ok && !body?.error) {
+        await admin.from("meta_crm_events").update({ status: "sent", sent_at: new Date().toISOString(), error: null }).in("id", ids);
+        out.sent += ids.length;
+      } else {
+        out.errors++;
+        const msg = plainMetaError(body?.error, res.status);
+        for (const e of batch) {
+          const tries = (e.tries || 0) + 1;
+          await admin.from("meta_crm_events").update({ tries, error: msg, status: tries >= MAX_TRIES ? "failed" : "waiting" }).eq("id", e.id);
+          if (tries >= MAX_TRIES) out.failed++;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: corsHeaders });
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
@@ -346,6 +437,7 @@ Deno.serve(async (req: Request) => {
     try { cb = (await req.json()) ?? {}; } catch { cb = {}; }
     if (cb.action === "client_check") return json(await clientCheck(admin));
     if (cb.action === "client_leads") return json(await clientLeadsSync(admin));
+    if (cb.action === "capi_send") return json(await capiSend(admin));
     if (cb.action === "client_catchup") {
       const days = Math.min(45, Math.max(1, Number(cb.days) || 30));
       return json(await clientLeadsSync(admin, days * 86400e3));
@@ -371,5 +463,11 @@ Deno.serve(async (req: Request) => {
   if (body.action === "sync") return json(await syncLeads(admin));
   if (body.action === "client_check") return json(await clientCheck(admin));
   if (body.action === "client_leads") return json(await clientLeadsSync(admin));
+  if (body.action === "capi_setup") {
+    const id = String(body.client_id || "");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Pick a client." }, 400);
+    return json(await capiSetup(admin, id));
+  }
+  if (body.action === "capi_send") return json(await capiSend(admin));
   return json({ error: "Unknown action." }, 400);
 });
