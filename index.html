@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=582">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=582">
-<link rel="stylesheet" href="css/priorities.css?v=582">
-<link rel="stylesheet" href="css/fx.css?v=582">
+<link rel="stylesheet" href="css/style.css?v=583">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=583">
+<link rel="stylesheet" href="css/priorities.css?v=583">
+<link rel="stylesheet" href="css/fx.css?v=583">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -381,6 +381,7 @@
       <button class="nav-item nav-hidden" data-page="script" data-workspace="sales"><span>Cold call script</span></button>
       <button class="nav-item nav-hidden" data-page="meeting-notes" data-workspace="sales"><span>Sales meeting notes</span></button>
       <button class="nav-item nav-hidden" data-page="my-commission" data-workspace="sales"><span>Commission</span></button>
+      <button class="nav-item nav-hidden" data-page="sweta" data-workspace="both"><span>Sweta's biggest constraints</span></button>
       <button class="nav-item nav-hidden" data-page="sit-rate" data-workspace="sales"><span>Meeting Sit Rate Process</span></button>
       <button class="nav-item nav-hidden" data-page="playbooks" data-workspace="sales">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
@@ -916,6 +917,14 @@
         <div><h2>Commission</h2><p>Who you're getting paid for, and how much.</p></div>
       </div>
       <div id="mc-root"></div>
+    </section>
+
+    <!-- Sweta's biggest constraints: Rocky and Max only (renderSweta, sql/177) -->
+    <section class="page" id="page-sweta">
+      <div class="page-header">
+        <div><h2>Sweta's biggest constraints</h2><p>What's holding her back, and what we're doing to get her past it. Only Rocky and Max can see this page.</p></div>
+      </div>
+      <div id="sc-root"></div>
     </section>
 
     <!-- Contacts -->
@@ -3071,18 +3080,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=582"></script>
-<script src="js/supabaseClient.js?v=582"></script>
-<script src="js/report-pdf.js?v=582"></script>
-<script src="js/plan-pdf.js?v=582"></script>
-<script src="js/workshop-pdf.js?v=582"></script>
-<script src="js/receipt-pdf.js?v=582"></script>
-<script src="js/welcome-pdf.js?v=582"></script>
-<script src="js/builtin-playbooks.js?v=582"></script>
-<script src="js/builtin-email-templates.js?v=582"></script>
-<script src="js/app.js?v=582"></script>
-<script src="js/meetings-tracker.js?v=582"></script>
-<script src="js/todo.js?v=582"></script>
-<script src="js/fx.js?v=582"></script>
+<script src="js/config.js?v=583"></script>
+<script src="js/supabaseClient.js?v=583"></script>
+<script src="js/report-pdf.js?v=583"></script>
+<script src="js/plan-pdf.js?v=583"></script>
+<script src="js/workshop-pdf.js?v=583"></script>
+<script src="js/receipt-pdf.js?v=583"></script>
+<script src="js/welcome-pdf.js?v=583"></script>
+<script src="js/builtin-playbooks.js?v=583"></script>
+<script src="js/builtin-email-templates.js?v=583"></script>
+<script src="js/app.js?v=583"></script>
+<script src="js/meetings-tracker.js?v=583"></script>
+<script src="js/todo.js?v=583"></script>
+<script src="js/fx.js?v=583"></script>
 </body>
 </html>

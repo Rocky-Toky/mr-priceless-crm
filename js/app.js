@@ -1966,6 +1966,9 @@ const MAIN_NAV = [
   { key: "money", label: "Money", delivery: true, icon: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
     // Commission = Thor's, the same page he sees (Rocky, 9 Dec 2026: "Add Thor's Commission part here so we can also see it").
     pages: [["receipts", "Payments"], ["expenses", "Expenses"], ["commission", "Commission"]] },
+  // Rocky and Max only: what's holding Sweta back and what we're doing about it (Rocky, 11 Dec 2026; renderSweta, sql/177).
+  { key: "sweta", label: "Sweta's biggest constraints", icon: '<path d="M2 20l6.5-10 4 6 2.5-3.5L22 20z"/><path d="M8.5 10V3"/><path d="M8.5 3l4.5 1.8-4.5 1.8"/>',
+    pages: [["sweta", "Sweta's biggest constraints"]] },
   // The Library is a hub (Rocky's rebuild, 30 Nov 2026): no tabs - the menu
   // item always opens the Library home, and every script / email / guide opens
   // its own page with "‹ Library" to get back (renderLibrary, .lib-crumb).
@@ -1980,6 +1983,7 @@ const DELIVERY_ONLY_PAGES = new Set(["receipts", "expenses"]);
 function mainPageOk(page){
   if (isDiallerOnly()) return DIALLER_ONLY_PAGES.includes(page);
   if (page === "my-commission") return false; // theirs only - the team has the Commission page
+  if (page === "sweta") return scCan(); // Rocky and Max only (sql/177 holds the real line)
   if (page === "lead-engine") return canAccessLeadEngine();
   if (page === "lead-results") return !IS_CONFIGURED || isRocky() || isMax();
   if (DELIVERY_ONLY_PAGES.has(page)) return canAccessDelivery();
@@ -2166,13 +2170,14 @@ function setupNav(){
     btn.addEventListener("click", () => {
       if (isLeadsOnly() && !LEADS_ONLY_PAGES.includes(btn.dataset.page)){ if (btn.dataset.page !== "lead-queue") $('.nav-item[data-page="lead-queue"]')?.click(); return; }
       if (isDiallerOnly() && !DIALLER_ONLY_PAGES.includes(btn.dataset.page)){ if (btn.dataset.page !== "dialer") $('.nav-item[data-page="dialer"]')?.click(); return; }
+      if (btn.dataset.page === "sweta" && !scCan()){ $('.nav-item[data-page="today"]')?.click(); return; } // Rocky and Max only
       mainEnsureWs(btn.dataset.page);
       flushRenders();
       state.page = btn.dataset.page;
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
       // Library pages open on whatever was picked on the Library home, so draw them fresh.
-      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission })[state.page]?.();
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission, sweta: renderSweta })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -4045,6 +4050,224 @@ function renderMyCommission(){
   </div>`;
 }
 document.addEventListener("click", (e) => { if (e.target.closest("[data-mc-retry]")){ mcErr = ""; mcData = null; renderMyCommission(); } });
+
+// ───────── Sweta's biggest constraints (Rocky and Max only) ─────────
+// Rocky, 11 Dec 2026: "a section that only me and max will ever have access to which will be called Sweta biggest
+// constraints which is where we list out our employees biggest constraints and actions we can take to get her past
+// them". Its own menu section (#page-sweta, renderSweta) that only Rocky and Max see (scCan, mainPageOk); the database
+// holds the real line (sql/177: staff_constraints, read and changed only through is_employee_manager()). Loaded on its
+// own when the page opens (scLoad, at most every 30 seconds) - never in DataLayer, realtime or the saved cache.
+// One card per constraint, biggest first (rank, ▲▼): what's holding her back, what it looks like day to day, and the
+// actions to get her past it (tick when done, who's on it). "She's past this" moves it under "She's past these".
+const SC_PERSON = "sweta", SC_NAME = "Sweta";
+const SC_WHO = [["rocky", "Rocky"], ["max", "Max"], ["sweta", SC_NAME]];
+const scCan = () => !IS_CONFIGURED || isRocky() || isMax();
+let scItems = null, scErr = "", scLoading = false, scAt = 0, scFocus = null;
+const scTimers = new Map();
+const scAdding = new Map(); // id -> its insert, so a change made straight after adding waits for the row to exist
+const scNewId = () => (window.crypto?.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ Math.random() * 16 >> c / 4).toString(16)));
+const scOpen = () => (scItems || []).filter(r => !r.sorted_at).sort((a, b) => (a.rank - b.rank) || String(a.created_at).localeCompare(String(b.created_at)));
+const scDone = () => (scItems || []).filter(r => r.sorted_at).sort((a, b) => String(b.sorted_at).localeCompare(String(a.sorted_at)));
+const scRow = (id) => (scItems || []).find(r => r.id === id);
+const scActs = (r) => Array.isArray(r.actions) ? r.actions : (r.actions = []);
+// Typing in a box: don't redraw under the caret (the change still lands next time it draws).
+const scTyping = () => { const a = document.activeElement; return !!(a && a.closest?.("#sc-root") && /^(INPUT|TEXTAREA)$/.test(a.tagName)); };
+async function scLoad(force){
+  if (!scCan() || scLoading || (!force && scItems && Date.now() - scAt < 30e3)) return;
+  if (!IS_CONFIGURED){ if (!scItems) scItems = []; scAt = Date.now(); return; }
+  scLoading = true;
+  try {
+    const { data, error } = await supabase.from("staff_constraints").select("*").eq("person", SC_PERSON).order("rank").limit(500);
+    if (error) throw error;
+    const pending = new Set([...scTimers.keys()].map(k => k.split(":")[0]));
+    const fresh = (data || []).map(r => (pending.has(r.id) && scRow(r.id)) || r);
+    scAdding.forEach((_, id) => { const r = scRow(id); if (r && !fresh.some(x => x.id === id)) fresh.push(r); }); // still saving
+    scItems = fresh;
+    scErr = ""; scAt = Date.now();
+  } catch(e){ scErr = "Couldn't load the list. Check your connection and try again."; }
+  scLoading = false;
+  if (state.page === "sweta" && !scTyping()) renderSweta();
+}
+// Write some of a row's fields (they're already changed in memory).
+async function scPersist(row, fields){
+  if (!IS_CONFIGURED) return;
+  if (scAdding.has(row.id)) await scAdding.get(row.id);
+  if (!scRow(row.id)) return;
+  const patch = { updated_at: new Date().toISOString(), updated_by: pmMe() };
+  fields.forEach(f => { patch[f] = row[f]; });
+  const { error } = await supabase.from("staff_constraints").update(patch).eq("id", row.id);
+  if (error) rcToast("Couldn't save that - check your connection and try again.");
+}
+function scSaveSoon(row, field, ms = 700){
+  const k = row.id + ":" + field;
+  clearTimeout(scTimers.get(k));
+  scTimers.set(k, setTimeout(() => { scTimers.delete(k); scPersist(row, [field]); }, ms));
+}
+async function scAdd(title){
+  title = String(title || "").trim().slice(0, 300);
+  if (!title || !scItems) return;
+  const open = scOpen(), now = new Date().toISOString();
+  const row = { id: scNewId(), person: SC_PERSON, title, detail: "", actions: [], rank: open.length ? Math.max(...open.map(r => Number(r.rank) || 0)) + 1 : 1,
+    sorted_at: null, created_by: pmMe(), created_at: now, updated_at: now, updated_by: pmMe() };
+  scItems.push(row);
+  scFocus = { id: row.id, sel: "[data-sc-anew]" };
+  renderSweta();
+  if (!IS_CONFIGURED) return;
+  const ins = supabase.from("staff_constraints").insert({ ...row, actions: [] }).then(({ error }) => error, (e) => e || true);
+  scAdding.set(row.id, ins);
+  const error = await ins;
+  scAdding.delete(row.id);
+  if (error){ scItems = scItems.filter(r => r !== row); renderSweta(); rcToast("Couldn't add that - check your connection and try again."); }
+  else if (scActs(row).length) scSaveSoon(row, "actions", 0); // anything added while it was saving
+}
+async function scMove(id, dir){
+  const open = scOpen(), i = open.findIndex(r => r.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= open.length) return;
+  const was = new Map(open.map(r => [r, r.rank]));
+  open.forEach((r, k) => { r.rank = k + 1; });
+  [open[i].rank, open[j].rank] = [open[j].rank, open[i].rank];
+  renderSweta();
+  if (IS_CONFIGURED) await Promise.all(open.filter(r => was.get(r) !== r.rank).map(r => scPersist(r, ["rank"])));
+}
+async function scRemove(id){
+  const r = scRow(id);
+  if (!r || !confirm(`Delete "${r.title || "this constraint"}" and its actions? This can't be undone.`)) return;
+  scItems = scItems.filter(x => x !== r);
+  [...scTimers.keys()].filter(k => k.startsWith(id + ":")).forEach(k => { clearTimeout(scTimers.get(k)); scTimers.delete(k); });
+  renderSweta();
+  if (!IS_CONFIGURED) return;
+  const { error } = await supabase.from("staff_constraints").delete().eq("id", id);
+  if (error){ scItems.push(r); renderSweta(); rcToast("Couldn't delete that - check your connection and try again."); }
+}
+function scGrow(t){ t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 320) + "px"; }
+function scCardHtml(r, n){
+  const acts = scActs(r), done = acts.filter(a => a.done_at).length, all = acts.length && done === acts.length;
+  const who = (a) => `<select class="sc-who${a.who ? "" : " none"}" data-sc-who="${escapeHtml(a.id)}" aria-label="Who's doing it"><option value="">Who?</option>${SC_WHO.map(([k, l]) => `<option value="${k}"${a.who === k ? " selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select>`;
+  return `<li class="sc-card${all ? " ready" : ""}" data-sc-id="${escapeHtml(r.id)}">
+    <div class="sc-rank" aria-hidden="true">${n}</div>
+    <div class="sc-body">
+      <div class="sc-top">
+        <textarea class="sc-title" data-sc-f="title" rows="1" maxlength="300" placeholder="What's holding ${escapeHtml(SC_NAME)} back?" aria-label="Constraint">${escapeHtml(r.title || "")}</textarea>
+        <div class="sc-tools">
+          <button type="button" class="sc-ic" data-sc-move="-1" title="Move up" aria-label="Move up"${n === 1 ? " disabled" : ""}>▲</button>
+          <button type="button" class="sc-ic" data-sc-move="1" title="Move down" aria-label="Move down"${n === scOpen().length ? " disabled" : ""}>▼</button>
+          <button type="button" class="sc-ic del" data-sc-del title="Delete" aria-label="Delete this constraint">${ICONS.trash || "×"}</button>
+        </div>
+      </div>
+      <textarea class="sc-detail" data-sc-f="detail" rows="1" maxlength="2000" placeholder="What it looks like day to day (optional)" aria-label="What it looks like">${escapeHtml(r.detail || "")}</textarea>
+      <div class="sc-acts-h"><span>Actions to get her past it</span>${acts.length ? `<span class="sc-prog"><i style="width:${Math.round(done / acts.length * 100)}%"></i></span><b>${done} of ${acts.length} done</b>` : ""}</div>
+      <ul class="sc-acts">${acts.map(a => `<li class="sc-act${a.done_at ? " done" : ""}" data-sc-aid="${escapeHtml(a.id)}">
+        <button type="button" class="sc-tick" data-sc-tick title="${a.done_at ? "Not done" : "Done"}" aria-label="${a.done_at ? "Mark not done" : "Mark done"}" aria-pressed="${a.done_at ? "true" : "false"}"></button>
+        <input class="sc-act-t" data-sc-at value="${escapeHtml(a.text || "")}" maxlength="400" aria-label="Action">
+        ${who(a)}
+        <button type="button" class="sc-x" data-sc-adel title="Remove" aria-label="Remove this action">×</button>
+      </li>`).join("")}</ul>
+      <div class="sc-act-add"><span aria-hidden="true">+</span><input data-sc-anew maxlength="400" placeholder="Add an action, then press Enter" aria-label="Add an action"></div>
+      <div class="sc-foot"><button type="button" class="btn ${all ? "gold" : "ghost"} sm" data-sc-sort>She's past this ✓</button></div>
+    </div>
+  </li>`;
+}
+function renderSweta(){
+  const root = $("#sc-root");
+  if (!root || state.page !== "sweta") return;
+  if (!scCan()){ root.innerHTML = `<div class="sc-msg">Only Rocky and Max can open this page.</div>`; return; }
+  if (!scItems && !IS_CONFIGURED) scItems = []; // demo: starts empty, kept in memory
+  if (!scItems){
+    root.innerHTML = scErr ? `<div class="sc-msg bad">${escapeHtml(scErr)} <button type="button" class="btn ghost sm" data-sc-retry>Try again</button></div>` : `<div class="sc-msg">Loading…</div>`;
+    if (!scErr) scLoad();
+    return;
+  }
+  scLoad(); // at most every 30 seconds
+  const open = scOpen(), past = scDone();
+  root.innerHTML = `<div class="sc">
+    <div class="sc-add">
+      <input id="sc-new" maxlength="300" placeholder="Add a constraint - what's holding ${escapeHtml(SC_NAME)} back?" aria-label="New constraint">
+      <button type="button" class="btn gold" data-sc-add>Add</button>
+    </div>
+    ${scErr ? `<div class="sc-msg bad">${escapeHtml(scErr)} <button type="button" class="btn ghost sm" data-sc-retry>Try again</button></div>` : ""}
+    ${open.length ? `<ol class="sc-list">${open.map((r, i) => scCardHtml(r, i + 1)).join("")}</ol>`
+      : `<div class="sc-empty"><b>${past.length ? `Nothing holding ${escapeHtml(SC_NAME)} back right now` : "Nothing on the list yet"}</b><span>Add her biggest constraint above, then the actions that will get her past it.</span></div>`}
+    ${past.length ? `<details class="sc-past"><summary>She's past these <b>${past.length}</b></summary><ul>${past.map(r => {
+      const acts = scActs(r);
+      return `<li data-sc-id="${escapeHtml(r.id)}"><span class="sc-past-t"><b>${escapeHtml(r.title || "Constraint")}</b><small>Past it ${escapeHtml(mcDay(r.sorted_at))}${acts.length ? ` · ${acts.filter(a => a.done_at).length} of ${acts.length} actions done` : ""}</small></span>
+        <button type="button" class="btn ghost sm" data-sc-unsort>Put back</button><button type="button" class="sc-ic del" data-sc-del title="Delete" aria-label="Delete">${ICONS.trash || "×"}</button></li>`;
+    }).join("")}</ul></details>` : ""}
+  </div>`;
+  root.querySelectorAll(".sc-detail, .sc-title").forEach(scGrow);
+  if (scFocus){
+    const f = scFocus; scFocus = null;
+    const el = root.querySelector(`[data-sc-id="${CSS.escape(f.id)}"] ${f.sel}`) || (f.sel === "#sc-new" ? $("#sc-new") : null);
+    el?.focus();
+  }
+}
+function setupSweta(){
+  const card = (e) => e.target.closest("[data-sc-id]");
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#sc-root")) return;
+    const c = card(e), r = c && scRow(c.dataset.scId), b = e.target.closest("button");
+    if (!b) return;
+    if (b.matches("[data-sc-retry]")){ scErr = ""; scItems = null; renderSweta(); return; }
+    if (b.matches("[data-sc-add]")){ const i = $("#sc-new"); scAdd(i?.value); return; }
+    if (!r) return;
+    if (b.matches("[data-sc-move]")) return scMove(r.id, Number(b.dataset.scMove));
+    if (b.matches("[data-sc-del]")) return scRemove(r.id);
+    if (b.matches("[data-sc-sort], [data-sc-unsort]")){
+      const back = b.matches("[data-sc-unsort]");
+      r.sorted_at = back ? null : new Date().toISOString();
+      if (back){ const open = scOpen().filter(x => x !== r); r.rank = open.length ? Math.min(...open.map(x => Number(x.rank) || 0)) - 1 : 1; }
+      renderSweta();
+      scPersist(r, back ? ["sorted_at", "rank"] : ["sorted_at"]);
+      if (!back) rcToast(`Nice - ${SC_NAME} is past "${r.title || "that one"}".`);
+      return;
+    }
+    const li = e.target.closest("[data-sc-aid]"), a = li && scActs(r).find(x => x.id === li.dataset.scAid);
+    if (!a) return;
+    if (b.matches("[data-sc-tick]")) a.done_at = a.done_at ? null : new Date().toISOString();
+    else if (b.matches("[data-sc-adel]")) r.actions = scActs(r).filter(x => x !== a);
+    else return;
+    renderSweta();
+    scSaveSoon(r, "actions", 0);
+  });
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (!t.closest?.("#sc-root")) return;
+    const c = card(e), r = c && scRow(c.dataset.scId);
+    if (!r) return;
+    if (t.matches("[data-sc-f]")){
+      if (t.dataset.scF === "title" && /\n/.test(t.value)) t.value = t.value.replace(/\s*\n+\s*/g, " "); // one line, wrapped
+      r[t.dataset.scF] = t.dataset.scF === "title" ? t.value.slice(0, 300) : t.value;
+      scGrow(t); scSaveSoon(r, t.dataset.scF); return;
+    }
+    if (t.matches("[data-sc-at]")){ const a = scActs(r).find(x => x.id === t.closest("[data-sc-aid]")?.dataset.scAid); if (a){ a.text = t.value; scSaveSoon(r, "actions"); } }
+  });
+  document.addEventListener("change", (e) => {
+    const s = e.target;
+    if (!s.matches?.("#sc-root [data-sc-who]")) return;
+    const r = scRow(card(e)?.dataset.scId), a = r && scActs(r).find(x => x.id === s.dataset.scWho);
+    if (!a) return;
+    a.who = s.value || null;
+    s.classList.toggle("none", !a.who);
+    scSaveSoon(r, "actions", 0);
+  });
+  document.addEventListener("keydown", (e) => {
+    const t = e.target;
+    if (e.key !== "Enter" || e.isComposing || !t.closest?.("#sc-root")) return;
+    if (t.id === "sc-new"){ e.preventDefault(); scAdd(t.value); return; }
+    const r = scRow(card(e)?.dataset.scId);
+    if (!r) return;
+    if (t.matches("[data-sc-anew]")){
+      e.preventDefault();
+      const text = t.value.trim().slice(0, 400);
+      if (!text) return;
+      scActs(r).push({ id: scNewId(), text, who: null, done_at: null });
+      scFocus = { id: r.id, sel: "[data-sc-anew]" };
+      renderSweta();
+      scSaveSoon(r, "actions", 0);
+    } else if (t.matches(".sc-title, [data-sc-at]")){ e.preventDefault(); t.blur(); }
+  });
+  window.addEventListener("focus", () => { if (state.page === "sweta") scLoad(true); });
+  window.addEventListener("resize", () => { if (state.page === "sweta") $$("#sc-root .sc-detail, #sc-root .sc-title").forEach(scGrow); });
+}
 
 function dealActivityFor(dealId){
   return state.notes.filter(n => n.deal_id === dealId && n.title === "Called").sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
@@ -26556,6 +26779,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupJarvis();
   setupWorkLog();
   setupPriorities();
+  setupSweta();
   setupPlans();
   setupWorkshops();
   populateRegionIndustrySelects();
