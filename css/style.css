@@ -7336,6 +7336,13 @@ body.page-entering #page-today .tdx-cards .tdx-card:nth-child(n+4){animation-del
 .obc-capi .btn{flex:none;white-space:nowrap;}
 .obc-capi-note{display:block;margin-top:5px;font-size:12.5px;color:var(--text2);}
 @media (max-width:520px){ .obc-capi{flex-wrap:wrap;} .obc-capi .btn{flex:1 1 100%;} }
+/* Sync their Meta leads step: Check now + what the last check found (Rocky, 11 Dec 2026) */
+.obc-mlp{display:flex;align-items:center;gap:10px;margin-top:8px;}
+.obc-mlp .btn{flex:none;white-space:nowrap;}
+.obc-mlp-note{font-size:12.5px;line-height:1.4;color:var(--text2);}
+.obc-mlp-note.ok{color:var(--success);}
+.obc-mlp-note.bad{color:#b4532a;}
+@media (max-width:520px){ .obc-mlp{flex-direction:column;align-items:stretch;} }
 .obc-vthumb{width:150px;border-radius:11px;}
 .obc-vthumb .obh-play{width:40px;height:40px;}
 .obc-vthumb .obh-play svg{width:17px;height:17px;}

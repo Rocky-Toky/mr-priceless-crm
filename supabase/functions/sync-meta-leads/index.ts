@@ -177,17 +177,21 @@ async function clientPages(act: string, t: string): Promise<{ id: string; name: 
   }
   return [...found].map(([id, name]) => ({ id, name }));
 }
-export async function clientCheck(admin: any) {
+// onlyId: just one client (the onboarding checklist's "Sync their Meta leads" step, Rocky 11 Dec 2026).
+export async function clientCheck(admin: any, onlyId?: string) {
   const t = token();
   if (!t) return { error: "The Meta token isn't set up on the CRM yet." };
   const started = Date.now();
-  const { data: clients } = await admin.from("clients").select("id, meta_ad_account_id, stage").not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
+  let q = admin.from("clients").select("id, meta_ad_account_id, stage").not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
+  if (onlyId) q = q.eq("id", onlyId);
+  const { data: clients } = await q;
+  if (onlyId && !(clients || []).length) return { error: "Add their Meta Ad Account ID first." };
   let mine: { id: string; name: string; token: string }[] = [];
   try { mine = await pageList(t); } catch (_e) { mine = []; }
   const since = Math.floor((Date.now() - 30 * 86400e3) / 1000);
   let pages = 0, readable = 0, notReadable = 0, noPage = 0, n = 0;
   for (const c of clients || []) {
-    if (c.stage === "churned") continue;
+    if (c.stage === "churned" && !onlyId) continue;
     if (Date.now() - started > 240e3) break;
     n++;
     const found = await clientPages(actId(c.meta_ad_account_id), t);
@@ -482,7 +486,12 @@ Deno.serve(async (req: Request) => {
     return json(ids.length ? await syncLeads(admin) : { picked: 0 });
   }
   if (body.action === "sync") return json(await syncLeads(admin));
-  if (body.action === "client_check") return json(await clientCheck(admin));
+  if (body.action === "client_check") {
+    // With a client_id: just that client (the onboarding checklist's check), else every client.
+    const one = body.client_id == null ? "" : String(body.client_id);
+    if (one && !/^[0-9a-f-]{36}$/i.test(one)) return json({ error: "Pick a client." }, 400);
+    return json(await clientCheck(admin, one || undefined));
+  }
   if (body.action === "client_leads") return json(await clientLeadsSync(admin));
   if (body.action === "capi_setup") {
     const id = String(body.client_id || "");
