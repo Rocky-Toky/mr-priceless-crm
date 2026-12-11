@@ -21,6 +21,7 @@
 // records how each client's last sync went. Logs carry counts only.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { planImport } from "./history.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -457,6 +458,82 @@ async function syncAll(admin: any) {
     await Promise.all(todo.slice(i, i + PARALLEL).map(one));
   }
   return { connected: todo.length, checked, added, failed, skipped, no_contacts_access: noContacts, portal_pushes: pushed };
+}
+
+// ───────── GoHighLevel history into each client's app (Rocky, 11 Dec 2026) ─────────
+// Cron secret + { action: "import_history", dry, offset }: for every connected
+// client (not churned / archived / test), every GHL opportunity that has moved
+// past new goes into their app (planImport in history.ts says how - quietly,
+// nothing is texted or emailed). dry: work it out and count, change nothing.
+// One client at a time from offset; next_offset says where to carry on.
+// The report has client names and counts only (the workflow encrypts it).
+async function allRows(admin: any, clientId: string) {
+  const out: any[] = [];
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await admin.from("client_leads")
+      .select("id, external_lead_id, ghl_contact_id, ghl_opp_id, phone, email, lead_created_at, created_at, client_stage, client_stage_at, client_log, follow_status, status, ghl_status, ghl_closed_at")
+      .eq("client_id", clientId).order("created_at").range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if ((data || []).length < 1000) break;
+  }
+  return out;
+}
+async function importHistory(admin: any, dry: boolean, offset: number) {
+  const deadline = Date.now() + RUN_BUDGET_MS;
+  const [{ data: conns }, { data: clients }] = await Promise.all([
+    admin.from("client_ghl").select("client_id, location_id, token"),
+    admin.from("clients").select("id, name, stage, is_test"),
+  ]);
+  const byId = new Map((clients || []).map((c: any) => [c.id, c]));
+  const todo = (conns || []).filter((cn: any) => {
+    const c: any = byId.get(cn.client_id);
+    return c && !c.is_test && !["churned", "archived"].includes(String(c.stage || "")) && cn.location_id && cn.token;
+  }).sort((a: any, b: any) => String(a.client_id).localeCompare(String(b.client_id)));
+  const report: any[] = [];
+  let next: number | null = null;
+  for (let i = Math.max(0, offset); i < todo.length; i++) {
+    if (i > offset && Date.now() > deadline - 40e3) { next = i; break; }
+    const conn: any = todo[i], client: any = byId.get(conn.client_id);
+    const row: any = { client: client.name };
+    try {
+      const opps = await allOpportunities(conn.location_id, conn.token);
+      const stageName = new Map<string, string>();
+      const pipes = (await ghl(`/opportunities/pipelines?locationId=${encodeURIComponent(conn.location_id)}`, conn.token))?.pipelines || [];
+      for (const p of pipes) for (const st of p.stages || []) stageName.set(st.id, st.name || "");
+      const plan = planImport(client.id, opps, stageName, await allRows(admin, client.id));
+      Object.assign(row, plan.counts, { unknown_names: plan.unknown_names, stage_names: [...new Set(stageName.values())].slice(0, 40) });
+      if (!dry) {
+        let updated = 0, inserted = 0, failed = 0;
+        const errs = new Set<string>();
+        for (let j = 0; j < plan.updates.length; j += 8) {
+          await Promise.all(plan.updates.slice(j, j + 8).map(async (u) => {
+            const { error } = await admin.from("client_leads").update(u.patch).eq("id", u.id);
+            if (error) { failed++; errs.add(error.message.slice(0, 120)); } else updated++;
+          }));
+        }
+        for (let j = 0; j < plan.inserts.length; j += 200) {
+          const chunk = plan.inserts.slice(j, j + 200);
+          const { error } = await admin.from("client_leads").insert(chunk);
+          if (error) { failed += chunk.length; errs.add(error.message.slice(0, 120)); } else inserted += chunk.length;
+        }
+        Object.assign(row, { updated, inserted, failed, errors: [...errs] });
+      }
+    } catch (e) {
+      row.error = String((e as any)?.message || e).slice(0, 200);
+    }
+    report.push(row);
+  }
+  const sum = (k: string) => report.reduce((n, r) => n + (Number(r[k]) || 0), 0);
+  const stages = (k: string) => report.reduce((m: any, r) => { for (const [st, n] of Object.entries(r[k] || {})) m[st] = (m[st] || 0) + Number(n); return m; }, {});
+  console.log(`ghl import (${dry ? "dry run" : "for real"}): ${report.length} clients, ${sum("updated")} updated, ${sum("inserted")} added, ${sum("failed")} failed`);
+  return {
+    dry, clients: todo.length, offset, next_offset: next,
+    totals: { opportunities: sum("opportunities"), update: stages("update"), insert: stages("insert"), left_new: sum("left_new"), unknown_stage: sum("unknown_stage"),
+      kept_picked: sum("kept_picked"), kept_ahead: sum("kept_ahead"), same: sum("same"), no_contact: sum("no_contact"),
+      updated: sum("updated"), inserted: sum("inserted"), failed: sum("failed"), errors: report.filter((r) => r.error).length },
+    report,
+  };
 }
 
 // Where a client's lead details live in GHL, by shape only - counts and
@@ -1005,6 +1082,7 @@ Deno.serve(async (req: Request) => {
     try { cb = (await req.json()) ?? {}; } catch { cb = {}; }
     if (cb.action === "inspect") return json(await inspect(admin));
     if (cb.action === "check_outcomes") return json(await checkOutcomes(admin));
+    if (cb.action === "import_history") return json(await importHistory(admin, cb.dry !== false, Math.max(0, Number(cb.offset) || 0)));
     if (cb.action === "portal_push") return json(cb.lead_id ? await pushPortalStage(admin, String(cb.lead_id)) : { error: "lead_id is needed." });
     return json(await syncAll(admin));
   }

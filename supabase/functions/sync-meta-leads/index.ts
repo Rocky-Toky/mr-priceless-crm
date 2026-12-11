@@ -10,6 +10,9 @@
 //     { action: "sync" }               copy new leads in now
 //     { action: "capi_setup", client_id }  find or make the client's Meta dataset (sql/175)
 //     { action: "capi_send" }          send waiting lead stage events to Meta now (also cron)
+//   Cron secret only:
+//     { action: "capi_link", dry, offset }  find the Facebook lead IDs of leads that came in
+//                                      through GHL or by hand, so their stages reach Meta (sql/176)
 //
 // Uses the META_SYSTEM_USER_TOKEN function secret (the same one sync-client-ads
 // uses). For leads it needs the Mr Priceless page assigned to that system user
@@ -18,7 +21,7 @@
 // run catches up on 90 days. Logs carry counts only.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { BATCH, buildEvent, type CrmEvent, MAX_TRIES, tooOld } from "./capi.ts";
+import { BATCH, buildEvent, type CrmEvent, type MetaLead, MAX_TRIES, pickLinks, tooOld } from "./capi.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -283,12 +286,13 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
   for (const [clientId, pageIds] of order) {
     if (Date.now() - started > 90e3) { cut = true; break; }
     const okPages: string[] = [];
-    const { data: have } = await admin.from("client_leads").select("external_lead_id, phone, email")
+    const { data: have } = await admin.from("client_leads").select("id, external_lead_id, meta_lead_id, phone, email, lead_created_at, created_at")
       .eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400e3).toISOString()).limit(5000);
     const ext = new Set((have || []).map((r: any) => r.external_lead_id));
     const phones = new Set((have || []).map((r: any) => last9(r.phone)).filter((x: string) => x.length === 9));
     const emails = new Set((have || []).map((r: any) => String(r.email || "").toLowerCase()).filter(Boolean));
     const rows: any[] = [];
+    const already: MetaLead[] = [];   // in the app another way (GHL, by hand): link them instead (sql/176)
     for (const pid of pageIds) {
       const pt = mine.find(m => m.id === pid)?.token || t;
       const since = sinceFor(clientId, pid);
@@ -304,7 +308,7 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
             const row = clientLeadRow(l, clientId, f.name);
             if (ext.has(row.external_lead_id)) continue;
             const ph = last9(row.phone), em = row.email;
-            if ((ph.length === 9 && phones.has(ph)) || (em && emails.has(em))) continue;
+            if ((ph.length === 9 && phones.has(ph)) || (em && emails.has(em))) { already.push({ id: row.external_lead_id.slice(5), phone: row.phone, email: row.email, created_at: row.lead_created_at }); continue; }
             if (!row.phone && !row.email) continue;
             ext.add(row.external_lead_id); if (ph.length === 9) phones.add(ph); if (em) emails.add(em);
             rows.push(row);
@@ -314,6 +318,14 @@ export async function clientLeadsSync(admin: any, lookbackMs = CLIENT_LOOKBACK_M
       } catch (e) {
         errors++;
         await admin.from("client_meta_pages").update({ error: String((e as any)?.message || e).slice(0, 200) }).eq("client_id", clientId).eq("page_id", pid);
+      }
+    }
+    // Same person already in from GHL or by hand, at about the same time: give that lead its
+    // Facebook lead ID, so its stages go to Meta too (sql/176). Never holds up the sync.
+    if (already.length) {
+      for (const k of pickLinks(have || [], already)) {
+        const { error } = await admin.from("client_leads").update({ meta_lead_id: k.meta_lead_id }).eq("id", k.id).is("meta_lead_id", null);
+        if (error) console.log("couldn't link a lead to its Facebook lead: " + error.message.slice(0, 120));
       }
     }
     let stored = true;
@@ -414,7 +426,7 @@ async function capiSend(admin: any) {
     const leadIds = [...new Set(evs.map((e: any) => e.lead_id))];
     const leads = new Map<string, any>();
     for (let i = 0; i < leadIds.length; i += 100) {
-      const { data } = await admin.from("client_leads").select("id, phone, email, lead_created_at, created_at").in("id", leadIds.slice(i, i + 100));
+      const { data } = await admin.from("client_leads").select("id, phone, email, name, city, lead_created_at, created_at").in("id", leadIds.slice(i, i + 100));
       for (const l of data || []) leads.set(l.id, l);
     }
     for (let i = 0; i < evs.length; i += BATCH) {
@@ -445,6 +457,82 @@ async function capiSend(admin: any) {
   return out;
 }
 
+// Facebook lead IDs for leads that came in through GHL (or were typed in), so their
+// stages reach Meta too (sql/176; Rocky, 11 Dec 2026). For each client with a Page we
+// can read: every form lead Meta still hands over (the last 90 days), matched by phone /
+// email to their leads with no Facebook lead ID, within 7 days of each other
+// (pickLinks). Saving the ID queues the lead's events (sql/176's trigger). dry: count
+// only. One client at a time from offset; next_offset says where to carry on.
+// The report has client names and counts only (the workflow encrypts it).
+async function capiLink(admin: any, dry: boolean, offset: number) {
+  const t = token();
+  if (!t) return { error: "The Meta token isn't set up on the CRM yet." };
+  const started = Date.now();
+  const [{ data: pages }, { data: clients }] = await Promise.all([
+    admin.from("client_meta_pages").select("client_id, page_id").eq("can_read", true).neq("page_id", ""),
+    admin.from("clients").select("id, name, stage, is_test"),
+  ]);
+  const byId = new Map((clients || []).map((c: any) => [c.id, c]));
+  const byClient = new Map<string, string[]>();
+  for (const p of pages || []) {
+    const c: any = byId.get(p.client_id);
+    if (!c || c.is_test || ["churned", "archived"].includes(String(c.stage || ""))) continue;
+    byClient.set(p.client_id, [...(byClient.get(p.client_id) || []), p.page_id]);
+  }
+  const todo = [...byClient].sort((a, b) => a[0].localeCompare(b[0]));
+  const mine = await pageList(t);
+  const since = Math.floor((started - 90 * 86400e3) / 1000);
+  const from = new Date(started - 100 * 86400e3).toISOString();
+  const report: any[] = [];
+  let next: number | null = null;
+  for (let i = Math.max(0, offset); i < todo.length; i++) {
+    if (i > offset && Date.now() - started > 60e3) { next = i; break; }
+    const [clientId, pageIds] = todo[i];
+    const row: any = { client: (byId.get(clientId) as any)?.name };
+    try {
+      const metaLeads: MetaLead[] = [];
+      for (const pid of pageIds) {
+        const pt = mine.find(m => m.id === pid)?.token || t;
+        const forms = await graphAll(`${pid}/leadgen_forms`, { fields: "id,name", limit: "100" }, pt, 3);
+        for (const f of forms) {
+          const leads = await graphAll(`${f.id}/leads`, { fields: "id,created_time,field_data", limit: "100",
+            filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]) }, pt, 30);
+          for (const l of leads) { const r = leadRow(l, pid, f.name); metaLeads.push({ id: r.meta_lead_id, phone: r.phone, email: r.email, created_at: r.created_at }); }
+        }
+      }
+      const rows: any[] = [];
+      for (let k = 0; k < 20000; k += 1000) {
+        const { data, error } = await admin.from("client_leads").select("id, external_lead_id, meta_lead_id, phone, email, lead_created_at, created_at, source")
+          .eq("client_id", clientId).or(`lead_created_at.gte.${from},and(lead_created_at.is.null,created_at.gte.${from})`).order("created_at").range(k, k + 999);
+        if (error) throw new Error(error.message);
+        rows.push(...(data || []));
+        if ((data || []).length < 1000) break;
+      }
+      const links = pickLinks(rows, metaLeads);
+      const noId = rows.filter((r) => !/^meta:/.test(String(r.external_lead_id || "")) && !r.meta_lead_id);
+      Object.assign(row, { meta_leads_90d: metaLeads.length, app_leads_100d: rows.length, without_facebook_id: noId.length, to_link: links.length });
+      if (!dry) {
+        let linked = 0, failed = 0;
+        for (let k = 0; k < links.length; k += 8) {
+          await Promise.all(links.slice(k, k + 8).map(async (x) => {
+            const { error } = await admin.from("client_leads").update({ meta_lead_id: x.meta_lead_id }).eq("id", x.id).is("meta_lead_id", null);
+            if (error) failed++; else linked++;
+          }));
+        }
+        Object.assign(row, { linked, failed });
+      }
+    } catch (e) {
+      row.error = String((e as any)?.message || e).slice(0, 200);
+    }
+    report.push(row);
+  }
+  const sum = (k: string) => report.reduce((n, r) => n + (Number(r[k]) || 0), 0);
+  console.log(`capi link (${dry ? "dry run" : "for real"}): ${report.length} clients, ${sum("to_link")} to link, ${sum("linked")} linked`);
+  return { dry, clients: todo.length, offset, next_offset: next,
+    totals: { meta_leads_90d: sum("meta_leads_90d"), without_facebook_id: sum("without_facebook_id"), to_link: sum("to_link"), linked: sum("linked"), failed: sum("failed"), errors: report.filter((r) => r.error).length },
+    report };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: corsHeaders });
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
@@ -463,6 +551,7 @@ Deno.serve(async (req: Request) => {
     if (cb.action === "client_leads") return json(await clientLeadsSync(admin));
     if (cb.action === "capi_send") return json(await capiSend(admin));
     if (cb.action === "capi_setup_all") return json(await capiSetupAll(admin));
+    if (cb.action === "capi_link") return json(await capiLink(admin, cb.dry !== false, Math.max(0, Number(cb.offset) || 0)));
     if (cb.action === "client_catchup") {
       const days = Math.min(45, Math.max(1, Number(cb.days) || 30));
       return json(await clientLeadsSync(admin, days * 86400e3));
