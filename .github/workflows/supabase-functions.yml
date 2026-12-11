@@ -153,6 +153,7 @@ on:
       - "sql/173_welcome_video_email.sql"
       - "sql/174_welcome_video_email_retention.sql"
       - "sql/175_meta_crm_events.sql"
+      - "sql/176_meta_lead_link.sql"
       - "sql/149_stripe_invoicing.sql"
       - ".github/workflows/supabase-functions.yml"
   workflow_dispatch:
@@ -215,6 +216,10 @@ on:
         default: ""
       read_capi:
         description: "Paste a base64 public key to get each client's Meta dataset and Conversions API event counts (name, ad account, dataset, sent / waiting / failed, last error) encrypted to it (read-only)"
+        required: false
+        default: ""
+      ghl_import:
+        description: "GoHighLevel history into the clients' apps: dryrun counts what would change, yes does it, links the leads to their Facebook lead IDs and sends the stages to Meta (quiet - no texts; per client report encrypted to the read_capi key)"
         required: false
         default: ""
       check_ads_live:
@@ -299,12 +304,13 @@ jobs:
           deno test supabase/functions/stripe-billing
           deno test supabase/functions/precall-meetings
           deno test supabase/functions/sync-meta-leads
+          deno test supabase/functions/sync-ghl-leads
       # Tables the functions need, created through the Supabase API with the same
       # token, so nobody has to paste SQL into the dashboard. Safe to re-run.
       - name: Set up the tables the functions use
         if: steps.token.outputs.ok == 'true'
         run: |
-          for f in sql/056_ghl_connections.sql sql/057_nurture_and_jarvis.sql sql/058_client_industry.sql sql/059_deal_date.sql sql/060_team_and_defaults.sql sql/061_deal_source.sql sql/062_scheduled_emails.sql sql/063_margin_and_video.sql sql/064_deal_stage_history.sql sql/065_deal_attended.sql sql/066_security_hardening.sql sql/067_lost_reason_adhoc.sql sql/068_meeting_demo_step.sql sql/070_sit_rate_wording.sql sql/071_remove_lock_in_step.sql sql/072_sit_rate_invite_step.sql sql/073_meeting_pitch_rebuild.sql sql/074_client_inbox.sql sql/075_inbox_by_gmail_script.sql sql/076_payment_reminders.sql sql/077_employees.sql sql/078_lead_follow_up.sql sql/079_lead_details_and_sync.sql sql/080_lead_ad_info.sql sql/081_lead_ghl_outcomes.sql sql/082_precall_meetings.sql sql/083_precall_reschedule_and_watch.sql sql/084_employee_responsibilities.sql sql/085_precall_ghl_sync.sql sql/086_precall_tasks.sql sql/087_precall_messages.sql sql/088_lead_tasks.sql sql/089_employee_plan.sql sql/090_team_details.sql sql/091_client_lead_fit.sql sql/092_aircall_calls.sql sql/093_lead_callback_stage.sql sql/094_client_lead_area.sql sql/095_lead_job_scope.sql sql/096_employee_schedule.sql sql/097_client_lead_region.sql sql/098_lead_key_access.sql sql/099_client_visit_is_consult.sql sql/101_creative_jobs.sql sql/102_meeting_expectations_wording.sql sql/103_meeting_demo_wording.sql sql/104_clear_email_templates.sql sql/105_schedule_nz_hours.sql sql/106_client_booking_times.sql sql/107_client_checkin_calls.sql sql/108_client_report_reminders.sql sql/109_client_site_visits_only.sql sql/110_lead_live_updates.sql sql/111_client_lead_contact.sql sql/100_lead_follow_up_only_access.sql sql/112_client_portal.sql sql/113_client_pipeline.sql sql/117_portal_calendars.sql sql/114_plastering_leads.sql sql/115_inbox_no_calendar_notices.sql sql/116_inbound_leads.sql sql/118_stripe.sql sql/119_client_ad_platforms.sql sql/120_portal_reports.sql sql/121_client_meta_pages.sql sql/122_trade_leads.sql sql/123_trade_estimates.sql sql/124_client_web_leads.sql sql/125_rubios_web_leads.sql sql/126_concrete_grind_pro_web_leads.sql sql/127_concrete_grind_pro_key_match.sql sql/128_paradise_painting_web_leads.sql sql/129_rubios_adhoc_billing.sql sql/130_care_co_web_leads.sql sql/131_ad_pilot.sql sql/132_trade_job_value.sql sql/133_trade_margin_ad_spend.sql sql/134_trade_margin_dollars.sql sql/135_meta_leads_to_pipeline.sql sql/136_stripe_payer_names.sql sql/137_stripe_payer_names.sql sql/138_ads_live.sql sql/139_ad_alerts.sql sql/140_google_actions.sql sql/141_google_auto_link.sql sql/142_work_log.sql sql/143_priorities.sql sql/144_rcl_contracting_web_leads.sql sql/145_clients_follow_pipeline.sql sql/146_onboarding_check.sql sql/147_onboarding_cards.sql sql/148_dalton_builders_web_leads.sql sql/149_stripe_invoicing.sql sql/150_horsepower_solar_web_leads.sql sql/151_horsepower_solar_key_match.sql sql/152_pre_onboarding_email.sql sql/153_dial_log.sql sql/154_rcl_deal.sql sql/155_one_card_per_deal.sql sql/156_check_cards.sql sql/157_rcl_card_onboarding.sql sql/158_paint_projects_pro_web_leads.sql sql/159_territory_cities.sql sql/160_territory_auckland_areas.sql sql/161_everlast_painting_web_leads.sql sql/162_blank_stage_deals.sql sql/163_stripe_team_tests.sql sql/164_paint_projects_pro_client.sql sql/165_precall_nurture.sql sql/166_meta_catchup_cleanup.sql sql/167_uttam_is_paint_projects_pro.sql sql/168_dialler_only_logins.sql sql/169_dialler_only_access.sql sql/170_call_scripts.sql sql/171_my_commission.sql sql/172_dialler_given_leads.sql sql/173_welcome_video_email.sql sql/174_welcome_video_email_retention.sql sql/175_meta_crm_events.sql; do
+          for f in sql/056_ghl_connections.sql sql/057_nurture_and_jarvis.sql sql/058_client_industry.sql sql/059_deal_date.sql sql/060_team_and_defaults.sql sql/061_deal_source.sql sql/062_scheduled_emails.sql sql/063_margin_and_video.sql sql/064_deal_stage_history.sql sql/065_deal_attended.sql sql/066_security_hardening.sql sql/067_lost_reason_adhoc.sql sql/068_meeting_demo_step.sql sql/070_sit_rate_wording.sql sql/071_remove_lock_in_step.sql sql/072_sit_rate_invite_step.sql sql/073_meeting_pitch_rebuild.sql sql/074_client_inbox.sql sql/075_inbox_by_gmail_script.sql sql/076_payment_reminders.sql sql/077_employees.sql sql/078_lead_follow_up.sql sql/079_lead_details_and_sync.sql sql/080_lead_ad_info.sql sql/081_lead_ghl_outcomes.sql sql/082_precall_meetings.sql sql/083_precall_reschedule_and_watch.sql sql/084_employee_responsibilities.sql sql/085_precall_ghl_sync.sql sql/086_precall_tasks.sql sql/087_precall_messages.sql sql/088_lead_tasks.sql sql/089_employee_plan.sql sql/090_team_details.sql sql/091_client_lead_fit.sql sql/092_aircall_calls.sql sql/093_lead_callback_stage.sql sql/094_client_lead_area.sql sql/095_lead_job_scope.sql sql/096_employee_schedule.sql sql/097_client_lead_region.sql sql/098_lead_key_access.sql sql/099_client_visit_is_consult.sql sql/101_creative_jobs.sql sql/102_meeting_expectations_wording.sql sql/103_meeting_demo_wording.sql sql/104_clear_email_templates.sql sql/105_schedule_nz_hours.sql sql/106_client_booking_times.sql sql/107_client_checkin_calls.sql sql/108_client_report_reminders.sql sql/109_client_site_visits_only.sql sql/110_lead_live_updates.sql sql/111_client_lead_contact.sql sql/100_lead_follow_up_only_access.sql sql/112_client_portal.sql sql/113_client_pipeline.sql sql/117_portal_calendars.sql sql/114_plastering_leads.sql sql/115_inbox_no_calendar_notices.sql sql/116_inbound_leads.sql sql/118_stripe.sql sql/119_client_ad_platforms.sql sql/120_portal_reports.sql sql/121_client_meta_pages.sql sql/122_trade_leads.sql sql/123_trade_estimates.sql sql/124_client_web_leads.sql sql/125_rubios_web_leads.sql sql/126_concrete_grind_pro_web_leads.sql sql/127_concrete_grind_pro_key_match.sql sql/128_paradise_painting_web_leads.sql sql/129_rubios_adhoc_billing.sql sql/130_care_co_web_leads.sql sql/131_ad_pilot.sql sql/132_trade_job_value.sql sql/133_trade_margin_ad_spend.sql sql/134_trade_margin_dollars.sql sql/135_meta_leads_to_pipeline.sql sql/136_stripe_payer_names.sql sql/137_stripe_payer_names.sql sql/138_ads_live.sql sql/139_ad_alerts.sql sql/140_google_actions.sql sql/141_google_auto_link.sql sql/142_work_log.sql sql/143_priorities.sql sql/144_rcl_contracting_web_leads.sql sql/145_clients_follow_pipeline.sql sql/146_onboarding_check.sql sql/147_onboarding_cards.sql sql/148_dalton_builders_web_leads.sql sql/149_stripe_invoicing.sql sql/150_horsepower_solar_web_leads.sql sql/151_horsepower_solar_key_match.sql sql/152_pre_onboarding_email.sql sql/153_dial_log.sql sql/154_rcl_deal.sql sql/155_one_card_per_deal.sql sql/156_check_cards.sql sql/157_rcl_card_onboarding.sql sql/158_paint_projects_pro_web_leads.sql sql/159_territory_cities.sql sql/160_territory_auckland_areas.sql sql/161_everlast_painting_web_leads.sql sql/162_blank_stage_deals.sql sql/163_stripe_team_tests.sql sql/164_paint_projects_pro_client.sql sql/165_precall_nurture.sql sql/166_meta_catchup_cleanup.sql sql/167_uttam_is_paint_projects_pro.sql sql/168_dialler_only_logins.sql sql/169_dialler_only_access.sql sql/170_call_scripts.sql sql/171_my_commission.sql sql/172_dialler_given_leads.sql sql/173_welcome_video_email.sql sql/174_welcome_video_email_retention.sql sql/175_meta_crm_events.sql sql/176_meta_lead_link.sql; do
             jq -Rs '{query: .}' "$f" > /tmp/q.json
             curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
               -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
@@ -705,6 +711,66 @@ jobs:
           echo "Events (counts):"
           q "select status, count(*), left(coalesce(regexp_replace(max(error), '[0-9]{5,}', '#', 'g'),''),120) as last_error from meta_crm_events group by 1 order by 1" | jq -c '.[]'
           q "select count(*) filter (where coalesce(meta_dataset_id,'') <> '') as with_dataset, count(*) filter (where coalesce(meta_ad_account_id,'') <> '') as with_ad_account from clients where not coalesce(is_test,false)" | jq -c '.[0]'
+      # Run by hand with ghl_import=dryrun or yes (Rocky, 11 Dec 2026): every client's GoHighLevel
+      # history into their app (sync-ghl-leads import_history - quiet, no texts or alerts), their
+      # leads linked to their Facebook lead IDs (sync-meta-leads capi_link, sql/176), then, for yes,
+      # the stages sent to Meta (capi_send). Totals in the clear; the per client report (client
+      # names, counts, GHL stage names) only encrypted to the read_capi key - these logs are public.
+      - name: Import GoHighLevel history into the clients' apps
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && (inputs.ghl_import == 'dryrun' || inputs.ghl_import == 'yes')
+        env:
+          REPORT_KEY: ${{ inputs.read_capi }}
+          MODE: ${{ inputs.ghl_import }}
+        run: |
+          q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
+          gsecret=$(q "select value from app_secrets where name = 'leads_cron_secret'" | jq -r '.[0].value')
+          echo "::add-mask::$gsecret"
+          msecret=$(q "select value from app_secrets where name = 'inbound_cron_secret'" | jq -r '.[0].value')
+          echo "::add-mask::$msecret"
+          call() { curl -sS -m 170 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/$1" -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" -H "x-cron-secret: $2" --data "$3" || echo '{"error":"call failed"}'; }
+          dry=true; if [ "$MODE" = "yes" ]; then dry=false; fi
+          echo "Events before (by status):"
+          q "select status, count(*) from meta_crm_events group by 1 order by 1" | jq -c '.[]'
+          loop() {  # $1 function, $2 secret, $3 action, $4 file for the per client report
+            echo "[]" > "$4"; off=0
+            for i in $(seq 1 30); do
+              r=$(call "$1" "$2" "{\"action\":\"$3\",\"dry\":$dry,\"offset\":$off}")
+              if ! echo "$r" | jq -e . > /dev/null 2>&1; then echo "$3: not JSON back: $(echo "$r" | head -c 160)"; break; fi
+              echo "$r" | jq -c '{offset, next_offset, clients, totals, error}'
+              echo "$r" | jq '.report // []' > /tmp/part.json
+              jq -s '.[0] + .[1]' "$4" /tmp/part.json > /tmp/both.json && mv /tmp/both.json "$4"
+              nxt=$(echo "$r" | jq -r '.next_offset // empty')
+              if [ -z "$nxt" ]; then break; fi
+              off=$nxt
+            done
+          }
+          echo "GoHighLevel history ($MODE):"
+          loop sync-ghl-leads "$gsecret" import_history /tmp/import.json
+          echo "Facebook lead IDs ($MODE):"
+          loop sync-meta-leads "$msecret" capi_link /tmp/link.json
+          if [ "$MODE" = "yes" ]; then
+            echo "Sending the stages to Meta:"
+            for i in $(seq 1 12); do
+              r=$(call sync-meta-leads "$msecret" '{"action":"capi_send"}')
+              echo "$r" | jq -c '.' 2>/dev/null || echo "not JSON back"
+              left=$(q "select count(*) as n from meta_crm_events e join clients c on c.id = e.client_id where e.status = 'waiting' and coalesce(c.meta_dataset_id,'') <> ''" | jq -r '.[0].n')
+              echo "  still waiting: $left"
+              if [ "$left" = "0" ] || [ "$(echo "$r" | jq -r '(.sent // 0) + (.skipped // 0) + (.failed // 0)' 2>/dev/null)" = "0" ]; then break; fi
+            done
+          fi
+          echo "Events after (by status and stage):"
+          q "select status, stage, count(*) from meta_crm_events group by 1, 2 order by 1, 2" | jq -c '.[]'
+          q "select count(*) filter (where meta_lead_id is not null) as leads_linked_to_facebook, count(*) filter (where client_log @> '[{\"note\":\"From their GoHighLevel\"}]') as leads_with_ghl_stage from client_leads" | jq -c '.[0]'
+          jq -n --slurpfile i /tmp/import.json --slurpfile l /tmp/link.json '{import: $i[0], link: $l[0]}' > /tmp/imp_report.json
+          if [ -n "$REPORT_KEY" ] && [ "$REPORT_KEY" != "yes" ]; then
+            echo "$REPORT_KEY" | base64 -d > /tmp/imp_pub.pem
+            openssl rand -hex 32 > /tmp/imp_k
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/imp_report.json -out /tmp/imp_report.enc -pass file:/tmp/imp_k
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/imp_pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/imp_k -out /tmp/imp_k.enc
+            echo "ENCRYPTED IMPORT KEY:"; base64 -w0 /tmp/imp_k.enc; echo
+            echo "ENCRYPTED IMPORT REPORT:"; base64 -w0 /tmp/imp_report.enc; echo
+          fi
+          rm -f /tmp/imp_report.json /tmp/import.json /tmp/link.json /tmp/part.json /tmp/imp_k
       # Run by hand with read_capi: per client, the Meta ad account, dataset and Conversions API
       # event counts - encrypted to the base64 PEM public key given, since these logs are public.
       - name: Read client Meta datasets (encrypted)
