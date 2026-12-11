@@ -16,6 +16,10 @@
 // off Job won, never over a stage the client (or the team) picked in the app.
 // Not in the app: added as a lead that moved on in GHL (follow_status in_ghl),
 // so it never reaches Call now, the new-lead alert or the 9am / 3pm text.
+// Except an open one (site visit, quote, follow up, nurture) that hasn't moved
+// in GHL for 90+ days: that stays in GHL only, so the client's pipeline isn't
+// filled with old jobs (counted as old_open; keepOldOpen brings them in too).
+// Won / lost / not a fit come in whatever their age (history, off the board).
 // Each move is a client_log entry by "Mr Priceless" (team), dated when it
 // happened in GHL, like a move made from the team preview. Nothing here sends
 // anything: quote_chased_at is set so no quote chase goes, client_next_at is
@@ -24,6 +28,8 @@
 export const NOTE = "From their GoHighLevel";
 const DAY = 86400e3;
 export const MATCH_WINDOW_MS = 30 * DAY;
+export const OLD_OPEN_MS = 90 * DAY;
+const CLOSED_STAGES = new Set(["won", "lost", "not_qualified"]);
 
 export const RANK: Record<string, number> = {
   new: 0, no_answer: 1, nurture: 1, call_scheduled: 2, site_visit: 3, quote_to_send: 4, quote_sent: 5, won: 6, lost: 7, not_qualified: 7,
@@ -94,16 +100,17 @@ export type Plan = {
     opportunities: number; left_new: number; unknown_stage: number; no_contact: number;
     kept_picked: number; kept_ahead: number; same: number; duplicate: number;
     update: Record<string, number>; insert: Record<string, number>; insert_last_90d: number; update_last_90d: number;
+    old_open: Record<string, number>;   // open, not moved in GHL for 90+ days, not in the app (left out unless keepOldOpen)
   };
   unknown_names: Record<string, number>;
 };
 
 // What to change for one client. rows = every client_leads row they have.
-export function planImport(clientId: string, opps: any[], stageName: Map<string, string>, rows: any[], nowIso = new Date().toISOString()): Plan {
+export function planImport(clientId: string, opps: any[], stageName: Map<string, string>, rows: any[], nowIso = new Date().toISOString(), opts: { keepOldOpen?: boolean } = {}): Plan {
   const now = Date.parse(nowIso);
   const plan: Plan = {
     updates: [], inserts: [],
-    counts: { opportunities: opps.length, left_new: 0, unknown_stage: 0, no_contact: 0, kept_picked: 0, kept_ahead: 0, same: 0, duplicate: 0, update: {}, insert: {}, insert_last_90d: 0, update_last_90d: 0 },
+    counts: { opportunities: opps.length, left_new: 0, unknown_stage: 0, no_contact: 0, kept_picked: 0, kept_ahead: 0, same: 0, duplicate: 0, update: {}, insert: {}, insert_last_90d: 0, update_last_90d: 0, old_open: {} },
     unknown_names: {},
   };
   const byExt = new Map<string, any>(), byOpp = new Map<string, any>();
@@ -179,6 +186,10 @@ export function planImport(clientId: string, opps: any[], stageName: Map<string,
       continue;
     }
     if (!phone && !email) { plan.counts.no_contact++; continue; }
+    if (!CLOSED_STAGES.has(st) && t(when) < now - OLD_OPEN_MS) {
+      plan.counts.old_open[st] = (plan.counts.old_open[st] || 0) + 1;
+      if (!opts.keepOldOpen) continue;
+    }
     const person = cid || last9(phone) || email;
     if (added.has(person)) { plan.counts.duplicate++; continue; }
     added.add(person);

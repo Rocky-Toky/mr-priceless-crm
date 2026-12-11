@@ -109,3 +109,26 @@ Deno.test("one person with two opportunities: the latest counts once", () => {
   assertEquals((p.inserts[0] as any).client_stage, "quote_sent");
   assertEquals(p.counts.duplicate, 1);
 });
+
+Deno.test("open leads that haven't moved in GHL for 90+ days stay out unless asked for; closed ones come in at any age", () => {
+  const old = { createdAt: "2026-03-01T00:00:00Z", lastStageChangeAt: "2026-04-01T00:00:00Z", updatedAt: "2026-04-01T00:00:00Z" };
+  const opps = [
+    opp("1", "s-visit", old),                                         // open, stale -> left out
+    opp("2", "s-qsent", old),                                         // open, stale -> left out
+    opp("3", "s-won", { ...old, status: "won", lastStatusChangeAt: "2026-04-02T00:00:00Z" }),  // won, old -> in
+    opp("4", "s-stuck", { ...old, status: "lost", lastStatusChangeAt: "2026-04-03T00:00:00Z" }), // lost, old -> in
+    opp("5", "s-visit"),                                              // open, recent -> in
+  ];
+  const p = planImport("cl", opps, stages, [], NOW);
+  assertEquals(p.counts.old_open, { site_visit: 1, quote_sent: 1 });
+  assertEquals(p.inserts.map((r: any) => r.external_lead_id).sort(), ["ghl:3", "ghl:4", "ghl:5"]);
+  assertEquals(p.counts.insert, { won: 1, lost: 1, site_visit: 1 });
+  const all = planImport("cl", opps, stages, [], NOW, { keepOldOpen: true });
+  assertEquals(all.counts.old_open, { site_visit: 1, quote_sent: 1 });
+  assertEquals(all.inserts.length, 5);
+  // An old open lead already in the app still moves forward (it's on their board anyway).
+  const rows = [{ id: "r1", phone: "+64 21 000 0001", email: "", lead_created_at: "2026-03-01T00:00:00Z", follow_status: "new", client_log: [] }];
+  const up = planImport("cl", [opp("1", "s-visit", old)], stages, rows, NOW);
+  assertEquals(up.updates.length, 1);
+  assertEquals(up.counts.old_open, {});
+});

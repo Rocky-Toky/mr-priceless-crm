@@ -461,7 +461,7 @@ async function syncAll(admin: any) {
 }
 
 // ───────── GoHighLevel history into each client's app (Rocky, 11 Dec 2026) ─────────
-// Cron secret + { action: "import_history", dry, offset }: for every connected
+// Cron secret + { action: "import_history", dry, offset, old_open }: for every connected
 // client (not churned / archived / test), every GHL opportunity that has moved
 // past new goes into their app (planImport in history.ts says how - quietly,
 // nothing is texted or emailed). dry: work it out and count, change nothing.
@@ -479,7 +479,7 @@ async function allRows(admin: any, clientId: string) {
   }
   return out;
 }
-async function importHistory(admin: any, dry: boolean, offset: number) {
+async function importHistory(admin: any, dry: boolean, offset: number, keepOldOpen = false) {
   const deadline = Date.now() + RUN_BUDGET_MS;
   const [{ data: conns }, { data: clients }] = await Promise.all([
     admin.from("client_ghl").select("client_id, location_id, token"),
@@ -501,7 +501,7 @@ async function importHistory(admin: any, dry: boolean, offset: number) {
       const stageName = new Map<string, string>();
       const pipes = (await ghl(`/opportunities/pipelines?locationId=${encodeURIComponent(conn.location_id)}`, conn.token))?.pipelines || [];
       for (const p of pipes) for (const st of p.stages || []) stageName.set(st.id, st.name || "");
-      const plan = planImport(client.id, opps, stageName, await allRows(admin, client.id));
+      const plan = planImport(client.id, opps, stageName, await allRows(admin, client.id), new Date().toISOString(), { keepOldOpen });
       Object.assign(row, plan.counts, { unknown_names: plan.unknown_names, stage_names: [...new Set(stageName.values())].slice(0, 40) });
       if (!dry) {
         let updated = 0, inserted = 0, failed = 0;
@@ -1082,7 +1082,7 @@ Deno.serve(async (req: Request) => {
     try { cb = (await req.json()) ?? {}; } catch { cb = {}; }
     if (cb.action === "inspect") return json(await inspect(admin));
     if (cb.action === "check_outcomes") return json(await checkOutcomes(admin));
-    if (cb.action === "import_history") return json(await importHistory(admin, cb.dry !== false, Math.max(0, Number(cb.offset) || 0)));
+    if (cb.action === "import_history") return json(await importHistory(admin, cb.dry !== false, Math.max(0, Number(cb.offset) || 0), cb.old_open === true));
     if (cb.action === "portal_push") return json(cb.lead_id ? await pushPortalStage(admin, String(cb.lead_id)) : { error: "lead_id is needed." });
     return json(await syncAll(admin));
   }

@@ -219,7 +219,7 @@ on:
         required: false
         default: ""
       ghl_import:
-        description: "GoHighLevel history into the clients' apps: dryrun counts what would change, yes does it, links the leads to their Facebook lead IDs and sends the stages to Meta (quiet - no texts; per client report encrypted to the read_capi key)"
+        description: "GoHighLevel history into the clients' apps: dryrun counts what would change, yes does it, links the leads to their Facebook lead IDs and sends the stages to Meta (quiet - no texts; per client report encrypted to the read_capi key). Open leads not moved in GHL for 90+ days stay out; dryrun_all / yes_all bring them in too"
         required: false
         default: ""
       check_ads_live:
@@ -711,13 +711,13 @@ jobs:
           echo "Events (counts):"
           q "select status, count(*), left(coalesce(regexp_replace(max(error), '[0-9]{5,}', '#', 'g'),''),120) as last_error from meta_crm_events group by 1 order by 1" | jq -c '.[]'
           q "select count(*) filter (where coalesce(meta_dataset_id,'') <> '') as with_dataset, count(*) filter (where coalesce(meta_ad_account_id,'') <> '') as with_ad_account from clients where not coalesce(is_test,false)" | jq -c '.[0]'
-      # Run by hand with ghl_import=dryrun or yes (Rocky, 11 Dec 2026): every client's GoHighLevel
+      # Run by hand with ghl_import=dryrun or yes (or dryrun_all / yes_all, which also bring in open leads not moved in GHL for 90+ days) (Rocky, 11 Dec 2026): every client's GoHighLevel
       # history into their app (sync-ghl-leads import_history - quiet, no texts or alerts), their
       # leads linked to their Facebook lead IDs (sync-meta-leads capi_link, sql/176), then, for yes,
       # the stages sent to Meta (capi_send). Totals in the clear; the per client report (client
       # names, counts, GHL stage names) only encrypted to the read_capi key - these logs are public.
       - name: Import GoHighLevel history into the clients' apps
-        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && (inputs.ghl_import == 'dryrun' || inputs.ghl_import == 'yes')
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && (inputs.ghl_import == 'dryrun' || inputs.ghl_import == 'yes' || inputs.ghl_import == 'dryrun_all' || inputs.ghl_import == 'yes_all')
         env:
           REPORT_KEY: ${{ inputs.read_capi }}
           MODE: ${{ inputs.ghl_import }}
@@ -728,13 +728,14 @@ jobs:
           msecret=$(q "select value from app_secrets where name = 'inbound_cron_secret'" | jq -r '.[0].value')
           echo "::add-mask::$msecret"
           call() { curl -sS -m 170 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/$1" -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" -H "x-cron-secret: $2" --data "$3" || echo '{"error":"call failed"}'; }
-          dry=true; if [ "$MODE" = "yes" ]; then dry=false; fi
+          dry=true; case "$MODE" in yes*) dry=false;; esac
+          oldopen=false; case "$MODE" in *_all) oldopen=true;; esac
           echo "Events before (by status):"
           q "select status, count(*) from meta_crm_events group by 1 order by 1" | jq -c '.[]'
           loop() {  # $1 function, $2 secret, $3 action, $4 file for the per client report
             echo "[]" > "$4"; off=0
             for i in $(seq 1 30); do
-              r=$(call "$1" "$2" "{\"action\":\"$3\",\"dry\":$dry,\"offset\":$off}")
+              r=$(call "$1" "$2" "{\"action\":\"$3\",\"dry\":$dry,\"old_open\":$oldopen,\"offset\":$off}")
               if ! echo "$r" | jq -e . > /dev/null 2>&1; then echo "$3: not JSON back: $(echo "$r" | head -c 160)"; break; fi
               echo "$r" | jq -c '{offset, next_offset, clients, totals, error}'
               echo "$r" | jq '.report // []' > /tmp/part.json
@@ -748,7 +749,7 @@ jobs:
           loop sync-ghl-leads "$gsecret" import_history /tmp/import.json
           echo "Facebook lead IDs ($MODE):"
           loop sync-meta-leads "$msecret" capi_link /tmp/link.json
-          if [ "$MODE" = "yes" ]; then
+          if [ "$dry" = "false" ]; then
             echo "Sending the stages to Meta:"
             for i in $(seq 1 12); do
               r=$(call sync-meta-leads "$msecret" '{"action":"capi_send"}')
