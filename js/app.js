@@ -1960,7 +1960,8 @@ const MAIN_NAV = [
     pages: [["clients", "Clients"], ["ads-month", "This month"], ["reporting", "Reports"], ["portal-usage", "App usage", 1], ["lead-sort", "Leads to sort", 1], ["lead-calls", "Recorded calls", 1], ["lead-queue", "Call queue", 1], ["portal-texts", "Texts sent", 1]] },
   // Ads is its own section (Rocky, 30 Nov 2026: "it should have its own thing"): Ad pilot + Ad production.
   { key: "ads", label: "Ads", delivery: true, icon: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/>',
-    pages: [["ads-meta", "Meta"], ["ads-google", "Google"]] }, // Ad pilot lives inside Meta now (Rocky, 30 Nov 2026: "there should be zero ad pilot") // Meta + Google live numbers replaced Ad production on the menu (Rocky, 30 Nov 2026); it still opens from the search bar
+    // Ad tracker + Forms (Rocky, 14 Dec 2026): every ad judged on cost per lead and what its leads became; form filtering.
+    pages: [["ads-meta", "Meta"], ["ads-google", "Google"], ["ads-tracker", "Ad tracker"], ["ads-forms", "Forms"]] }, // Ad pilot lives inside Meta now (Rocky, 30 Nov 2026: "there should be zero ad pilot") // Meta + Google live numbers replaced Ad production on the menu (Rocky, 30 Nov 2026); it still opens from the search bar
   { key: "plastering", label: "Priceless leads", icon: '<path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>',
     pages: [["plastering-leads", "Priceless Plastering Leads"]] }, // its own menu item again (Rocky, 14 Nov 2026)
   { key: "money", label: "Money", delivery: true, icon: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
@@ -2177,7 +2178,7 @@ function setupNav(){
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
       // Library pages open on whatever was picked on the Library home, so draw them fresh.
-      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission, sweta: renderSweta })[state.page]?.();
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, "ads-tracker": renderAdsTracker, "ads-forms": renderAdsForms, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission, sweta: renderSweta })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -22274,9 +22275,9 @@ async function axLoad(){
   } catch(err){ console.error(err); if (!axData) axErr = "Couldn't load the ad numbers. Check your connection and try again."; }
   finally { axLoading = false; }
 }
-function axRenderNow(){ if (state.page === "ads-meta") renderAdsMeta(); else if (state.page === "ads-google") renderAdsGoogle(); }
+function axRenderNow(){ if (state.page === "ads-meta") renderAdsMeta(); else if (state.page === "ads-google") renderAdsGoogle(); else if (state.page === "ads-tracker") renderAdsTracker(); }
 setInterval(() => {
-  if (!IS_CONFIGURED || document.hidden || axLoading || axBusy || !["ads-meta", "ads-google"].includes(state.page)) return;
+  if (!IS_CONFIGURED || document.hidden || axLoading || axBusy || !["ads-meta", "ads-google", "ads-tracker"].includes(state.page)) return;
   axLoad().then(axRenderNow);
 }, 60e3);
 
@@ -23166,6 +23167,424 @@ async function axMetaSync(){
   finally { axBusy = ""; axRenderNow(); setTimeout(() => { if (axMsg){ axMsg = ""; axRenderNow(); } }, 8000); }
 }
 
+// ───────── Ads → Ad tracker (Rocky, 14 Dec 2026) ─────────
+// "I also want to build an even more clear tracker on exactly which ads are performing well and which arnt". Every
+// client's Meta ads on one board, judged on cost per lead AND what the leads became in the client's app (Rocky picked
+// "Cost per lead + what leads became"): Winners / Doing OK / Watch / Losing money, with "Too early to tell" folded away.
+// Ad numbers come from the ads-live sync (meta_objects, 7 or 30 days, loaded by axLoad); what the leads became from
+// client_leads (ad_info.ad_id, stage via cppStageOf). Live ads only unless "Show paused ads too". Tap an ad to open
+// that client on the Meta page.
+let atPeriod = axStore("mp_at_period", "30d") === "7d" ? "7d" : "30d", atClient = "", atQ = "", atPaused = false;
+const AT_COLS = [
+  { k: "win", label: "Winners", sub: "Cheap leads that turn into site visits, quotes or jobs" },
+  { k: "ok", label: "Doing OK", sub: "Leads at or under target" },
+  { k: "watch", label: "Watch", sub: "Getting dear, or the leads aren't turning into much" },
+  { k: "bad", label: "Losing money", sub: "Pause these or fix them" },
+];
+const AT_VISIT = new Set(["site_visit", "quote_to_send", "quote_sent", "won"]);
+const atBlank = () => ({ leads: 0, visits: 0, quotes: 0, won: 0, wonValue: 0, nf: 0 });
+function atCount(s, l){
+  const st = cppStageOf(l);
+  s.leads++;
+  if (AT_VISIT.has(st)) s.visits++;
+  if (st === "quote_sent" || st === "won" || Number(l.quote_amount) > 0) s.quotes++;
+  if (st === "won"){ s.won++; s.wonValue += Number(l.job_value || l.quote_amount || 0); }
+  if (st === "not_qualified") s.nf++;
+  return s;
+}
+// What each ad's leads became in the client's app (leads that came in over the period).
+function atAppByAd(since, until){
+  const out = {};
+  (state.clientLeads || []).forEach(l => {
+    const id = l.ad_info?.ad_id;
+    if (!id || !axIn(nzDayStr(new Date(l.lead_created_at || l.created_at)), since, until)) return;
+    atCount(out[String(id)] || (out[String(id)] = atBlank()), l);
+  });
+  return out;
+}
+// Demo only: what the sample ads' leads became, so the board shows every column.
+function atDemoApp(a){
+  const n = Math.round((a.leads || 0) * 0.85), mix = { ad0: [0.05, 0, 0, 0.6], ad1: [0.3, 0.15, 0.06, 0.1], ad2: [0.4, 0.22, 0.1, 0.05], ad3: [0.12, 0.04, 0, 0.3], ad4: [0.1, 0, 0, 0.4] }[String(a.object_id).split("-").pop()] || [0.2, 0.1, 0.03, 0.2];
+  const visits = Math.round(n * mix[0]), quotes = Math.min(visits, Math.round(n * mix[1])), won = Math.min(quotes, Math.round(n * mix[2]));
+  return { leads: n, visits, quotes, won, wonValue: won * 9200, nf: Math.round(n * mix[3]) };
+}
+// Where an ad sits, and why, in plain words.
+function atVerdict(a, p, t, x){
+  const spend = a.spend || 0, leads = a.leads || 0, cpl = leads > 0 ? spend / leads : null, A = p.leads;
+  const tired = a.frequency > (x.obj === "30d" ? 5 : 3.5);
+  const funnel = p.won ? `${p.won} job${p.won === 1 ? "" : "s"} won${p.wonValue ? ` (${axFmt("$", p.wonValue)})` : ""} from ${A} lead${A === 1 ? "" : "s"}`
+    : p.quotes ? `${p.quotes} quote${p.quotes === 1 ? "" : "s"} from ${A} lead${A === 1 ? "" : "s"}`
+    : p.visits ? `${p.visits} of ${A} leads booked a site visit` : "";
+  if (/DISAPPROVED|WITH_ISSUES/.test(a.status || "")) return { col: "bad", why: "Meta rejected it or it has issues - fix or replace it." };
+  if (!leads && spend >= Math.max(60, t * 1.5)) return { col: "bad", why: `${axFmt("$", spend)} spent and no leads.` };
+  if (A >= 5 && !p.visits && !p.quotes && !p.won && p.nf / A >= 0.5) return { col: "bad", why: `${p.nf} of ${A} leads weren't a fit and none booked a site visit.` };
+  if (cpl != null && cpl > t * 1.5 && spend >= t && !p.won) return { col: "bad", why: `Leads cost ${axFmt("$2", cpl)} - ${(cpl / t).toFixed(1)}x the ${axFmt("$", t)} target.` };
+  if (!leads || (leads < 2 && spend < Math.max(20, t * 0.5))) return { col: "early", why: `${axFmt("$", spend)} spent so far - not enough to judge.` };
+  if (cpl <= t * 1.2 && (p.won || p.quotes || (A >= 3 && p.visits / A >= 0.25))) return { col: "win", why: `${funnel}, at ${axFmt("$2", cpl)} a lead.` };
+  if (p.won && cpl <= t * 1.5) return { col: "win", why: `Dearer leads (${axFmt("$2", cpl)}), but ${funnel}.` };
+  if (cpl <= t){
+    if (A >= 3 && p.nf / A >= 0.5) return { col: "watch", why: `Cheap leads, but ${p.nf} of ${A} weren't a fit.` };
+    if (A >= 5 && !p.visits) return { col: "watch", why: `Cheap leads, but none of ${A} booked a site visit yet.` };
+    if (tired) return { col: "watch", why: `Cheap leads, but people have seen it ${a.frequency.toFixed(1)} times - freshen it up soon.` };
+    return { col: "ok", why: `${axFmt("$2", cpl)} a lead${funnel ? ` - ${funnel}` : A ? ` - ${A} in their app, none quoted yet` : ""}.` };
+  }
+  if (tired) return { col: "watch", why: `Leads cost ${axFmt("$2", cpl)} and people have seen it ${a.frequency.toFixed(1)} times.` };
+  return { col: "watch", why: `Leads cost ${axFmt("$2", cpl)} - over the ${axFmt("$", t)} target${funnel ? `, but ${funnel}` : ""}.` };
+}
+function atHeadHtml(clients){
+  return `<div class="page-header ax-head at-head">
+    <div class="ax-head-t"><span class="ax-logo meta">${META_SVG}</span><div><h2>Ad tracker</h2>
+      <p>Every client's Meta ads, judged on what each lead costs and what the leads turned into in their app.</p></div></div>
+    <div class="ax-head-r"><div class="ax-ctrls">
+      <input class="at-q" type="search" data-at-q value="${escapeHtml(atQ)}" placeholder="Find an ad or client" aria-label="Find an ad or client">
+      ${clients.length ? `<select class="ax-pick" data-at-client aria-label="Client"><option value="">All clients</option>${clients.map(c => `<option value="${escapeHtml(c.id)}"${c.id === atClient ? " selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}</select>` : ""}
+      <div class="country-toggle ax-period" role="group" aria-label="Period">${[["7d", "7 days"], ["30d", "30 days"]].map(([p, l]) => `<button type="button" data-at-period="${p}" aria-pressed="${atPeriod === p}" class="${atPeriod === p ? "active" : ""}">${l}</button>`).join("")}</div>
+    </div></div>
+  </div>`;
+}
+function atCardHtml(r, thumbs){
+  const { a, c, t, p, cpl, v } = r, img = thumbs.get(String(a.object_id)), [sc, sl] = AX_STATUS(a.status);
+  const tone = cpl == null ? "" : cpl <= t ? "good" : cpl <= t * 1.4 ? "warn" : "bad";
+  const step = (n, l) => `<span><b>${axFmt("n", n)}</b> ${escapeHtml(l)}</span>`;
+  return `<article class="at-card c-${v.col}" data-at-open="${escapeHtml(c.id)}" tabindex="0" title="Open ${escapeHtml(c.name)} on the Meta page">
+    <div class="at-img"${img ? ` style="background-image:url('${escapeHtml(img)}')"` : ""}>${img ? "" : `<span>${escapeHtml((String(a.name || "Ad").trim()[0] || "A").toUpperCase())}</span>`}${a.status && a.status !== "ACTIVE" ? `<em class="ax-st s-${sc}">${escapeHtml(sl)}</em>` : ""}</div>
+    <div class="at-body">
+      <b class="at-name">${escapeHtml(a.name || "Ad")}</b>
+      <small class="at-who">${escapeHtml(c.name)}${a.campaign ? ` · ${escapeHtml(a.campaign)}` : ""}</small>
+      <div class="at-nums"><span class="at-cpl ${tone}">${cpl != null ? `${axFmt("$2", cpl)} a lead` : "No leads"}</span><span>${axFmt("n", a.leads)} lead${a.leads === 1 ? "" : "s"}</span><span>${axFmt("$", a.spend)} spent</span></div>
+      ${p.leads ? `<div class="at-funnel" aria-label="What the leads became">${step(p.leads, "in app")}<i>›</i>${step(p.visits, "site visit" + (p.visits === 1 ? "" : "s"))}<i>›</i>${step(p.quotes, "quote" + (p.quotes === 1 ? "" : "s"))}<i>›</i>${step(p.won, "won")}</div>`
+        : a.leads ? `<div class="at-funnel none">Not matched to leads in their app yet</div>` : ""}
+      <p class="at-why">${escapeHtml(v.why)}</p>
+    </div>
+  </article>`;
+}
+function renderAdsTracker(force){
+  const root = $("#at-root");
+  if (!root || state.page !== "ads-tracker") return;
+  // Typing in the search box: only the search's own redraw (force) runs, so the caret isn't lost.
+  if (force !== true && document.activeElement?.matches?.("[data-at-q]") && root.contains(document.activeElement)) return;
+  atBind(root);
+  const clients = axMetaClients();
+  if (!axData){
+    root.innerHTML = atHeadHtml(clients) + (axErr ? `<p class="pt-empty">${escapeHtml(axErr)} <button type="button" class="btn ghost sm" data-at-retry>Try again</button></p>` : mpSkel(6));
+    if (!axLoading && !axErr) axLoad().then(() => { if (state.page === "ads-tracker") renderAdsTracker(); });
+    return;
+  }
+  const x = axRange(atPeriod), byId = new Map(clients.map(c => [c.id, c]));
+  if (atClient && !byId.has(atClient)) atClient = "";
+  const app = atAppByAd(x.since, x.until);
+  const thumbs = new Map((state.adCreatives || []).filter(a => a.meta_ad_id && a.image_url).map(a => [String(a.meta_ad_id), a.image_url]));
+  const q = atQ.trim().toLowerCase();
+  const all = axData.mo.filter(o => o.level === "ad" && o.period === x.obj && byId.has(o.client_id) && ((o.spend || 0) > 0 || (o.leads || 0) > 0) && (!atClient || o.client_id === atClient));
+  const paused = all.filter(a => a.status && a.status !== "ACTIVE" && !/DISAPPROVED|WITH_ISSUES/.test(a.status)).length;
+  const rows = all.filter(a => atPaused || !a.status || a.status === "ACTIVE" || /DISAPPROVED|WITH_ISSUES/.test(a.status))
+    .map(a => {
+      const c = byId.get(a.client_id), t = axTarget(c.id, 50);
+      const p = app[String(a.object_id)] || (IS_CONFIGURED ? atBlank() : atDemoApp(a));
+      return { a, c, t, p, cpl: axDiv(a.spend, a.leads), v: atVerdict(a, p, t, x) };
+    })
+    .filter(r => !q || [r.a.name, r.a.campaign, r.a.adset, r.c.name].some(s => String(s || "").toLowerCase().includes(q)));
+  const by = { win: [], ok: [], watch: [], bad: [], early: [] };
+  rows.forEach(r => by[r.v.col].push(r));
+  by.win.sort((m, n) => (n.p.won - m.p.won) || (n.p.quotes - m.p.quotes) || (m.cpl - n.cpl));
+  by.ok.sort((m, n) => (m.cpl ?? 1e9) - (n.cpl ?? 1e9));
+  ["watch", "bad", "early"].forEach(k => by[k].sort((m, n) => n.a.spend - m.a.spend));
+  const spent = (k) => by[k].reduce((s, r) => s + (r.a.spend || 0), 0);
+  root.innerHTML = atHeadHtml(clients) + (rows.length || q ? `
+    <div class="at-sum">${AT_COLS.map(col => `<button type="button" class="at-tile c-${col.k}" data-at-jump="${col.k}"><span>${escapeHtml(col.label)}</span><b>${by[col.k].length}</b><small>${axFmt("$", spent(col.k))} spent · ${escapeHtml(x.objLabel)}</small></button>`).join("")}</div>
+    <div class="at-bar"><small>Judged on each client's own target cost per lead (else $50), and what the leads became in their app.</small>
+      ${paused ? `<label class="at-paused"><input type="checkbox" data-at-paused${atPaused ? " checked" : ""}> Show paused ads too (${paused})</label>` : ""}</div>
+    <div class="at-board">${AT_COLS.map(col => `<section class="at-col c-${col.k}" id="at-col-${col.k}">
+      <header><i aria-hidden="true"></i><div><b>${escapeHtml(col.label)}</b><small>${escapeHtml(col.sub)}</small></div><em>${by[col.k].length}</em></header>
+      <div class="at-list">${by[col.k].length ? by[col.k].map(r => atCardHtml(r, thumbs)).join("") : `<p class="at-none">None right now</p>`}</div>
+    </section>`).join("")}</div>
+    ${by.early.length ? `<details class="at-early"><summary>Too early to tell <b>${by.early.length}</b></summary><div class="at-list">${by.early.map(r => atCardHtml(r, thumbs)).join("")}</div></details>` : ""}`
+    : `<section class="ax-card ax-empty"><b>No ads with spend in the ${escapeHtml(x.objLabel)}</b><p>Once a client's Meta ads have spent money, they show up here, sorted into winners and losers.</p></section>`);
+}
+function atBind(root){
+  if (root.dataset.bound) return;
+  root.dataset.bound = "1";
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-at-period],[data-at-open],[data-at-jump],[data-at-retry]");
+    if (!t) return;
+    const d = t.dataset;
+    if (d.atPeriod){ atPeriod = d.atPeriod; axKeep("mp_at_period", atPeriod); renderAdsTracker(); }
+    else if (d.atOpen){ axSel.meta = d.atOpen; axAdFilter = "all"; axPeriod = atPeriod; axKeep("mp_ax_period", axPeriod); goPage("ads-meta"); window.scrollTo({ top: 0 }); }
+    else if (d.atJump){ $(`#at-col-${d.atJump}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    else if (d.atRetry != null){ axErr = ""; renderAdsTracker(); }
+  });
+  root.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches?.("[data-at-open]")) e.target.click(); });
+  root.addEventListener("change", (e) => {
+    if (e.target.matches("[data-at-client]")){ atClient = e.target.value || ""; renderAdsTracker(); }
+    else if (e.target.matches("[data-at-paused]")){ atPaused = e.target.checked; renderAdsTracker(); }
+  });
+  root.addEventListener("input", (e) => {
+    if (!e.target.matches("[data-at-q]")) return;
+    atQ = e.target.value;
+    clearTimeout(atBind.t);
+    atBind.t = setTimeout(() => { const pos = e.target.selectionStart; renderAdsTracker(true); const i = root.querySelector("[data-at-q]"); if (i){ i.focus(); try { i.setSelectionRange(pos, pos); } catch(err){} } }, 250);
+  });
+}
+
+// ───────── Ads → Forms: form filtering (Rocky, 14 Dec 2026) ─────────
+// "I want form filtering to be made clear on the CRM who we are doing it for what results they are getting what form we
+// are running for who very ideally this is all automated or if we have to fill it manually to clearly track this its ok"
+// - form filtering = questions on the Meta lead form that weed out bad leads (his pick). Automatic: sync-meta-leads'
+// client_check reads every lead form on each client Page we can read (daily, or Check now) into client_meta_forms
+// (sql/178: questions with their answer choices, Higher intent, made, Meta's lead counts); a client is filtering when
+// their live form (the one with leads lately, else the newest live one) has a multiple choice question that isn't
+// contact details (afIsFilterQ = isFilterQuestion in forms.ts). By hand (client_form_notes): filtering on / off over
+// the automatic answer, what we filter out, and the day it started (else the filter form's first day). Results come
+// from the client's app: each form's leads (ad_info.form_id, else the form name), per answer choice, and before vs
+// after filtering started.
+let afData = null, afLoading = false, afErr = "", afOpen = "", afBusy = "", afMsg = "";
+const afTimers = new Map();
+const afNorm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const afTidy = (k) => { const s = String(k || "").replace(/_/g, " ").replace(/\s+/g, " ").trim(); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
+const AF_CONTACT = /^(FULL_NAME|FIRST_NAME|LAST_NAME|EMAIL|PHONE|WORK_EMAIL|WORK_PHONE_NUMBER|CITY|STATE|PROVINCE|ZIP|POST_CODE|STREET_ADDRESS|COUNTRY|DOB|GENDER|MARITIAL_STATUS|MARITAL_STATUS|RELATIONSHIP_STATUS|JOB_TITLE|COMPANY_NAME)$/;
+const afIsFilterQ = (q) => !AF_CONTACT.test(String(q?.type || "")) && Array.isArray(q?.options) && q.options.length >= 2;
+const afQs = (f) => Array.isArray(f?.questions) ? f.questions : [];
+const afFilterQs = (f) => afQs(f).filter(afIsFilterQ);
+const afQLabel = (q) => q.label || afTidy(q.key) || "Question";
+const afLeads = () => IS_CONFIGURED ? (state.clientLeads || []) : (afData?.demoLeads || []);
+const afDay = (l) => nzDayStr(new Date(l.lead_created_at || l.created_at));
+async function afLoad(){
+  if (afLoading) return;
+  afLoading = true;
+  try {
+    if (!IS_CONFIGURED){ if (!afData) afData = afDemo(); return; }
+    const [f, n, p] = await Promise.all([
+      supabase.from("client_meta_forms").select("*").limit(5000),
+      supabase.from("client_form_notes").select("*"),
+      supabase.from("client_meta_pages").select("client_id, page_id, page_name, can_read, error, checked_at"),
+    ]);
+    if (f.error) throw f.error;
+    afData = { forms: f.data || [], notes: Object.fromEntries((n.data || []).map(r => [r.client_id, r])), pages: p.data || [], at: Date.now() };
+    afErr = "";
+  } catch(e){ console.error(e); if (!afData) afErr = "Couldn't load the forms. Check your connection and try again."; }
+  finally { afLoading = false; }
+}
+// Which of the client's forms a lead came from: its form id, else the form's name.
+function afFormOf(l, forms){
+  const ai = l.ad_info || {}, id = ai.form_id ? String(ai.form_id) : "", nm = afNorm(l.form_name || ai.form);
+  return (id && forms.find(f => String(f.form_id) === id)) || (nm && forms.find(f => afNorm(f.name) === nm)) || null;
+}
+const afStats = (leads) => leads.reduce(atCount, atBlank());
+// The choice a lead picked for a question ("other" when it doesn't match one, null when not answered).
+function afPick(l, q){
+  const want = new Set([afNorm(afTidy(q.key)), afNorm(q.key), afNorm(q.label)].filter(Boolean));
+  const a = (Array.isArray(l.answers) ? l.answers : []).find(x => want.has(afNorm(x.q)));
+  if (!a || !String(a.a || "").trim()) return null;
+  const parts = new Set([a.a, ...String(a.a).split(/,\s*/)].map(afNorm));
+  return q.options.find(o => parts.has(afNorm(o.value)) || parts.has(afNorm(o.key))) || "other";
+}
+function afCpl(clientId, since, until){
+  if (!axData) return null;
+  const rows = axData.md.filter(d => d.client_id === clientId && axIn(d.day, since, until));
+  const spend = rows.reduce((s, d) => s + (d.spend || 0), 0), leads = rows.reduce((s, d) => s + (d.leads || 0), 0);
+  return rows.length ? axDiv(spend, leads) : null;
+}
+function afClient(c){
+  const forms = afData.forms.filter(f => f.client_id === c.id);
+  const pages = afData.pages.filter(p => p.client_id === c.id);
+  const readable = pages.some(p => p.can_read);
+  const why = !pages.length ? "Not checked yet - press Check now" : readable ? "" : (pages.find(p => p.error)?.error || "Can't read their Facebook Page yet");
+  const used = forms.filter(f => (f.leads_30d || 0) > 0).sort((a, b) => (b.leads_30d || 0) - (a.leads_30d || 0));
+  const live = used.length ? used : forms.filter(f => f.status === "ACTIVE").sort((a, b) => String(b.created_time || "").localeCompare(String(a.created_time || ""))).slice(0, 1);
+  const fq = live.flatMap(afFilterQs), note = afData.notes[c.id] || null;
+  const auto = live.length ? fq.length > 0 : null;
+  const on = note?.filtering === "on" ? true : note?.filtering === "off" ? false : auto;
+  const today = nzDayStr(), since30 = nzAddDays(today, -29);
+  const all = afLeads().filter(l => l.client_id === c.id);
+  const fromForms = all.filter(l => afFormOf(l, forms));
+  const start = note?.started_on || (forms.filter(f => afFilterQs(f).length && f.created_time).map(f => String(f.created_time).slice(0, 10)).sort()[0]) || null;
+  return { c, forms, live, fq, note, auto, on, readable, why, all, fromForms, start, s30: afStats(fromForms.filter(l => afDay(l) >= since30)), cpl: afCpl(c.id, since30, today) };
+}
+// Before vs after filtering started: the client's leads (not their website form) in the 60 days before, and since.
+function afCompare(r){
+  if (!r.start) return null;
+  const from = nzAddDays(r.start, -60), today = nzDayStr();
+  const pool = r.all.filter(l => l.source !== "website");
+  const before = afStats(pool.filter(l => afDay(l) >= from && afDay(l) < r.start)), after = afStats(pool.filter(l => afDay(l) >= r.start));
+  if (before.leads < 3 || after.leads < 3) return { start: r.start, thin: true, before, after };
+  return { start: r.start, before, after, cplBefore: afCpl(r.c.id, from, nzAddDays(r.start, -1)), cplAfter: afCpl(r.c.id, r.start, today) };
+}
+const afPct = (n, d) => d ? Math.round(n / d * 100) + "%" : "-";
+function afRowHtml(r){
+  const st = r.on === true ? ["on", "✓ Filtering"] : r.on === false ? ["off", r.note?.filtering === "off" ? "Not filtering" : "No filter questions"] : !r.readable ? ["cant", "Can't read their forms"] : ["off", "No live form"];
+  const manual = r.note?.filtering ? ` <small class="af-manual" title="Set by hand">set by hand</small>` : "";
+  const form = r.live[0];
+  const qs = r.fq.length ? r.fq.slice(0, 3).map(q => `<span class="af-q">${escapeHtml(afQLabel(q))}</span>`).join("") + (r.fq.length > 3 ? `<span class="af-q more">+${r.fq.length - 3}</span>` : "") : `<span class="af-dim">${r.readable ? "None" : escapeHtml(r.why)}</span>`;
+  const s = r.s30;
+  return `<button type="button" class="af-row${afOpen === r.c.id ? " open" : ""}" data-af-open="${escapeHtml(r.c.id)}" aria-expanded="${afOpen === r.c.id}">
+    <span class="af-cl"><b>${escapeHtml(r.c.name)}</b></span>
+    <span class="af-st ${st[0]}">${escapeHtml(st[1])}${manual}</span>
+    <span class="af-form">${form ? `<b>${escapeHtml(form.name || "Lead form")}</b><small>${form.higher_intent ? `<em class="af-hi">Higher intent</em> ` : ""}${form.leads_30d != null ? `${form.leads_30d} Meta lead${form.leads_30d === 1 ? "" : "s"} in 30 days` : ""}${r.live.length > 1 ? ` · +${r.live.length - 1} more form${r.live.length > 2 ? "s" : ""}` : ""}</small>` : `<span class="af-dim">-</span>`}</span>
+    <span class="af-qs">${qs}</span>
+    <span class="af-res">${s.leads ? `<b>${s.leads}</b> leads · <b>${afPct(s.visits, s.leads)}</b> site visit · <b>${afPct(s.nf, s.leads)}</b> not a fit${s.won ? ` · <b>${s.won}</b> won` : ""}` : `<span class="af-dim">No leads from their forms in 30 days</span>`}</span>
+    <span class="af-cpl">${r.cpl != null ? axFmt("$2", r.cpl) : "-"}</span>
+  </button>`;
+}
+function afFormHtml(f, r){
+  const leads = r.fromForms.filter(l => afFormOf(l, r.forms) === f), s = afStats(leads);
+  const fq = afFilterQs(f), other = afQs(f).filter(q => !afIsFilterQ(q) && !AF_CONTACT.test(String(q.type || "")));
+  const [sc, sl] = AX_STATUS(f.status);
+  const qTable = (q) => {
+    const rows = q.options.map(o => ({ o, ls: [] })), oth = { o: { value: "Other answer" }, ls: [] };
+    leads.forEach(l => { const p = afPick(l, q); if (p == null) return; (p === "other" ? oth : rows.find(x => x.o === p)).ls.push(l); });
+    if (oth.ls.length) rows.push(oth);
+    const tot = rows.reduce((n, x) => n + x.ls.length, 0) || 1;
+    return `<div class="af-qt"><b>${escapeHtml(afQLabel(q))}</b>
+      <table><thead><tr><th>Answer</th><th>Leads</th><th>Site visit</th><th>Quoted</th><th>Won</th><th>Not a fit</th></tr></thead><tbody>
+      ${rows.map(x => { const z = afStats(x.ls); return `<tr><th scope="row">${escapeHtml(x.o.value || x.o.key || "-")}<i class="af-bar" style="width:${Math.round(x.ls.length / tot * 100)}%"></i></th><td>${z.leads}</td><td>${z.leads ? `${z.visits} <small>${afPct(z.visits, z.leads)}</small>` : "-"}</td><td>${z.leads ? z.quotes : "-"}</td><td>${z.leads ? z.won : "-"}</td><td class="${z.leads >= 3 && z.nf / z.leads >= 0.5 ? "bad" : ""}">${z.leads ? `${z.nf} <small>${afPct(z.nf, z.leads)}</small>` : "-"}</td></tr>`; }).join("")}
+      </tbody></table></div>`;
+  };
+  return `<article class="af-formcard${r.live.includes(f) ? " live" : ""}">
+    <header><div><b>${escapeHtml(f.name || "Lead form")}</b>
+      <small><span class="ax-st s-${sc}">${escapeHtml(sl)}</span>${f.higher_intent ? ` <em class="af-hi">Higher intent</em>` : ""}${f.created_time ? ` · made ${escapeHtml(mcDay(f.created_time))}` : ""}${f.leads_30d != null ? ` · ${f.leads_30d} Meta leads in 30 days` : ""}${f.leads_count != null ? ` · ${f.leads_count} all time` : ""}</small></div>
+      <div class="af-fsum">${s.leads ? `<span><b>${s.leads}</b> in their app</span><span><b>${afPct(s.visits, s.leads)}</b> site visit</span><span><b>${s.quotes}</b> quoted</span><span><b>${s.won}</b> won${s.wonValue ? ` · ${axFmt("$", s.wonValue)}` : ""}</span><span><b>${afPct(s.nf, s.leads)}</b> not a fit</span>` : `<span class="af-dim">No leads in their app from this form yet</span>`}</div></header>
+    ${fq.length ? `<div class="af-qts">${fq.map(qTable).join("")}</div>` : afQs(f).length ? `<p class="af-dim">No filter questions on this form - it only asks for contact details${other.length ? " and short answers" : ""}.</p>` : `<p class="af-dim">${f.status === "ACTIVE" || (f.leads_30d || 0) > 0 ? "Questions not read yet - press Check now." : "Old form - questions not read."}</p>`}
+    ${other.length ? `<p class="af-other">Also asks: ${other.map(q => escapeHtml(afQLabel(q))).join(" · ")}</p>` : ""}
+  </article>`;
+}
+function afDetailHtml(r){
+  const n = r.note || {}, cmp = afCompare(r);
+  const forms = r.forms.slice().sort((a, b) => (r.live.includes(b) - r.live.includes(a)) || ((b.leads_30d || 0) - (a.leads_30d || 0)) || String(b.created_time || "").localeCompare(String(a.created_time || "")));
+  const shown = forms.filter(f => r.live.includes(f) || r.fromForms.some(l => afFormOf(l, r.forms) === f)), rest = forms.filter(f => !shown.includes(f));
+  const ba = (label, b, a, fmt, better) => {
+    const good = better === "down" ? a < b : a > b;
+    return `<div><small>${escapeHtml(label)}</small><b>${fmt(b)} <i>→</i> <span class="${a === b ? "" : good ? "up" : "down"}">${fmt(a)}</span></b></div>`;
+  };
+  const rate = (k) => (s) => s.leads ? s[k] / s.leads : 0;
+  return `<div class="af-detail">
+    <div class="af-manualbox">
+      <label>Filtering<select data-af-filtering data-cid="${escapeHtml(r.c.id)}">
+        <option value=""${!n.filtering ? " selected" : ""}>Work it out from the form (${r.auto === true ? "on" : r.auto === false ? "off" : "can't tell yet"})</option>
+        <option value="on"${n.filtering === "on" ? " selected" : ""}>On</option><option value="off"${n.filtering === "off" ? " selected" : ""}>Off</option></select></label>
+      <label>Started filtering<input type="date" data-af-started data-cid="${escapeHtml(r.c.id)}" value="${escapeHtml(n.started_on || "")}"${r.start && !n.started_on ? ` placeholder="${escapeHtml(r.start)}"` : ""}><small>${n.started_on ? "Set by hand" : r.start ? `From the form: ${escapeHtml(mcDay(r.start))}` : "Not known yet"}</small></label>
+      <label class="wide">What we filter out<textarea data-af-note data-cid="${escapeHtml(r.c.id)}" rows="2" maxlength="1000" placeholder="e.g. budgets under $5k, jobs outside Taranaki, people not ready for 3+ months">${escapeHtml(n.note || "")}</textarea></label>
+      <div class="af-mbtns"><button type="button" class="btn ghost sm" data-af-check="${escapeHtml(r.c.id)}"${afBusy ? " disabled" : ""}>${afBusy === r.c.id ? "Checking Meta…" : "Check their forms now"}</button></div>
+    </div>
+    ${cmp ? (cmp.thin ? `<p class="af-dim">Not enough leads yet to compare before and after filtering started (${escapeHtml(mcDay(cmp.start))}): ${cmp.before.leads} before, ${cmp.after.leads} since.</p>`
+      : `<div class="af-cmp"><b>Since filtering started (${escapeHtml(mcDay(cmp.start))})</b><small>The 60 days before vs since - all their leads except their website form</small>
+        <div class="af-cmp-g">${ba("Not a fit", rate("nf")(cmp.before), rate("nf")(cmp.after), v => Math.round(v * 100) + "%", "down")}${ba("Booked a site visit", rate("visits")(cmp.before), rate("visits")(cmp.after), v => Math.round(v * 100) + "%", "up")}${ba("Quoted", rate("quotes")(cmp.before), rate("quotes")(cmp.after), v => Math.round(v * 100) + "%", "up")}${cmp.cplBefore != null && cmp.cplAfter != null ? ba("Cost per lead", cmp.cplBefore, cmp.cplAfter, v => axFmt("$2", v), "down") : ""}<div><small>Leads</small><b>${cmp.before.leads} <i>→</i> ${cmp.after.leads}</b></div></div></div>`) : ""}
+    ${shown.length ? shown.map(f => afFormHtml(f, r)).join("") : `<p class="af-dim">${r.readable ? "No lead forms with leads yet." : escapeHtml(r.why)}</p>`}
+    ${rest.length ? `<details class="af-rest"><summary>${rest.length} older form${rest.length === 1 ? "" : "s"} with no leads lately</summary><ul>${rest.map(f => `<li>${escapeHtml(f.name || "Lead form")} <small>${escapeHtml(AX_STATUS(f.status)[1])}${f.created_time ? ` · made ${escapeHtml(mcDay(f.created_time))}` : ""}</small></li>`).join("")}</ul></details>` : ""}
+  </div>`;
+}
+const afTyping = () => { const a = document.activeElement; return !!(a && a.closest?.("#af-root") && /^(TEXTAREA|INPUT)$/.test(a.tagName)); };
+function renderAdsForms(){
+  const root = $("#af-root");
+  if (!root || state.page !== "ads-forms") return;
+  afBind(root);
+  const head = `<div class="page-header ax-head af-head"><div class="ax-head-t"><span class="ax-logo meta">${META_SVG}</span><div><h2>Form filtering</h2>
+      <p>Which clients have filter questions on their Meta lead form, the form that's live, and what the leads turned into.</p></div></div>
+    <div class="ax-head-r"><div class="ax-ctrls"><button type="button" class="btn ghost sm af-checkall" data-af-check="all"${afBusy ? " disabled" : ""}>${afBusy === "all" ? "Checking every client… (a minute or two)" : "Check every client now"}</button></div></div></div>${afMsg ? `<p class="ax-msg">${escapeHtml(afMsg)}</p>` : ""}`;
+  if (!afData){
+    root.innerHTML = head + (afErr ? `<p class="pt-empty">${escapeHtml(afErr)} <button type="button" class="btn ghost sm" data-af-retry>Try again</button></p>` : mpSkel(5));
+    if (!afLoading && !afErr) afLoad().then(() => { if (state.page === "ads-forms") renderAdsForms(); });
+    return;
+  }
+  if (!axData && !axLoading) axLoad().then(() => { if (state.page === "ads-forms" && !afTyping()) renderAdsForms(); });
+  if (IS_CONFIGURED && Date.now() - (afData.at || 0) > 60e3 && !afLoading) afLoad().then(() => { if (state.page === "ads-forms" && !afTyping()) renderAdsForms(); });
+  if (afTyping()) return;
+  const rows = axMetaClients().map(afClient).sort((a, b) => ((b.on === true) - (a.on === true)) || ((a.on === null) - (b.on === null)) || a.c.name.localeCompare(b.c.name));
+  const on = rows.filter(r => r.on === true).length, off = rows.filter(r => r.on === false).length, cant = rows.filter(r => r.on === null).length;
+  const lastCheck = afData.pages.map(p => p.checked_at).filter(Boolean).sort().pop();
+  root.innerHTML = head + (rows.length ? `
+    <div class="af-sum"><span class="af-chip on"><b>${on}</b> filtering</span><span class="af-chip off"><b>${off}</b> not filtering</span>${cant ? `<span class="af-chip cant"><b>${cant}</b> can't tell yet</span>` : ""}<small>${lastCheck ? `Forms read from Meta ${escapeHtml(timeAgo(lastCheck))} · checked again every day` : "Not read from Meta yet - press Check every client now"}</small></div>
+    <section class="ax-card af-table">
+      <div class="af-th"><span>Client</span><span>Filtering</span><span>Form running</span><span>Filters on</span><span>Their leads · 30 days</span><span>Cost / lead</span></div>
+      ${rows.map(r => afRowHtml(r) + (afOpen === r.c.id ? afDetailHtml(r) : "")).join("")}
+    </section>` : `<section class="ax-card ax-empty"><b>No clients with a Meta ad account yet</b><p>Add the client's Meta ad account ID on their client page, then press Check every client now.</p></section>`);
+  root.querySelectorAll("textarea[data-af-note]").forEach(t => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 220) + "px"; });
+}
+async function afSaveNote(cid, patch, ms = 0){
+  if (!afData) return;
+  const n = afData.notes[cid] || (afData.notes[cid] = { client_id: cid });
+  Object.assign(n, patch);
+  if (!IS_CONFIGURED) return;
+  clearTimeout(afTimers.get(cid));
+  afTimers.set(cid, setTimeout(async () => {
+    afTimers.delete(cid);
+    const row = { client_id: cid, filtering: n.filtering || null, note: n.note || null, started_on: n.started_on || null, updated_by: pmMe(), updated_at: new Date().toISOString() };
+    const { error } = await supabase.from("client_form_notes").upsert(row, { onConflict: "client_id" });
+    if (error) rcToast("Couldn't save that - check your connection and try again.");
+  }, ms));
+}
+async function afCheck(which){
+  afBusy = which; afMsg = ""; renderAdsForms();
+  try {
+    if (IS_CONFIGURED){
+      const { data, error } = await supabase.functions.invoke("sync-meta-leads", { body: { action: "client_check", ...(which !== "all" ? { client_id: which } : {}) } });
+      if (error || data?.error) throw new Error(data?.error || error.message);
+      afMsg = which === "all" ? `Read ${data.readable || 0} Page${data.readable === 1 ? "" : "s"} for ${data.clients || 0} clients${data.not_readable ? ` - ${data.not_readable} can't be read yet` : ""}.` : (data.readable ? "Their forms are up to date." : "We can't read their Facebook Page yet - share it with our Meta system user.");
+      afData.at = 0; await afLoad();
+    } else afMsg = "Demo mode: this reads their forms from Meta on the live CRM.";
+  } catch(e){ afMsg = "Couldn't check Meta: " + e.message; }
+  afBusy = ""; renderAdsForms();
+  setTimeout(() => { if (afMsg && state.page === "ads-forms" && !afTyping()){ afMsg = ""; renderAdsForms(); } }, 9000);
+}
+function afBind(root){
+  if (root.dataset.bound) return;
+  root.dataset.bound = "1";
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-af-open],[data-af-check],[data-af-retry]");
+    if (!t) return;
+    if (afTyping()) document.activeElement.blur(); // a note being typed saves itself; let the page redraw
+    if (t.dataset.afOpen){ afOpen = afOpen === t.dataset.afOpen ? "" : t.dataset.afOpen; renderAdsForms(); }
+    else if (t.dataset.afCheck){ afCheck(t.dataset.afCheck); }
+    else if (t.dataset.afRetry != null){ afErr = ""; renderAdsForms(); }
+  });
+  root.addEventListener("change", (e) => {
+    const t = e.target, cid = t.dataset.cid;
+    if (!cid) return;
+    if (t.matches("[data-af-filtering]")){ afSaveNote(cid, { filtering: t.value || null }); t.blur(); renderAdsForms(); }
+    else if (t.matches("[data-af-started]")){ afSaveNote(cid, { started_on: t.value || null }); t.blur(); renderAdsForms(); }
+  });
+  root.addEventListener("input", (e) => {
+    const t = e.target;
+    if (!t.matches("[data-af-note]")) return;
+    t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, 220) + "px";
+    afSaveNote(t.dataset.cid, { note: t.value }, 700);
+  });
+}
+// Demo only: forms for the sample clients (one filtering with good results, one filtering lately, one with no
+// filter questions, one we can't read), and leads to go with them.
+function afDemo(){
+  const cs = axMetaClients(), today = nzDayStr(), forms = [], pages = [], demoLeads = [];
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const Q = (label, opts) => ({ key: label.toLowerCase().replace(/[^a-z0-9]+/g, "_"), label, type: "CUSTOM", options: opts.map(v => ({ key: v.toLowerCase().replace(/[^a-z0-9]+/g, "_"), value: v })) });
+  const BUDGET = Q("What's your budget?", ["Under $5k", "$5k - $15k", "$15k+"]), WHEN = Q("When do you want it done?", ["ASAP", "In 1-3 months", "Just getting prices"]);
+  const BASIC = [{ key: "full_name", label: "Full name", type: "FULL_NAME", options: [] }, { key: "phone_number", label: "Phone", type: "PHONE", options: [] }, { key: "email", label: "Email", type: "EMAIL", options: [] }];
+  const iso = (d) => new Date(d + "T09:00:00").toISOString();
+  const lead = (c, f, day, picks, stage) => demoLeads.push({ id: "afd" + demoLeads.length, client_id: c.id, source: "meta", form_name: f.name, ad_info: { form_id: f.form_id },
+    lead_created_at: iso(day), answers: picks.map(([q, v]) => ({ q: afTidy(q.key), a: v })), client_stage: stage, client_log: [{ stage }] });
+  const stageFor = (score) => { const x = rnd() + score; return x > 1.55 ? "won" : x > 1.35 ? "quote_sent" : x > 1.1 ? "site_visit" : x > 0.8 ? "no_answer" : x > 0.5 ? "new" : "not_qualified"; };
+  cs.forEach((c, i) => {
+    const pid = "pg" + i;
+    if (i === 3){ pages.push({ client_id: c.id, page_id: pid, page_name: c.name, can_read: false, error: "Page isn't shared with our Meta system user yet", checked_at: new Date(Date.now() - 5 * 3600e3).toISOString() }); return; }
+    pages.push({ client_id: c.id, page_id: pid, page_name: c.name, can_read: true, error: null, checked_at: new Date(Date.now() - 5 * 3600e3).toISOString() });
+    const old = { client_id: c.id, form_id: `f${i}a`, page_id: pid, name: "Free quote - old form", status: "ARCHIVED", created_time: iso(nzAddDays(today, -150)), leads_count: 64, leads_30d: 0, higher_intent: false, questions: BASIC };
+    forms.push(old);
+    if (i === 2){
+      const f = { client_id: c.id, form_id: `f${i}b`, page_id: pid, name: "Get a quote", status: "ACTIVE", created_time: iso(nzAddDays(today, -40)), leads_count: 22, leads_30d: 14, higher_intent: false, questions: BASIC };
+      forms.push(f);
+      for (let k = 0; k < 18; k++) lead(c, f, nzAddDays(today, -Math.floor(rnd() * 38)), [], stageFor(0.1));
+      return;
+    }
+    const f = { client_id: c.id, form_id: `f${i}b`, page_id: pid, name: i === 0 ? "Driveway quote - qualified" : "Quote form v2 (budget + timing)", status: "ACTIVE", created_time: iso(nzAddDays(today, i === 0 ? -45 : -12)),
+      leads_count: i === 0 ? 38 : 9, leads_30d: i === 0 ? 24 : 9, higher_intent: i === 0, questions: [...BASIC, BUDGET, WHEN] };
+    forms.push(f);
+    for (let k = 0; k < 20; k++) lead(c, old, nzAddDays(f.created_time.slice(0, 10), -1 - Math.floor(rnd() * 55)), [], stageFor(0));
+    for (let k = 0; k < (i === 0 ? 26 : 9); k++){
+      const b = BUDGET.options[Math.floor(rnd() * 3)].value, w = WHEN.options[Math.floor(rnd() * 3)].value;
+      lead(c, f, nzAddDays(today, -Math.floor(rnd() * (i === 0 ? 44 : 11))), [[BUDGET, b], [WHEN, w]], stageFor((b === "Under $5k" ? -0.35 : b === "$15k+" ? 0.35 : 0.15) + (w === "Just getting prices" ? -0.3 : 0.1)));
+    }
+  });
+  return { forms, pages, notes: cs[0] ? { [cs[0].id]: { client_id: cs[0].id, note: "Budgets under $5k and people just getting prices", started_on: null } } : {}, demoLeads, at: Date.now() };
+}
+
 /* Demo numbers (no Supabase): realistic trade-business patterns, one client per problem. */
 function axDemo(){
   const today = nzDayStr(), cs = axMetaClients();
@@ -23243,7 +23662,7 @@ const RENDERERS = [
   [renderLeadSort, ["lead-sort"]],
   [renderPortalUsage, ["portal-usage"]],
   [renderAdPilot, ["ad-pilot"]],
-  [renderAdsMeta, ["ads-meta"]], [renderAdsGoogle, ["ads-google"]],
+  [renderAdsMeta, ["ads-meta"]], [renderAdsGoogle, ["ads-google"]], [renderAdsTracker, ["ads-tracker"]], [renderAdsForms, ["ads-forms"]],
 ];
 let renderBacklog = [], renderBacklogTimer = null;
 function runRenderer(fn){ try { fn(); } catch(err){ console.error(fn.name, err); } }
