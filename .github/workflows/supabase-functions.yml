@@ -673,7 +673,7 @@ jobs:
           echo "::add-mask::$secret"
           curl -sS -m 300 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/sync-meta-leads" \
             -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
-            -H "x-cron-secret: $secret" --data '{"action":"client_check"}' | jq -c '{clients, pages, readable, not_readable, no_page, error}'
+            -H "x-cron-secret: $secret" --data '{"action":"client_check"}' | jq -c '{clients, pages, readable, not_readable, no_page, datasets_set, datasets_failed, error}'
           if [ "${{ inputs.check_meta_pages }}" = "catchup" ]; then
             echo "Catching up on the last 30 days (leads older than 2 hours send no texts):"
             for i in 1 2 3 4 5; do
@@ -715,6 +715,9 @@ jobs:
           echo "Events (counts):"
           q "select status, count(*), left(coalesce(regexp_replace(max(error), '[0-9]{5,}', '#', 'g'),''),120) as last_error from meta_crm_events group by 1 order by 1" | jq -c '.[]'
           q "select count(*) filter (where coalesce(meta_dataset_id,'') <> '') as with_dataset, count(*) filter (where coalesce(meta_ad_account_id,'') <> '') as with_ad_account from clients where not coalesce(is_test,false)" | jq -c '.[0]'
+          echo "Health (counts only):"
+          q "select count(*) filter (where status = 'sent' and sent_at > now() - interval '7 days') as sent_7d, count(*) filter (where status = 'sent' and sent_at > now() - interval '24 hours') as sent_24h, max(sent_at) as last_sent, count(*) filter (where status = 'waiting' and c.id is not null and coalesce(c.meta_dataset_id,'') = '') as waiting_no_dataset, count(*) filter (where status = 'waiting' and created_at < now() - interval '1 hour' and coalesce(c.meta_dataset_id,'') <> '') as waiting_over_1h, count(*) filter (where length(meta_lead_id) > 16 or (length(meta_lead_id) = 16 and meta_lead_id > '9007199254740991')) as long_lead_ids, count(*) filter (where status = 'sent' and (length(meta_lead_id) > 16 or (length(meta_lead_id) = 16 and meta_lead_id > '9007199254740991'))) as long_lead_ids_sent from meta_crm_events e left join clients c on c.id = e.client_id" | jq -c '.[0]'
+          q "select count(*) filter (where not coalesce(c.is_test,false) and coalesce(c.stage,'') not in ('churned','archived') and coalesce(c.meta_ad_account_id,'') <> '' and coalesce(c.meta_dataset_id,'') = '') as live_clients_no_dataset, (select active from cron.job where jobname = 'meta-crm-events') as send_job_on from clients c" | jq -c '.[0]'
       # Run by hand with ghl_import=dryrun or yes (or dryrun_all / yes_all, which also bring in open leads not moved in GHL for 90+ days) (Rocky, 11 Dec 2026): every client's GoHighLevel
       # history into their app (sync-ghl-leads import_history - quiet, no texts or alerts), their
       # leads linked to their Facebook lead IDs (sync-meta-leads capi_link, sql/176), then, for yes,

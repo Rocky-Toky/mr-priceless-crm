@@ -45,7 +45,9 @@ export async function buildEvent(ev: CrmEvent, lead: LeadContact | undefined, no
   let t = Date.parse(ev.event_time) || now;
   if (leadAt && t <= leadAt) t = leadAt + 1000;
   t = Math.min(t, now);
-  const user_data: Record<string, unknown> = { lead_id: Number(ev.meta_lead_id) };
+  // The lead ID stays as its digits here: Facebook lead IDs can be longer than JavaScript numbers hold
+  // exactly, so eventsBody writes them into the request as a whole number (Meta wants an int64).
+  const user_data: Record<string, unknown> = { lead_id: String(ev.meta_lead_id).replace(/\D/g, "") };
   const ph = normPhone(lead?.phone || ""), em = normEmail(lead?.email || "");
   if (ph) user_data.ph = [await sha256(ph)];
   if (em) user_data.em = [await sha256(em)];
@@ -60,6 +62,11 @@ export async function buildEvent(ev: CrmEvent, lead: LeadContact | undefined, no
   const custom_data: Record<string, unknown> = { event_source: "crm", lead_event_source: LEAD_EVENT_SOURCE };
   if (ev.stage === "won" && ev.value && ev.value > 0) { custom_data.value = Number(ev.value); custom_data.currency = "NZD"; }
   return { event_name: ev.event_name, event_time: Math.floor(t / 1000), action_source: "system_generated", user_data, custom_data };
+}
+
+// The request body for /{dataset}/events, with each lead_id as a bare whole number of exactly its digits.
+export function eventsBody(data: unknown[], accessToken: string) {
+  return JSON.stringify({ data, access_token: accessToken }).replace(/"lead_id":"(\d{1,25})"/g, '"lead_id":$1');
 }
 
 export const tooOld = (ev: CrmEvent, now = Date.now()) => (Date.parse(ev.event_time) || now) < now - MAX_AGE_MS + 3600e3;
