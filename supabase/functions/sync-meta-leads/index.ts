@@ -22,6 +22,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { BATCH, buildEvent, type CrmEvent, type MetaLead, MAX_TRIES, pickLinks, tooOld } from "./capi.ts";
+import { FORM_FIELDS, FORM_FIELDS_MIN, formDetailRow } from "./forms.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -180,6 +181,25 @@ async function clientPages(act: string, t: string): Promise<{ id: string; name: 
   }
   return [...found].map(([id, name]) => ({ id, name }));
 }
+// The forms on one Page into client_meta_forms (sql/178), with the questions etc. for the ones that matter:
+// live, or with leads in the last 30 days (up to 15 a Page). Forms on that Page are replaced each check.
+async function saveForms(admin: any, clientId: string, pageId: string, rows: any[], tk: string) {
+  try {
+    for (const fr of rows.filter((r) => r.status === "ACTIVE" || (r.leads_30d || 0) > 0).slice(0, 15)) {
+      for (const fields of [FORM_FIELDS, FORM_FIELDS_MIN]) {
+        try { Object.assign(fr, formDetailRow(await graph(fr.form_id, { fields }, tk))); break; } catch (_e) { /* ask again with fewer fields */ }
+      }
+    }
+    await admin.from("client_meta_forms").delete().eq("client_id", clientId).eq("page_id", pageId);
+    if (rows.length) {
+      const { error } = await admin.from("client_meta_forms").upsert(rows, { onConflict: "client_id,form_id" });
+      if (error) console.log("couldn't save lead forms: " + error.message.slice(0, 120));
+    }
+  } catch (e) {
+    console.log("couldn't read lead forms: " + String((e as any)?.message || e).slice(0, 120));
+  }
+}
+
 // onlyId: just one client (the onboarding checklist's "Sync their Meta leads" step, Rocky 11 Dec 2026).
 export async function clientCheck(admin: any, onlyId?: string) {
   const t = token();
@@ -213,11 +233,19 @@ export async function clientCheck(admin: any, onlyId?: string) {
           const forms = await graphAll(`${pg.id}/leadgen_forms`, { fields: "id,name,status", limit: "100" }, shared.token || t, 3);
           row.forms = forms.length;
           let count = 0;
-          for (const f of forms.slice(0, 25)) {
-            const leads = await graphAll(`${f.id}/leads`, { fields: "id", limit: "100", filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]) }, shared.token || t, 5);
-            count += leads.length;
+          const formRows: any[] = [];
+          for (const [k, f] of forms.entries()) {
+            let n30: number | null = null;
+            if (k < 25) {
+              const leads = await graphAll(`${f.id}/leads`, { fields: "id", limit: "100", filtering: JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: since }]) }, shared.token || t, 5);
+              n30 = leads.length; count += n30;
+            }
+            formRows.push({ client_id: c.id, form_id: String(f.id), page_id: pg.id, name: f.name ? String(f.name).slice(0, 200) : null, status: f.status || null, leads_30d: n30, checked_at: row.checked_at });
           }
           row.meta_leads_30d = count; row.can_read = true;
+          // Ads -> Forms (Rocky, 14 Dec 2026): each live form's questions (the filter questions), Higher intent and
+          // when it was made. Never holds up the Page check.
+          await saveForms(admin, c.id, pg.id, formRows, shared.token || t);
         } catch (e) { row.error = String((e as any)?.message || e).slice(0, 200); }
       }
       row.can_read ? readable++ : notReadable++;
@@ -251,7 +279,7 @@ export function clientLeadRow(l: any, clientId: string, formName: string) {
     answers: r.answers.filter((x: any) => !place.test(String(x.q).toLowerCase().replace(/ /g, "_"))),
     address: [street, suburb, post].filter(Boolean).join(", ").slice(0, 240) || null,
     city: (suburb || "").slice(0, 120) || null,
-    ad_info: Object.fromEntries(Object.entries({ ad: r.ad_name, ad_id: r.ad_id, campaign: r.campaign_name, form: formName, source: "meta" }).filter(([, v]) => v)),
+    ad_info: Object.fromEntries(Object.entries({ ad: r.ad_name, ad_id: r.ad_id, campaign: r.campaign_name, form: formName, form_id: r.form_id, source: "meta" }).filter(([, v]) => v)),
     details_at: new Date().toISOString(), lead_created_at: r.created_at, follow_status: "new",
   };
 }

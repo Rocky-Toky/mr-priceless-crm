@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <!-- Fonts load alongside the page instead of holding it up. -->
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,700,500,400&f[]=general-sans@400,500,600,700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=584">
-<link rel="stylesheet" href="css/meetings-tracker.css?v=584">
-<link rel="stylesheet" href="css/priorities.css?v=584">
-<link rel="stylesheet" href="css/fx.css?v=584">
+<link rel="stylesheet" href="css/style.css?v=585">
+<link rel="stylesheet" href="css/meetings-tracker.css?v=585">
+<link rel="stylesheet" href="css/priorities.css?v=585">
+<link rel="stylesheet" href="css/fx.css?v=585">
 </head>
 <body>
 <!-- Boot screen: flowing gold waves while the CRM loads (js/waves.js) -->
@@ -288,6 +288,8 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <span>Google ads</span>
       </button>
+      <button class="nav-item nav-hidden" data-page="ads-tracker" data-workspace="delivery"><span>Ad tracker</span></button>
+      <button class="nav-item nav-hidden" data-page="ads-forms" data-workspace="delivery"><span>Form filtering</span></button>
       <button class="nav-item" data-page="ad-pilot" data-workspace="delivery">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
         <span>Ad pilot</span>
@@ -1387,6 +1389,9 @@
     <!-- Ads → Meta / Google: live numbers for every client (Rocky, 30 Nov 2026) -->
     <section class="page" id="page-ads-meta"><div id="axm-root"></div></section>
     <section class="page" id="page-ads-google"><div id="axg-root"></div></section>
+    <!-- Ads -> Ad tracker and Forms (Rocky, 14 Dec 2026; renderAdsTracker / renderAdsForms) -->
+    <section class="page" id="page-ads-tracker"><div id="at-root"></div></section>
+    <section class="page" id="page-ads-forms"><div id="af-root"></div></section>
 
     <section class="page" id="page-ad-pilot">
       <div class="page-header">
@@ -3080,18 +3085,18 @@
     </div>
   </div>
 </div>
-<script src="js/config.js?v=584"></script>
-<script src="js/supabaseClient.js?v=584"></script>
-<script src="js/report-pdf.js?v=584"></script>
-<script src="js/plan-pdf.js?v=584"></script>
-<script src="js/workshop-pdf.js?v=584"></script>
-<script src="js/receipt-pdf.js?v=584"></script>
-<script src="js/welcome-pdf.js?v=584"></script>
-<script src="js/builtin-playbooks.js?v=584"></script>
-<script src="js/builtin-email-templates.js?v=584"></script>
-<script src="js/app.js?v=584"></script>
-<script src="js/meetings-tracker.js?v=584"></script>
-<script src="js/todo.js?v=584"></script>
-<script src="js/fx.js?v=584"></script>
+<script src="js/config.js?v=585"></script>
+<script src="js/supabaseClient.js?v=585"></script>
+<script src="js/report-pdf.js?v=585"></script>
+<script src="js/plan-pdf.js?v=585"></script>
+<script src="js/workshop-pdf.js?v=585"></script>
+<script src="js/receipt-pdf.js?v=585"></script>
+<script src="js/welcome-pdf.js?v=585"></script>
+<script src="js/builtin-playbooks.js?v=585"></script>
+<script src="js/builtin-email-templates.js?v=585"></script>
+<script src="js/app.js?v=585"></script>
+<script src="js/meetings-tracker.js?v=585"></script>
+<script src="js/todo.js?v=585"></script>
+<script src="js/fx.js?v=585"></script>
 </body>
 </html>
