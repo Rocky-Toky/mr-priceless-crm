@@ -224,7 +224,7 @@ on:
         required: false
         default: ""
       check_ads_live:
-        description: "Type yes to sync every client's Meta ad numbers now and print how the live Meta / Google sync is going (counts only)"
+        description: "Type yes to sync every client's Meta ad numbers now and print how the live Meta / Google sync is going (counts only). probe first asks Meta each request one at a time and prints its answers (codes and timings, no client names)"
         required: false
         default: ""
       check_ad_pilot:
@@ -795,11 +795,24 @@ jobs:
       # Run by hand with check_ads_live=yes: sync every client's Meta numbers now
       # and say how the live Meta / Google sync is going. Counts only.
       - name: Check the live ad numbers
-        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && inputs.check_ads_live == 'yes'
+        if: steps.token.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && (inputs.check_ads_live == 'yes' || inputs.check_ads_live == 'probe')
+        env:
+          ADS_MODE: ${{ inputs.check_ads_live }}
         run: |
           q() { jq -n --arg q "$1" '{query: $q}' > /tmp/q.json; curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @/tmp/q.json; }
           secret=$(q "select value from app_secrets where name = 'ads_live_cron_secret'" | jq -r '.[0].value')
           echo "::add-mask::$secret"
+          if [ "$ADS_MODE" = "probe" ]; then
+            echo "Asking Meta each request on its own, once, no second try (clients numbered, long numbers hidden):"
+            curl -sS -m 150 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/ads-live" \
+              -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
+              -H "x-cron-secret: $secret" --data '{"action":"meta_probe","n":1}' > /tmp/probe.json || true
+            jq -c '{error, token, clients, light_ok}' /tmp/probe.json
+            echo "The light request (account name) per client:"; jq -c '.light[]?' /tmp/probe.json
+            echo "One client, each request one at a time:"; jq -c '.detail[]? | .one_at_a_time[]' /tmp/probe.json
+            echo "The same client, all 10 at once (how the sync used to ask):"; jq -c '.detail[]? | .all_at_once[]' /tmp/probe.json
+            rm -f /tmp/probe.json
+          fi
           echo "Syncing Meta now:"
           curl -sS -m 200 -X POST "https://$PROJECT_REF.supabase.co/functions/v1/ads-live" \
             -H "Content-Type: application/json" -H "Authorization: Bearer sb_publishable_2FnHNV8THv1QUrFumCzu4A_WyCD9UH_" \
@@ -808,6 +821,8 @@ jobs:
           q "select (select count(distinct client_id) from meta_daily) as meta_clients, (select count(*) from meta_daily where day >= current_date - 7) as meta_days_7d, (select count(*) from meta_objects) as meta_rows, (select count(*) from google_accounts) as google_accounts, (select count(*) from google_accounts where client_id is not null) as google_linked, (select count(*) from google_objects where kind = 'keyword') as google_keywords, (select max(last_sync_at) from google_accounts) as google_last_sync" | jq -c '.[0]'
           echo "Meta sync status:"
           q "select last_ok_at, left(coalesce(last_error,''),160) as last_error, detail->'failed' as failed from ads_live_status where id = 'meta'" | jq -c '.[0]'
+          echo "Per client, what happened last time (counts; long numbers hidden):"
+          q "select left(regexp_replace(coalesce(v->>'error','synced'), '[0-9]{5,}', '#', 'g'), 140) as result, count(*) as clients, max(v->>'ok_at') as newest_good_sync from ads_live_status, jsonb_each(detail->'clients') as e(k, v) where id = 'meta' group by 1 order by 2 desc" | jq -c '.[]'
       # Run by hand with check_ad_pilot=yes: can our Meta connection change ads,
       # and how the daily reviews are going. Counts and statuses only.
       - name: Check the Ad pilot

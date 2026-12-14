@@ -9297,3 +9297,5 @@ textarea.sn-body:focus{outline:none;border-color:var(--gold,#c9a227);background:
   .sc-act-t{flex-basis:calc(100% - 34px);}
   .sc-who{margin-left:34px;}
 }
+/* Ads -> Meta: Meta was busy, the sync is trying again (axBusyErr) */
+.ax-busy{color:#9a6a12;font-weight:600;font-size:11.5px;}

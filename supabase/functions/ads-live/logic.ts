@@ -79,10 +79,27 @@ export function objectRow(clientId: string, level: "account" | "campaign" | "ad"
 }
 
 // Plain words for Meta's errors (the page shows them).
+// Meta errors worth asking again in a moment (Rocky, 14 Dec 2026: every client showed "Service
+// temporarily unavailable"): code 2 (temporarily unavailable), code 1 (unknown error), anything Meta
+// marks is_transient, and its own 5xx answers without an error body. Not "too much data" (that's
+// asked again with smaller pages, metaTooBig) and not rate limits (asking again only makes it worse).
+export function metaRetryable(e: any, status: number): boolean {
+  if (metaTooBig(e)) return false;
+  const code = Number(e?.code);
+  return e?.is_transient === true || code === 1 || code === 2 || (!e && status >= 500);
+}
+export function metaTooBig(e: any): boolean {
+  return /reduce the amount of data/i.test(String(e?.message || ""));
+}
+// Errors that are Meta having a moment, not anything wrong with the client's account. The CRM
+// (axBusyErr in app.js) uses the same words - keep them in step.
+export const META_BUSY = "Meta didn't answer in time - it tries again every 30 minutes.";
 export function plainMetaError(e: any, status: number): string {
   const msg = String(e?.message || `Meta returned ${status}`);
   const code = Number(e?.code);
   if (code === 190) return "The Meta token has expired or been changed - make a new one.";
+  if (metaTooBig(e)) return "Meta said we asked for too much at once - it tries again with smaller pages on the next run.";
+  if (code === 1 || code === 2 || e?.is_transient === true || (!e && status >= 500)) return META_BUSY;
   if (code === 17 || code === 4 || code === 613 || code === 80004) return "Meta says we're asking too often - it'll catch up on the next run.";
   if (code === 100 && /does not exist|cannot be loaded|missing permissions/i.test(msg)) return "Can't open this ad account - check the ad account ID and that it's shared with our Meta system user.";
   if (code === 200 || code === 10 || /permission/i.test(msg)) return "Our Meta connection can't read this ad account - share it with our Meta system user.";
