@@ -7,6 +7,7 @@ select json_build_object(
       'name', c.name, 'stage', c.stage, 'is_test', c.is_test,
       'ad_account', c.meta_ad_account_id, 'dataset', c.meta_dataset_id,
       'pages', (select coalesce(json_agg(json_build_object('page', p.page_name, 'can_read', p.can_read, 'forms', p.forms, 'meta_leads_30d', p.meta_leads_30d, 'error', p.error, 'checked_at', p.checked_at)), '[]'::json) from client_meta_pages p where p.client_id = c.id),
+      'page_sync', (select coalesce(json_agg(json_build_object('first_ok', s.first_ok_at, 'last_ok', s.last_ok_at)), '[]'::json) from client_meta_page_sync s where s.client_id = c.id),
       'leads_7d_by_source', (select coalesce(json_object_agg(s, n), '{}'::json) from (select coalesce(l.source, '?') as s, count(*) as n from client_leads l where l.client_id = c.id and coalesce(l.lead_created_at, l.created_at) > now() - interval '7 days' group by 1) x),
       'leads_30d_by_source', (select coalesce(json_object_agg(s, n), '{}'::json) from (select coalesce(l.source, '?') as s, count(*) as n from client_leads l where l.client_id = c.id and coalesce(l.lead_created_at, l.created_at) > now() - interval '30 days' group by 1) x),
       'meta_leads_7d_by_stage', (select coalesce(json_object_agg(s, n), '{}'::json) from (select coalesce(public.portal_lead_stage(l), '?') as s, count(*) as n from client_leads l where l.client_id = c.id and l.external_lead_id ~ '^meta:' and coalesce(l.lead_created_at, l.created_at) > now() - interval '7 days' group by 1) x),

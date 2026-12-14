@@ -21,7 +21,7 @@
 // run catches up on 90 days. Logs carry counts only.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { BATCH, buildEvent, type CrmEvent, type MetaLead, MAX_TRIES, pickLinks, tooOld } from "./capi.ts";
+import { BATCH, buildEvent, type CrmEvent, eventsBody, type MetaLead, MAX_TRIES, pickLinks, tooOld } from "./capi.ts";
 import { FORM_FIELDS, FORM_FIELDS_MIN, formDetailRow } from "./forms.ts";
 
 const corsHeaders = {
@@ -205,15 +205,21 @@ export async function clientCheck(admin: any, onlyId?: string) {
   const t = token();
   if (!t) return { error: "The Meta token isn't set up on the CRM yet." };
   const started = Date.now();
-  let q = admin.from("clients").select("id, meta_ad_account_id, stage").not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
+  let q = admin.from("clients").select("id, meta_ad_account_id, meta_dataset_id, stage, is_test").not("meta_ad_account_id", "is", null).neq("meta_ad_account_id", "");
   if (onlyId) q = q.eq("id", onlyId);
   const { data: clients } = await q;
   if (onlyId && !(clients || []).length) return { error: "Add their Meta Ad Account ID first." };
   let mine: { id: string; name: string; token: string }[] = [];
   try { mine = await pageList(t); } catch (_e) { mine = []; }
   const since = Math.floor((Date.now() - 30 * 86400e3) / 1000);
-  let pages = 0, readable = 0, notReadable = 0, noPage = 0, n = 0;
+  let pages = 0, readable = 0, notReadable = 0, noPage = 0, n = 0, dsSet = 0, dsFailed = 0;
   for (const c of clients || []) {
+    // A client with a Meta ad account but no dataset yet gets one (found on their ad account, else made), so their
+    // lead stages reach Meta from the start (Rocky, 14 Dec 2026: two onboarding clients' stages were waiting on it).
+    if (!c.meta_dataset_id && !c.is_test && !["churned", "archived"].includes(String(c.stage || ""))) {
+      const r: any = await capiSetup(admin, c.id);
+      r.error ? dsFailed++ : dsSet++;
+    }
     if (c.stage === "churned" && !onlyId) continue;
     if (Date.now() - started > 240e3) break;
     n++;
@@ -254,8 +260,8 @@ export async function clientCheck(admin: any, onlyId?: string) {
     await admin.from("client_meta_pages").delete().eq("client_id", c.id);
     if (rows.length) await admin.from("client_meta_pages").insert(rows);
   }
-  console.log(`client pages: ${n} clients, ${pages} pages, ${readable} readable, ${notReadable} not, ${noPage} with no page`);
-  return { clients: n, pages, readable, not_readable: notReadable, no_page: noPage };
+  console.log(`client pages: ${n} clients, ${pages} pages, ${readable} readable, ${notReadable} not, ${noPage} with no page; datasets set ${dsSet}, failed ${dsFailed}`);
+  return { clients: n, pages, readable, not_readable: notReadable, no_page: noPage, datasets_set: dsSet, datasets_failed: dsFailed };
 }
 
 // ───────── Leads straight from clients' Pages (25 Nov 2026) ─────────
@@ -437,7 +443,7 @@ async function capiSend(admin: any) {
   const token = metaToken();
   if (!token) return { error: "no token" };
   const started = Date.now();
-  const out = { sent: 0, failed: 0, skipped: 0, clients: 0, errors: 0 };
+  const out = { sent: 0, received: 0, failed: 0, skipped: 0, clients: 0, errors: 0 };   // received = Meta's own count
   const { data: clients } = await admin.from("clients").select("id, meta_dataset_id").not("meta_dataset_id", "is", null).neq("meta_dataset_id", "");
   // Too old for Meta, whether or not the client has a dataset yet.
   const cut = new Date(Date.now() - 7 * 86400e3 + 3600e3).toISOString();
@@ -464,13 +470,14 @@ async function capiSend(admin: any) {
       const res = await fetch(`${GRAPH}/${dataset}/events`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data, access_token: token }),
+        body: eventsBody(data, token),
       });
       const body = await res.json().catch(() => ({}));
       const ids = batch.map((e: any) => e.id);
       if (res.ok && !body?.error) {
         await admin.from("meta_crm_events").update({ status: "sent", sent_at: new Date().toISOString(), error: null }).in("id", ids);
         out.sent += ids.length;
+        out.received += Number(body?.events_received) || 0;
       } else {
         out.errors++;
         const msg = plainMetaError(body?.error, res.status);
