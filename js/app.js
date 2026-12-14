@@ -22351,7 +22351,8 @@ function axLiveHtml(kind){
   if (kind === "meta"){ const s = axData.status.meta || {}; at = s.last_ok_at; err = s.last_error; }
   else at = axData.ga.reduce((m, a) => a.last_sync_at && (!m || a.last_sync_at > m) ? a.last_sync_at : m, null);
   const every = kind === "meta" ? 30 : 60, age = at ? (Date.now() - Date.parse(at)) / 60e3 : null;
-  const tone = err && (!at || age > every * 2.5) ? "err" : age == null ? "off" : age > every * 2.5 ? "stale" : "ok";
+  // Meta being busy (axBusyErr) is "Behind", never "Sync problem" - nothing on our side to fix.
+  const tone = err && !axBusyErr(err) && (!at || age > every * 2.5) ? "err" : age == null ? "off" : age > every * 2.5 ? "stale" : "ok";
   const txt = tone === "off" ? (kind === "meta" ? "Waiting for the first sync" : "Not connected yet") : tone === "err" ? "Sync problem" : `${tone === "ok" ? "Live" : "Behind"} · updated ${timeAgo(at)}`;
   const title = err || (kind === "meta" ? "Meta numbers refresh every 30 minutes" : "Google numbers refresh every hour from the Google Ads script");
   return `<div class="ax-live ${tone}" title="${escapeHtml(title)}"><span class="ax-pulse" aria-hidden="true"></span><span>${escapeHtml(txt)}</span>
@@ -22469,8 +22470,17 @@ function axAdVerdict(a, x, t){
   if (a.leads > 0 && a.spend / a.leads > t * 1.5) return { v: "warn", label: "Costly leads" };
   return { v: "", label: "" };
 }
+// Meta having a bad half hour (Rocky, 14 Dec 2026: every client showed "Can't read their ad account -
+// Service temporarily unavailable" with "check the ad account ID" - nothing was wrong with the accounts).
+// Same words as META_BUSY / plainMetaError in supabase/functions/ads-live/logic.ts - keep them in step.
+const axBusyErr = (e) => /didn't answer in time|temporarily unavailable|unknown error|asking too often|too much at once|try again|request limit/i.test(String(e || ""));
 function axMetaRow(c, x){
-  const s = axMetaStats([c.id], x), seen = axData.status.meta?.detail?.clients?.[c.id] || {};
+  const s = axMetaStats([c.id], x), seen0 = axData.status.meta?.detail?.clients?.[c.id] || {};
+  // A busy answer isn't the client's problem: keep their last good sync time and only flag it (amber) when
+  // Meta hasn't answered for them in 3 hours.
+  const busy = !!seen0.error && axBusyErr(seen0.error), okAt = seen0.ok_at || (!seen0.error ? seen0.at : null);
+  const stale = busy && (!okAt || Date.now() - new Date(okAt).getTime() > 3 * 3600e3);
+  const seen = { ...seen0, error: busy ? null : seen0.error, at: busy ? okAt : seen0.at, busy: stale ? seen0.error : null };
   const t = axTarget(c.id, 50), cx = axCtx(x, axTarget(c.id), 50);
   const rows = axData.md.filter(d => d.client_id === c.id);
   const sum = (a, b) => rows.filter(d => axIn(d.day, a, b)).reduce((n, d) => n + d.spend, 0);
@@ -22481,7 +22491,7 @@ function axMetaRow(c, x){
   const app = axApp([c.id], x.since, x.until, "meta");
   const sts = AX_META.map(m => axVal(m, s.cur, cx).st);
   const attn = (seen.error ? 100 : 0) + (quiet ? 50 : 0) + spikes.length * 40 + wasting.length * 8 + sts.filter(v => v === "bad").length * 10 + sts.filter(v => v === "warn").length * 3;
-  return { c, ...s, cx, quiet, wasting, spikes, app, err: seen.error || null, at: seen.at || null, attn, cpq: axDiv(s.cur.spend, app.quotes) };
+  return { c, ...s, cx, quiet, wasting, spikes, app, err: seen.error || null, busy: seen.busy || null, at: seen.at || null, attn: attn + (seen.busy ? 20 : 0), cpq: axDiv(s.cur.spend, app.quotes) };
 }
 function axMetaAlerts(rows, x){
   const out = [];
@@ -22491,6 +22501,7 @@ function axMetaAlerts(rows, x){
       why: `${sp.kind === "no_leads" ? `It was getting leads at ${axFmt("$2", sp.base_cpl)} each` : `It was ${axFmt("$2", sp.base_cpl)} a lead before`} - last ${sp.win === "3d" ? "3" : "7"} days.`,
       fix: "Pause it or swap in a fresh creative (Claude's changes below can pause it for you)." }));
     if (r.err) out.push({ st: "bad", who, open, what: "Can't read their ad account", why: r.err, fix: "Check the Meta ad account ID on their client page, and that the account is shared with our Meta system user." });
+    else if (r.busy) out.push({ st: "warn", who, open, what: "Meta hasn't sent new numbers lately", why: `${r.at ? `These numbers are from ${timeAgo(r.at)}` : "No numbers yet"} - Meta didn't answer in time.`, fix: "Nothing to change on their account - it tries again every 30 minutes." });
     if (r.quiet) out.push({ st: "bad", who, open, what: "No spend in the last 3 days", why: "Their ads look like they've stopped - a declined card, a rejected ad or a budget that ran out.", fix: "Open Ads Manager and check the account's delivery." });
     if (o.spend >= cx.target && !(o.leads > 0)) out.push({ st: "bad", who, open, what: `${axFmt("$", o.spend)} spent and no leads`, why: `Nothing in the ${x.label}.`, fix: "Check the form still works and the ads are approved." });
     else if (axOk(o.cpl) && o.cpl > cx.target * 1.4) out.push({ st: o.cpl > cx.target * 2 ? "bad" : "warn", who, open, what: `Leads are costing ${axFmt("$2", o.cpl)}`, why: `The target is ${axFmt("$", cx.target)}${cx.targetSet ? "" : " (default - set theirs under Rules in Claude's changes)"}.`, fix: "Pause the dearest ads and move the budget to the winners." });
@@ -22561,7 +22572,7 @@ function axMetaAllHtml(clients, x){
   const get = (r, k) => k === "name" ? r.c.name : k === "attn" ? r.attn : k === "quotes" ? r.app.quotes : k === "cpq" ? r.cpq : r.cur[k];
   const sorted = axSortRows(rows, "meta", get);
   const tr = (r) => {
-    const o = r.cur, synced = r.err ? `<span class="ax-err" title="${escapeHtml(r.err)}">✕ Can't read</span>` : r.at ? escapeHtml(timeAgo(r.at)) : "-";
+    const o = r.cur, synced = r.err ? `<span class="ax-err" title="${escapeHtml(r.err)}">✕ Can't read</span>` : r.at ? `${escapeHtml(timeAgo(r.at))}${r.busy ? ` <small class="ax-busy" title="${escapeHtml(r.busy)}">retrying</small>` : ""}` : r.busy ? `<small class="ax-busy" title="${escapeHtml(r.busy)}">retrying</small>` : "-";
     return `<tr data-ax-open="${r.c.id}" tabindex="0">
       <th scope="row"><b>${escapeHtml(r.c.name)}</b>${r.quiet ? `<small class="ax-err">Stopped spending</small>` : r.wasting.length ? `<small class="ax-err">${r.wasting.length} ad${r.wasting.length === 1 ? "" : "s"} wasting money</small>` : ""}</th>
       <td class="num">${axFmt("$", o.spend)}</td><td class="num">${axFmt("n", o.leads)}</td>
@@ -22649,7 +22660,7 @@ function axMetaClientHtml(c, x){
   };
   const chip = (k, l) => counts[k] || k === "all" ? `<button type="button" class="ax-fchip${axAdFilter === k ? " on" : ""}" data-ax-adf="${k}">${escapeHtml(l)} <b>${counts[k]}</b></button>` : "";
   return `<div class="ax-crumb"><button type="button" class="ax-back" data-ax-back>‹ All clients</button><h3>${escapeHtml(c.name)}</h3>
-      <span class="ax-crumb-meta">${r.err ? `<span class="ax-err">✕ ${escapeHtml(r.err)}</span>` : r.at ? `Synced ${escapeHtml(timeAgo(r.at))}` : "Not synced yet"} · target ${axFmt("$", t)} a lead${cx.targetSet ? "" : " (default)"}</span>
+      <span class="ax-crumb-meta">${r.err ? `<span class="ax-err">✕ ${escapeHtml(r.err)}</span>` : r.at ? `Synced ${escapeHtml(timeAgo(r.at))}${r.busy ? ` <span class="ax-busy">· Meta's been slow, retrying</span>` : ""}` : r.busy ? `<span class="ax-busy">Meta's been slow, retrying</span>` : "Not synced yet"} · target ${axFmt("$", t)} a lead${cx.targetSet ? "" : " (default)"}</span>
       ${act ? `<a class="btn ghost sm" href="https://adsmanager.facebook.com/adsmanager/manage/ads?act=${act}" target="_blank" rel="noopener">Open in Ads Manager ↗</a>` : ""}
       <button type="button" class="btn ghost sm" data-action="view-client" data-id="${c.id}">Client page</button></div>
     ${r.quiet ? `<p class="ax-banner bad"><b>No spend in the last 3 days.</b> Their ads look like they've stopped - check the account in Ads Manager (card, rejected ads, budget).</p>` : ""}

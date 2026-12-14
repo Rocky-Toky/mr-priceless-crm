@@ -48,6 +48,24 @@ Deno.test("Meta errors in plain words", () => {
   assertEquals(plainMetaError({}, 500), "Meta returned 500");
 });
 
+import { META_BUSY, metaRetryable, metaTooBig } from "./logic.ts";
+Deno.test("Meta being busy is asked again and called busy, not a broken account", () => {
+  const busy = { message: "Service temporarily unavailable", type: "OAuthException", is_transient: true, code: 2 };
+  assertEquals(metaRetryable(busy, 503), true);
+  assertEquals(plainMetaError(busy, 503), META_BUSY);
+  assertEquals(metaRetryable({ code: 1, message: "An unknown error occurred" }, 500), true);
+  assertEquals(metaRetryable(undefined, 502), true); // no error body at all
+  assertEquals(plainMetaError(undefined, 502), META_BUSY);
+  // Not asked again straight away: too much data (smaller pages instead), limits, a broken account.
+  const big = { code: 1, message: "Please reduce the amount of data you're asking for, then retry your request" };
+  assertEquals(metaTooBig(big), true);
+  assertEquals(metaRetryable(big, 500), false);
+  assertEquals(plainMetaError(big, 500).includes("smaller pages"), true);
+  assertEquals(metaRetryable({ code: 17, message: "User request limit reached" }, 400), false);
+  assertEquals(metaRetryable({ code: 100, message: "does not exist" }, 400), false);
+  assertEquals(metaRetryable({ code: 190, message: "expired" }, 400), false);
+});
+
 import { adSpikes } from "./logic.ts";
 Deno.test("spikes: cost per lead jumping on a live ad is flagged, normal ones aren't", () => {
   const a30 = [
