@@ -1967,9 +1967,10 @@ const MAIN_NAV = [
   { key: "money", label: "Money", delivery: true, icon: '<rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
     // Commission = Thor's, the same page he sees (Rocky, 9 Dec 2026: "Add Thor's Commission part here so we can also see it").
     pages: [["receipts", "Payments"], ["expenses", "Expenses"], ["commission", "Commission"]] },
-  // Rocky and Max only: what's holding Sweta back and what we're doing about it (Rocky, 11 Dec 2026; renderSweta, sql/177).
-  { key: "sweta", label: "Sweta's biggest constraints", icon: '<path d="M2 20l6.5-10 4 6 2.5-3.5L22 20z"/><path d="M8.5 10V3"/><path d="M8.5 3l4.5 1.8-4.5 1.8"/>',
-    pages: [["sweta", "Sweta's biggest constraints"]] },
+  // Sweta's own section (Rocky, 22 Dec 2026: "make this its own kinda section for Sweta"): her Trello-style board
+  // (Sweta, Rocky, Max; renderSwetaBoard, sql/181), then what's holding her back (Rocky and Max only; renderSweta, sql/177).
+  { key: "sweta", label: "Sweta", icon: '<rect x="3" y="4" width="5" height="15" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
+    pages: [["sweta-board", "Board"], ["sweta", "Constraints"]] },
   // The Library is a hub (Rocky's rebuild, 30 Nov 2026): no tabs - the menu
   // item always opens the Library home, and every script / email / guide opens
   // its own page with "‹ Library" to get back (renderLibrary, .lib-crumb).
@@ -1985,6 +1986,7 @@ function mainPageOk(page){
   if (isDiallerOnly()) return DIALLER_ONLY_PAGES.includes(page);
   if (page === "my-commission") return false; // theirs only - the team has the Commission page
   if (page === "sweta") return scCan(); // Rocky and Max only (sql/177 holds the real line)
+  if (page === "sweta-board") return kbCan(); // Sweta, Rocky and Max
   if (page === "lead-engine") return canAccessLeadEngine();
   if (page === "lead-results") return !IS_CONFIGURED || isRocky() || isMax();
   if (DELIVERY_ONLY_PAGES.has(page)) return canAccessDelivery();
@@ -2146,6 +2148,7 @@ const FIT_PAGES = {
   expenses: ["#page-expenses > .card:last-child"],
   statistics: ["#page-statistics > .st-scroll"],
   receipts: ["#page-receipts > .rc-scroll"],
+  "sweta-board": ["#kb-root"],
 };
 function setupFitPages(){
   Object.entries(FIT_PAGES).forEach(([page, chain]) => {
@@ -2171,14 +2174,15 @@ function setupNav(){
     btn.addEventListener("click", () => {
       if (isLeadsOnly() && !LEADS_ONLY_PAGES.includes(btn.dataset.page)){ if (btn.dataset.page !== "lead-queue") $('.nav-item[data-page="lead-queue"]')?.click(); return; }
       if (isDiallerOnly() && !DIALLER_ONLY_PAGES.includes(btn.dataset.page)){ if (btn.dataset.page !== "dialer") $('.nav-item[data-page="dialer"]')?.click(); return; }
-      if (btn.dataset.page === "sweta" && !scCan()){ $('.nav-item[data-page="today"]')?.click(); return; } // Rocky and Max only
+      if (btn.dataset.page === "sweta" && !scCan()){ $(`.nav-item[data-page="${kbCan() ? "sweta-board" : "today"}"]`)?.click(); return; } // Rocky and Max only
+      if (btn.dataset.page === "sweta-board" && !kbCan()){ $('.nav-item[data-page="today"]')?.click(); return; }
       mainEnsureWs(btn.dataset.page);
       flushRenders();
       state.page = btn.dataset.page;
       $$(".nav-item[data-page]").forEach(b => b.classList.toggle("active", b === btn));
       $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + state.page));
       // Library pages open on whatever was picked on the Library home, so draw them fresh.
-      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, "ads-tracker": renderAdsTracker, "ads-forms": renderAdsForms, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission, sweta: renderSweta })[state.page]?.();
+      ({ library: renderLibrary, "email-templates": renderEmailTemplates, how: renderHowWeWork, meeting: renderMeetingStructure, "sit-rate": renderSitRate, "ads-meta": renderAdsMeta, "ads-google": renderAdsGoogle, "ads-tracker": renderAdsTracker, "ads-forms": renderAdsForms, script: renderScript, "meeting-notes": renderMeetingNotes, "my-commission": renderMyCommission, commission: renderMyCommission, sweta: renderSweta, "sweta-board": renderSwetaBoard })[state.page]?.();
       showJarvisFab();
       acFabSync();
       syncPageGroup();
@@ -4268,6 +4272,565 @@ function setupSweta(){
   });
   window.addEventListener("focus", () => { if (state.page === "sweta") scLoad(true); });
   window.addEventListener("resize", () => { if (state.page === "sweta") $$("#sc-root .sc-detail, #sc-root .sc-title").forEach(scGrow); });
+}
+
+// ───────── Sweta's board (a Trello-style task board) ─────────
+// Rocky, 22 Dec 2026: "make this its own kinda section for Sweta, she also said she wanted something like trello the
+// task manager to be able to use daily". The Sweta section is Board (this: Sweta, Rocky and Max) and Constraints
+// (renderSweta: Rocky and Max only). sql/181: board_lists + board_cards per person, team read / write, live through
+// its own channel (kb-live) and loaded on its own (kbLoad) - not in DataLayer or the saved cache. Lists run left to
+// right (rename, move, add, delete, "done" lists); cards drag between and inside lists (pointer events: a mouse after
+// 5px, a finger after a 300ms press), "+ Add a card" sits under each list (Enter keeps adding), and a card opens its
+// own pop-up: title, list, labels, due date, notes, checklist, done, archive, delete. Ticking a card moves it to the
+// done list. Sweta has a normal team login (Rocky's pick); her email goes in SWETA_EMAILS and EMAIL_TO_ASSIGNEE.
+const KB_PERSON = "sweta", KB_NAME = "Sweta";
+const SWETA_EMAILS = []; // her login, once Rocky sends it (22 Dec 2026)
+const isSweta = () => SWETA_EMAILS.includes((state.user?.email || "").toLowerCase());
+const kbCan = () => !IS_CONFIGURED || isRocky() || isMax() || isSweta();
+const KB_LABELS = [["urgent", "Urgent", "#d64545"], ["client", "Client", "#2f6fd1"], ["ads", "Ads", "#8a4fd8"], ["admin", "Admin", "#6b7280"], ["waiting", "Waiting on someone", "#d98a12"], ["idea", "Idea", "#2f9e5b"]];
+const KB_WHO = { rocky: "Rocky", max: "Max", sweta: KB_NAME };
+let kbLists = null, kbCards = null, kbErr = "", kbLoading = false, kbAt = 0, kbLive = false, kbPending = false;
+let kbOpenId = null, kbAddIn = null, kbFocusAdd = false, kbAddList = false, kbMenu = null, kbShowArchived = false;
+let kbQ = "", kbOnly = "", kbDrag = null, kbDraggedAt = 0, kbBound = false, kbLiveT = null;
+const kbTimers = new Map(), kbAdding = new Map();
+const kbMe = () => pmMe() || (isSweta() ? "sweta" : null) || (IS_CONFIGURED ? null : "rocky");
+const kbList = (id) => (kbLists || []).find(l => l.id === id);
+const kbCard = (id) => (kbCards || []).find(c => c.id === id);
+const kbNum = (v) => Number(v) || 0;
+const kbListsSorted = () => (kbLists || []).slice().sort((a, b) => (kbNum(a.rank) - kbNum(b.rank)) || String(a.created_at).localeCompare(String(b.created_at)));
+const kbCardsIn = (listId) => (kbCards || []).filter(c => c.list_id === listId && !c.archived_at)
+  .sort((a, b) => (kbNum(a.rank) - kbNum(b.rank)) || String(a.created_at).localeCompare(String(b.created_at)));
+const kbChecks = (c) => Array.isArray(c.checklist) ? c.checklist : (c.checklist = []);
+const kbLabels = (c) => Array.isArray(c.labels) ? c.labels : (c.labels = []);
+const kbDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const kbAddDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return kbDay(d); };
+// Typing in a box: no redraw under the caret (it lands next time).
+const kbTyping = () => { const a = document.activeElement; return !!(a && a.closest?.("#kb-root, #kb-pop-root") && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "date"); };
+const kbBusy = () => !!kbDrag || kbTyping();
+function kbDue(c){
+  if (!c.due_date) return null;
+  const d = String(c.due_date).slice(0, 10), today = kbDay(), when = mcDay(d);
+  if (c.done_at) return { cls: "done", text: when };
+  if (d < today) return { cls: "late", text: "Overdue · " + when };
+  if (d === today) return { cls: "today", text: "Today" };
+  if (d === kbAddDays(1)) return { cls: "soon", text: "Tomorrow" };
+  return { cls: "", text: when };
+}
+function kbDemo(){
+  const now = Date.now(), ago = (h) => new Date(now - h * 3600e3).toISOString();
+  kbLists = [["To do", 1], ["Today", 2], ["Doing", 3], ["Done", 4, true]].map(([name, rank, done]) => ({ id: "demo-kbl-" + rank, person: KB_PERSON, name, rank, is_done: !!done, created_at: ago(300) }));
+  const card = (i, list, title, extra = {}) => ({ id: "demo-kbc-" + i, person: KB_PERSON, list_id: "demo-kbl-" + list, title, notes: "", due_date: null, labels: [], checklist: [], rank: i,
+    done_at: null, archived_at: null, created_by: "sweta", created_at: ago(100 - i), updated_at: ago(10), ...extra });
+  kbCards = [
+    card(1, 1, "Plan next week's social posts", { labels: ["idea"], due_date: kbAddDays(3) }),
+    card(2, 1, "Write 5 new ad hooks for the concrete clients", { labels: ["ads"], created_by: "rocky", notes: "Short ones - question hooks work best.",
+      checklist: [{ id: "a", text: "Driveways", done: true }, { id: "b", text: "Patios", done: true }, { id: "c", text: "Retaining walls", done: false }, { id: "d", text: "Paths", done: false }, { id: "e", text: "Garage floors", done: false }] }),
+    card(3, 1, "Tidy the onboarding checklist notes", { labels: ["admin"] }),
+    card(4, 2, "Reply to client emails", { labels: ["client"], due_date: kbAddDays(0) }),
+    card(5, 2, "Chase the overdue invoice", { labels: ["urgent"], due_date: kbAddDays(-1), created_by: "max" }),
+    card(6, 2, "Send the weekly check-in texts", { due_date: kbAddDays(0), checklist: [{ id: "a", text: "Morning batch", done: true }, { id: "b", text: "Afternoon batch", done: false }] }),
+    card(7, 3, "Update the lead tracking sheet", { labels: ["waiting"], notes: "Waiting on last week's numbers from Max." }),
+    card(8, 4, "Book the photographer for the new client", { done_at: ago(20), labels: ["client"] }),
+    card(9, 4, "Clean up the shared drive", { done_at: ago(30) }),
+  ];
+}
+async function kbLoad(force){
+  if (!kbCan() || kbLoading || (!force && kbLists && Date.now() - kbAt < 60e3)) return;
+  if (!IS_CONFIGURED){ if (!kbLists) kbDemo(); kbAt = Date.now(); return; }
+  kbLoading = true;
+  try {
+    const since = new Date(Date.now() - 90 * 864e5).toISOString();
+    const [l, c] = await Promise.all([
+      supabase.from("board_lists").select("*").eq("person", KB_PERSON).order("rank").limit(200),
+      supabase.from("board_cards").select("*").eq("person", KB_PERSON).or(`archived_at.is.null,archived_at.gte.${since}`).order("rank").limit(3000),
+    ]);
+    if (l.error) throw l.error;
+    if (c.error) throw c.error;
+    // Rows with a change still waiting to save, or still being added, keep what's on screen.
+    const pending = new Set([...kbTimers.keys()].map(k => k.split(":")[0]));
+    const merge = (fresh, cur, find) => {
+      const out = (fresh || []).map(r => (pending.has(r.id) && find(r.id)) || r);
+      kbAdding.forEach((_, id) => { const r = find(id); if (r && !out.some(x => x.id === id)) out.push(r); });
+      return out;
+    };
+    kbLists = merge(l.data, kbLists, kbList);
+    kbCards = merge(c.data, kbCards, kbCard);
+    kbErr = ""; kbAt = Date.now();
+  } catch(e){ if (!kbLists) kbErr = "Couldn't load the board. Check your connection and try again."; }
+  kbLoading = false;
+  if (!kbLive){
+    kbLive = true;
+    const onChange = () => { clearTimeout(kbLiveT); kbLiveT = setTimeout(() => { if (kbBusy()) kbPending = true; else kbLoad(true); }, 400); };
+    supabase.channel("kb-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "board_cards" }, onChange)
+      .on("postgres_changes", { event: "*", schema: "public", table: "board_lists" }, onChange)
+      .subscribe();
+  }
+  kbRefresh();
+}
+function kbRefresh(){
+  if (kbBusy()){ kbPending = true; return; }
+  kbPending = false;
+  if (state.page === "sweta-board") renderSwetaBoard();
+  if (kbOpenId) kbPopRender();
+}
+// Something that waited for a drag or a box to finish.
+function kbCatchUp(){ if (kbPending && !kbBusy()){ kbPending = false; kbLoad(true); } }
+async function kbSave(table, row, fields){
+  if (!IS_CONFIGURED) return;
+  if (kbAdding.has(row.id)) await kbAdding.get(row.id);
+  const patch = { updated_at: new Date().toISOString() };
+  if (table === "board_cards") patch.updated_by = kbMe();
+  fields.forEach(f => { patch[f] = row[f]; });
+  const { error } = await supabase.from(table).update(patch).eq("id", row.id);
+  if (error) rcToast("Couldn't save that - check your connection and try again.");
+}
+function kbSaveSoon(table, row, field, ms = 700){
+  const k = row.id + ":" + field;
+  clearTimeout(kbTimers.get(k));
+  kbTimers.set(k, setTimeout(() => { kbTimers.delete(k); kbSave(table, row, [field]); }, ms));
+}
+async function kbInsert(table, row, undo){
+  if (!IS_CONFIGURED) return;
+  const ins = supabase.from(table).insert(row).then(({ error }) => error, (e) => e || true);
+  kbAdding.set(row.id, ins);
+  const error = await ins;
+  kbAdding.delete(row.id);
+  if (error){ undo(); rcToast("Couldn't save that - check your connection and try again."); }
+}
+async function kbDelete(table, id, undo){
+  if (!IS_CONFIGURED) return;
+  if (kbAdding.has(id)) await kbAdding.get(id);
+  [...kbTimers.keys()].filter(k => k.startsWith(id + ":")).forEach(k => { clearTimeout(kbTimers.get(k)); kbTimers.delete(k); });
+  const { error } = await supabase.from(table).delete().eq("id", id);
+  if (error){ undo(); rcToast("Couldn't delete that - check your connection and try again."); }
+}
+function kbAddCard(listId, title){
+  title = String(title || "").replace(/\s*\n+\s*/g, " ").trim().slice(0, 500);
+  const list = kbList(listId);
+  if (!title || !list) return;
+  const inList = kbCardsIn(listId), now = new Date().toISOString();
+  const row = { id: scNewId(), person: KB_PERSON, list_id: listId, title, notes: "", due_date: null, labels: [], checklist: [],
+    rank: inList.length ? Math.max(...inList.map(c => kbNum(c.rank))) + 1 : 1, done_at: list.is_done ? now : null, archived_at: null,
+    created_by: kbMe(), created_at: now, updated_at: now, updated_by: kbMe() };
+  kbCards.push(row);
+  kbAddIn = listId; kbFocusAdd = true;
+  renderSwetaBoard();
+  kbInsert("board_cards", row, () => { kbCards = kbCards.filter(c => c !== row); renderSwetaBoard(); });
+}
+function kbAddListNow(name){
+  name = String(name || "").trim().slice(0, 80);
+  if (!name) return;
+  const lists = kbListsSorted(), now = new Date().toISOString();
+  const row = { id: scNewId(), person: KB_PERSON, name, rank: lists.length ? Math.max(...lists.map(l => kbNum(l.rank))) + 1 : 1, is_done: false, created_by: kbMe(), created_at: now, updated_at: now };
+  kbLists.push(row);
+  kbAddList = true;
+  renderSwetaBoard();
+  const b = $("#kb-root .kb-board"); if (b) b.scrollLeft = b.scrollWidth;
+  kbInsert("board_lists", row, () => { kbLists = kbLists.filter(l => l !== row); renderSwetaBoard(); });
+}
+// Put a card in a list between two cards (ids from what's on screen), keeping its done tick in step with done lists.
+function kbPlace(card, listId, prevId, nextId){
+  const from = kbList(card.list_id), to = kbList(listId);
+  if (!to) return;
+  const rankFor = () => {
+    const prev = prevId && kbCard(prevId), next = nextId && kbCard(nextId);
+    if (prev && next) return (kbNum(prev.rank) + kbNum(next.rank)) / 2;
+    if (prev) return kbNum(prev.rank) + 1;
+    if (next) return kbNum(next.rank) - 1;
+    const rest = kbCardsIn(listId).filter(c => c !== card);
+    return rest.length ? Math.max(...rest.map(c => kbNum(c.rank))) + 1 : 1;
+  };
+  const changed = new Set([card]);
+  let rank = rankFor();
+  const prev = prevId && kbCard(prevId), next = nextId && kbCard(nextId);
+  if (prev && next && Math.abs(kbNum(next.rank) - kbNum(prev.rank)) < 1e-6){
+    // Too close to fit between: number the list 1, 2, 3 again first.
+    kbCardsIn(listId).filter(c => c !== card).forEach((c, i) => { if (kbNum(c.rank) !== i + 1){ c.rank = i + 1; changed.add(c); } });
+    rank = rankFor();
+  }
+  card.list_id = listId; card.rank = rank;
+  const fields = ["list_id", "rank"];
+  if (to.is_done && !card.done_at){ card.done_at = new Date().toISOString(); fields.push("done_at"); }
+  else if (!to.is_done && from?.is_done && card.done_at){ card.done_at = null; fields.push("done_at"); }
+  changed.forEach(c => kbSave("board_cards", c, c === card ? fields : ["rank"]));
+}
+// Tick a card: done goes to the top of the done list (when there is one); un-ticking leaves it where it is.
+function kbToggleDone(c){
+  if (!c) return;
+  if (c.done_at){ c.done_at = null; kbSave("board_cards", c, ["done_at"]); }
+  else {
+    c.done_at = new Date().toISOString();
+    const done = kbListsSorted().find(l => l.is_done);
+    if (done && c.list_id !== done.id){ const top = kbCardsIn(done.id)[0]; kbPlace(c, done.id, null, top?.id || null); kbSave("board_cards", c, ["done_at"]); }
+    else kbSave("board_cards", c, ["done_at"]);
+    rcToast(`Done: "${c.title}"`);
+  }
+  renderSwetaBoard();
+  if (kbOpenId === c.id) kbPopRender();
+}
+function kbMatches(c){
+  if (kbOnly === "late" && !(kbDue(c)?.cls === "late")) return false;
+  if (kbOnly === "today" && !(kbDue(c)?.cls === "today")) return false;
+  const q = kbQ.trim().toLowerCase();
+  if (!q) return true;
+  return [c.title, c.notes, ...kbChecks(c).map(x => x.text), ...kbLabels(c).map(k => KB_LABELS.find(l => l[0] === k)?.[1] || "")].join(" ").toLowerCase().includes(q);
+}
+function kbCardHtml(c){
+  const due = kbDue(c), checks = kbChecks(c), ticked = checks.filter(x => x.done).length, who = c.created_by && c.created_by !== KB_PERSON ? KB_WHO[c.created_by] : "";
+  const labels = kbLabels(c).map(k => KB_LABELS.find(l => l[0] === k)).filter(Boolean);
+  return `<div class="kb-card${c.done_at ? " done" : ""}${due?.cls === "late" ? " late" : ""}" data-kb-card="${escapeHtml(c.id)}" tabindex="0" role="button" aria-label="${escapeHtml(c.title)}">
+    ${labels.length ? `<div class="kb-labels">${labels.map(([, t, col]) => `<span class="kb-lb" style="--c:${col}">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+    <div class="kb-ct"><button type="button" class="kb-tick" data-kb-tick title="${c.done_at ? "Not done" : "Done"}" aria-label="${c.done_at ? "Mark not done" : "Mark done"}" aria-pressed="${c.done_at ? "true" : "false"}"></button><span class="kb-title">${escapeHtml(c.title)}</span></div>
+    ${due || checks.length || c.notes || who ? `<div class="kb-badges">
+      ${due ? `<span class="kb-bd due ${due.cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${escapeHtml(due.text)}</span>` : ""}
+      ${checks.length ? `<span class="kb-bd${ticked === checks.length ? " all" : ""}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12l3 3 5-6"/></svg>${ticked}/${checks.length}</span>` : ""}
+      ${c.notes ? `<span class="kb-bd" title="Has notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>` : ""}
+      ${who ? `<span class="kb-bd from">From ${escapeHtml(who)}</span>` : ""}
+    </div>` : ""}
+  </div>`;
+}
+function kbListHtml(l, i, n){
+  const cards = kbCardsIn(l.id), shown = cards.filter(kbMatches), adding = kbAddIn === l.id;
+  return `<section class="kb-list${l.is_done ? " is-done" : ""}" data-kb-list="${escapeHtml(l.id)}">
+    <header class="kb-lhead">
+      <input class="kb-lname" data-kb-lname value="${escapeHtml(l.name)}" maxlength="80" aria-label="List name">
+      <span class="kb-lcount">${shown.length === cards.length ? cards.length : `${shown.length}/${cards.length}`}</span>
+      <div class="kb-lmenu-wrap">
+        <button type="button" class="kb-lmenu-btn" data-kb-lmenu aria-label="List options" aria-expanded="${kbMenu === l.id}">•••</button>
+        ${kbMenu === l.id ? `<div class="kb-lmenu" role="menu">
+          <button type="button" data-kb-lmove="-1"${i === 0 ? " disabled" : ""}>← Move left</button>
+          <button type="button" data-kb-lmove="1"${i === n - 1 ? " disabled" : ""}>Move right →</button>
+          <button type="button" data-kb-ldone>${l.is_done ? "Not a done list" : "Make it a done list (cards moved here are ticked)"}</button>
+          <button type="button" data-kb-larchive${cards.length ? "" : " disabled"}>Archive every card in this list</button>
+          <button type="button" class="bad" data-kb-ldel>Delete this list</button>
+        </div>` : ""}
+      </div>
+    </header>
+    <div class="kb-cards">${shown.map(kbCardHtml).join("")}</div>
+    ${adding ? `<div class="kb-compose"><textarea class="kb-new" data-kb-new rows="2" maxlength="500" placeholder="What needs doing? Enter to add"></textarea>
+      <div class="kb-compose-row"><button type="button" class="btn gold sm" data-kb-addgo>Add card</button><button type="button" class="kb-x" data-kb-addx aria-label="Stop adding">×</button></div></div>`
+      : `<button type="button" class="kb-addcard" data-kb-addcard><span>+</span> Add a card</button>`}
+  </section>`;
+}
+function renderSwetaBoard(){
+  const root = $("#kb-root");
+  if (!root || state.page !== "sweta-board") return;
+  const h = $("#kb-head-title"); if (h) h.textContent = isSweta() ? "My board" : `${KB_NAME}'s board`;
+  if (!kbCan()){ root.innerHTML = `<div class="sc-msg">This board is for ${KB_NAME}, Rocky and Max.</div>`; return; }
+  if (!kbBound){ kbBound = true; kbBindDrag(root); }
+  if (!kbLists){
+    if (!IS_CONFIGURED) kbDemo();
+    else {
+      root.innerHTML = kbErr ? `<div class="sc-msg bad">${escapeHtml(kbErr)} <button type="button" class="btn ghost sm" data-kb-retry>Try again</button></div>` : `<div class="sc-msg">Loading the board…</div>`;
+      if (!kbErr) kbLoad(true);
+      return;
+    }
+  }
+  kbLoad(); // at most once a minute (it's live too)
+  // Keep where you'd scrolled to.
+  const oldBoard = root.querySelector(".kb-board"), sx = oldBoard?.scrollLeft || 0;
+  const sy = Object.fromEntries([...root.querySelectorAll(".kb-list")].map(x => [x.dataset.kbList, x.querySelector(".kb-cards")?.scrollTop || 0]));
+  const lists = kbListsSorted(), open = (kbCards || []).filter(c => !c.archived_at && !c.done_at);
+  const late = open.filter(c => kbDue(c)?.cls === "late").length, today = open.filter(c => kbDue(c)?.cls === "today").length;
+  const archived = (kbCards || []).filter(c => c.archived_at).sort((a, b) => String(b.archived_at).localeCompare(String(a.archived_at)));
+  root.innerHTML = `<div class="kb">
+    <div class="kb-bar">
+      <label class="kb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="kb-q" value="${escapeHtml(kbQ)}" placeholder="Find a card" aria-label="Find a card"></label>
+      <button type="button" class="kb-chip late${kbOnly === "late" ? " on" : ""}" data-kb-only="late"${late ? "" : " disabled"}>${late} overdue</button>
+      <button type="button" class="kb-chip today${kbOnly === "today" ? " on" : ""}" data-kb-only="today"${today ? "" : " disabled"}>${today} due today</button>
+      ${archived.length ? `<button type="button" class="kb-chip${kbShowArchived ? " on" : ""}" data-kb-archived>Archived ${archived.length}</button>` : ""}
+    </div>
+    ${kbErr ? `<div class="sc-msg bad">${escapeHtml(kbErr)} <button type="button" class="btn ghost sm" data-kb-retry>Try again</button></div>` : ""}
+    ${kbShowArchived && archived.length ? `<div class="kb-archive"><b>Archived cards</b><ul>${archived.map(c => `<li data-kb-card="${escapeHtml(c.id)}"><span>${escapeHtml(c.title)}<small>${escapeHtml(kbList(c.list_id)?.name || "")} · archived ${escapeHtml(mcDay(c.archived_at))}</small></span>
+      <button type="button" class="btn ghost sm" data-kb-restore>Put back</button><button type="button" class="sc-ic del" data-kb-delcard title="Delete" aria-label="Delete">${ICONS.trash || "×"}</button></li>`).join("")}</ul></div>` : ""}
+    <div class="kb-board">
+      ${lists.map((l, i) => kbListHtml(l, i, lists.length)).join("")}
+      <div class="kb-addlist">${kbAddList ? `<input id="kb-newlist" maxlength="80" placeholder="List name, then Enter" aria-label="New list name"><div class="kb-compose-row"><button type="button" class="btn gold sm" data-kb-listgo>Add list</button><button type="button" class="kb-x" data-kb-listx aria-label="Stop adding">×</button></div>`
+        : `<button type="button" class="kb-addlist-btn" data-kb-addlist><span>+</span> Add another list</button>`}</div>
+    </div>
+  </div>`;
+  const board = root.querySelector(".kb-board");
+  if (board) board.scrollLeft = sx;
+  root.querySelectorAll(".kb-list").forEach(x => { const c = x.querySelector(".kb-cards"); if (c && sy[x.dataset.kbList]) c.scrollTop = sy[x.dataset.kbList]; });
+  if (kbFocusAdd){ kbFocusAdd = false; const t = root.querySelector(`.kb-list[data-kb-list="${CSS.escape(kbAddIn || "")}"] [data-kb-new]`); if (t){ t.focus(); const c = t.closest(".kb-list")?.querySelector(".kb-cards"); if (c) c.scrollTop = c.scrollHeight; } }
+  if (kbAddList) $("#kb-newlist")?.focus();
+}
+// ── The card pop-up ──
+function kbPopRender(){
+  let host = $("#kb-pop-root");
+  const c = kbOpenId && kbCard(kbOpenId);
+  if (!c){ if (host) host.innerHTML = ""; document.body.classList.remove("kb-pop-open"); kbOpenId = null; return; }
+  if (!host){ host = document.createElement("div"); host.id = "kb-pop-root"; document.body.appendChild(host); }
+  document.body.classList.add("kb-pop-open");
+  const checks = kbChecks(c), ticked = checks.filter(x => x.done).length, list = kbList(c.list_id);
+  const by = KB_WHO[c.created_by] || "";
+  host.innerHTML = `<div class="kb-pop-bg" data-kb-close></div>
+  <div class="kb-pop${c.done_at ? " done" : ""}" role="dialog" aria-modal="true" aria-label="${escapeHtml(c.title)}" data-kb-pop="${escapeHtml(c.id)}">
+    <div class="kb-pop-head">
+      <button type="button" class="kb-tick big" data-kb-tick aria-label="${c.done_at ? "Mark not done" : "Mark done"}" aria-pressed="${c.done_at ? "true" : "false"}"></button>
+      <textarea class="kb-pop-title" data-kb-f="title" rows="1" maxlength="500" aria-label="Card title">${escapeHtml(c.title)}</textarea>
+      <button type="button" class="kb-x big" data-kb-close aria-label="Close">×</button>
+    </div>
+    <div class="kb-pop-meta">
+      <label>In list <select data-kb-movelist>${kbListsSorted().map(l => `<option value="${escapeHtml(l.id)}"${l.id === c.list_id ? " selected" : ""}>${escapeHtml(l.name)}</option>`).join("")}</select></label>
+      <span>${by ? `Added by ${escapeHtml(by)} · ` : ""}${escapeHtml(mcDay(c.created_at))}${c.done_at ? ` · done ${escapeHtml(mcDay(c.done_at))}` : ""}${c.archived_at ? ` · archived` : ""}</span>
+    </div>
+    <div class="kb-pop-sec"><h4>Labels</h4><div class="kb-pop-labels">${KB_LABELS.map(([k, t, col]) => `<button type="button" class="kb-lbtn${kbLabels(c).includes(k) ? " on" : ""}" style="--c:${col}" data-kb-label="${k}" aria-pressed="${kbLabels(c).includes(k)}">${escapeHtml(t)}</button>`).join("")}</div></div>
+    <div class="kb-pop-sec"><h4>Due</h4><div class="kb-pop-due">
+      <input type="date" data-kb-due value="${escapeHtml(c.due_date ? String(c.due_date).slice(0, 10) : "")}" aria-label="Due date">
+      <button type="button" class="kb-chip" data-kb-dueset="0">Today</button><button type="button" class="kb-chip" data-kb-dueset="1">Tomorrow</button><button type="button" class="kb-chip" data-kb-dueset="7">Next week</button>
+      ${c.due_date ? `<button type="button" class="kb-chip" data-kb-dueset="">No date</button>` : ""}
+    </div></div>
+    <div class="kb-pop-sec"><h4>Notes</h4><textarea class="kb-pop-notes" data-kb-f="notes" rows="3" maxlength="5000" placeholder="Add more detail, links, who to talk to…">${escapeHtml(c.notes || "")}</textarea></div>
+    <div class="kb-pop-sec"><h4>Checklist ${checks.length ? `<span class="sc-prog"><i style="width:${Math.round(ticked / checks.length * 100)}%"></i></span><b>${ticked}/${checks.length}</b>` : ""}</h4>
+      <ul class="kb-checks">${checks.map(x => `<li class="sc-act${x.done ? " done" : ""}" data-kb-ck="${escapeHtml(x.id)}">
+        <button type="button" class="sc-tick" data-kb-cktick aria-label="${x.done ? "Mark not done" : "Mark done"}" aria-pressed="${x.done ? "true" : "false"}"></button>
+        <input class="sc-act-t" data-kb-cktext value="${escapeHtml(x.text || "")}" maxlength="300" aria-label="Checklist item">
+        <button type="button" class="sc-x" data-kb-ckdel aria-label="Remove">×</button></li>`).join("")}</ul>
+      <div class="sc-act-add"><span aria-hidden="true">+</span><input data-kb-cknew maxlength="300" placeholder="Add an item, then press Enter" aria-label="Add a checklist item"></div>
+    </div>
+    <div class="kb-pop-foot">
+      <button type="button" class="btn ${c.done_at ? "ghost" : "gold"} sm" data-kb-tick>${c.done_at ? "Not done yet" : "Mark done ✓"}</button>
+      <span></span>
+      ${c.archived_at ? `<button type="button" class="btn ghost sm" data-kb-restore>Put back on the board</button>` : `<button type="button" class="btn ghost sm" data-kb-archive>Archive</button>`}
+      <button type="button" class="btn ghost sm kb-del" data-kb-delcard>Delete</button>
+    </div>
+  </div>`;
+  host.querySelectorAll(".kb-pop-title, .kb-pop-notes").forEach(scGrow);
+}
+function kbOpen(id){ kbOpenId = id; kbMenu = null; kbPopRender(); $("#kb-pop-root .kb-pop-head .kb-x")?.focus({ preventScroll: true }); }
+function kbClose(){ kbOpenId = null; kbPopRender(); kbCatchUp(); }
+function kbRemoveCard(c){
+  if (!c || !confirm(`Delete "${c.title}"? This can't be undone.`)) return;
+  kbCards = kbCards.filter(x => x !== c);
+  if (kbOpenId === c.id) kbClose();
+  renderSwetaBoard();
+  kbDelete("board_cards", c.id, () => { kbCards.push(c); renderSwetaBoard(); });
+}
+// ── Dragging cards (mouse: after 5px; finger: after holding 300ms) ──
+function kbBindDrag(root){
+  let pend = null;
+  root.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest(".kb-board .kb-card");
+    if (!card || e.button > 0 || e.target.closest("button,input,textarea,select,a")) return;
+    pend = { card, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", t: null };
+    if (pend.touch) pend.t = setTimeout(() => { if (pend){ const p = pend; pend = null; kbDragStart(p.card, p.x, p.y); navigator.vibrate?.(15); } }, 300);
+  });
+  addEventListener("pointermove", (e) => {
+    if (kbDrag){ e.preventDefault(); kbDragMove(e.clientX, e.clientY); return; }
+    if (!pend) return;
+    const moved = Math.hypot(e.clientX - pend.x, e.clientY - pend.y);
+    if (pend.touch){ if (moved > 10){ clearTimeout(pend.t); pend = null; } return; } // a swipe scrolls
+    if (moved > 5){ const p = pend; pend = null; kbDragStart(p.card, p.x, p.y); kbDragMove(e.clientX, e.clientY); }
+  }, { passive: false });
+  const end = () => { if (pend){ clearTimeout(pend.t); pend = null; } if (kbDrag) kbDragEnd(); };
+  addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  addEventListener("touchmove", (e) => { if (kbDrag) e.preventDefault(); }, { passive: false });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && kbDrag) kbDragEnd(true); });
+}
+function kbDragStart(card, x, y){
+  const r = card.getBoundingClientRect();
+  const ghost = card.cloneNode(true);
+  ghost.classList.add("kb-ghost");
+  Object.assign(ghost.style, { width: r.width + "px", left: "0px", top: "0px" });
+  document.body.appendChild(ghost);
+  const ph = document.createElement("div");
+  ph.className = "kb-ph"; ph.style.height = r.height + "px";
+  card.after(ph);
+  card.classList.add("kb-lifted");
+  kbDrag = { id: card.dataset.kbCard, card, ghost, ph, dx: x - r.left, dy: y - r.top, x, y, raf: 0 };
+  document.body.classList.add("kb-dragging");
+  const tick = () => { if (!kbDrag) return; kbDragScroll(); kbDrag.raf = requestAnimationFrame(tick); };
+  kbDrag.raf = requestAnimationFrame(tick);
+  kbDragMove(x, y);
+}
+function kbDragMove(x, y){
+  const d = kbDrag;
+  d.x = x; d.y = y;
+  d.ghost.style.transform = `translate(${x - d.dx}px, ${y - d.dy}px) rotate(2.5deg)`;
+  const lists = [...document.querySelectorAll("#kb-root .kb-list")];
+  // The list under the pointer (or the nearest one sideways).
+  let list = lists.find(l => { const r = l.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+  if (!list && lists.length) list = lists.reduce((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return Math.abs((ra.left + ra.right) / 2 - x) < Math.abs((rb.left + rb.right) / 2 - x) ? a : b; });
+  const box = list?.querySelector(".kb-cards");
+  if (!box) return;
+  const cards = [...box.querySelectorAll(".kb-card:not(.kb-lifted)")];
+  const before = cards.find(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+  if (before){ if (d.ph.nextElementSibling !== before) box.insertBefore(d.ph, before); }
+  else if (d.ph.parentElement !== box || d.ph !== box.lastElementChild) box.appendChild(d.ph);
+}
+// Near an edge: the board scrolls sideways, a long list scrolls up / down.
+function kbDragScroll(){
+  const d = kbDrag, board = $("#kb-root .kb-board");
+  if (!d || !board) return;
+  const br = board.getBoundingClientRect(), edge = 70;
+  let moved = false;
+  if (d.x < br.left + edge && board.scrollLeft > 0){ board.scrollLeft -= Math.ceil((br.left + edge - d.x) / 5); moved = true; }
+  else if (d.x > br.right - edge && board.scrollLeft < board.scrollWidth - board.clientWidth){ board.scrollLeft += Math.ceil((d.x - (br.right - edge)) / 5); moved = true; }
+  const box = d.ph.parentElement;
+  if (box){
+    const r = box.getBoundingClientRect();
+    if (d.y < r.top + 50 && box.scrollTop > 0){ box.scrollTop -= Math.ceil((r.top + 50 - d.y) / 5); moved = true; }
+    else if (d.y > r.bottom - 50 && box.scrollTop < box.scrollHeight - box.clientHeight){ box.scrollTop += Math.ceil((d.y - (r.bottom - 50)) / 5); moved = true; }
+  }
+  if (moved) kbDragMove(d.x, d.y);
+}
+function kbDragEnd(cancel){
+  const d = kbDrag;
+  kbDrag = null;
+  cancelAnimationFrame(d.raf);
+  d.ghost.remove();
+  document.body.classList.remove("kb-dragging");
+  kbDraggedAt = Date.now();
+  const box = d.ph.parentElement, listId = box?.closest(".kb-list")?.dataset.kbList, c = kbCard(d.id);
+  if (!cancel && c && listId){
+    const sib = (el, dir) => { let s = el?.[dir]; while (s && (!s.matches(".kb-card") || s.classList.contains("kb-lifted"))) s = s[dir]; return s?.dataset.kbCard || null; };
+    const prevId = sib(d.ph, "previousElementSibling"), nextId = sib(d.ph, "nextElementSibling");
+    const was = c.list_id + ":" + c.rank;
+    kbPlace(c, listId, prevId, nextId);
+    if (was !== c.list_id + ":" + c.rank && kbList(listId)?.is_done && c.done_at) rcToast(`Done: "${c.title}"`);
+  }
+  renderSwetaBoard();
+  kbCatchUp();
+}
+function setupSwetaBoard(){
+  document.addEventListener("click", (e) => {
+    const inPop = e.target.closest("#kb-pop-root"), inRoot = e.target.closest("#kb-root");
+    if (!inPop && !inRoot){ if (kbMenu){ kbMenu = null; renderSwetaBoard(); } return; }
+    const b = e.target.closest("button");
+    if (inPop){
+      const c = kbCard(kbOpenId);
+      if (e.target.closest("[data-kb-close]")) return kbClose();
+      if (!c || !b) return;
+      if (b.matches("[data-kb-tick]")) return kbToggleDone(c);
+      if (b.matches("[data-kb-label]")){
+        const k = b.dataset.kbLabel, ls = kbLabels(c);
+        c.labels = ls.includes(k) ? ls.filter(x => x !== k) : KB_LABELS.map(l => l[0]).filter(x => x === k || ls.includes(x));
+        kbSave("board_cards", c, ["labels"]); kbPopRender(); renderSwetaBoard(); return;
+      }
+      if (b.matches("[data-kb-dueset]")){ c.due_date = b.dataset.kbDueset === "" ? null : kbAddDays(Number(b.dataset.kbDueset)); kbSave("board_cards", c, ["due_date"]); kbPopRender(); renderSwetaBoard(); return; }
+      if (b.matches("[data-kb-archive]")){ c.archived_at = new Date().toISOString(); kbSave("board_cards", c, ["archived_at"]); rcToast(`Archived "${c.title}"`); kbClose(); renderSwetaBoard(); return; }
+      if (b.matches("[data-kb-restore]")){ c.archived_at = null; kbSave("board_cards", c, ["archived_at"]); kbPopRender(); renderSwetaBoard(); return; }
+      if (b.matches("[data-kb-delcard]")) return kbRemoveCard(c);
+      const li = e.target.closest("[data-kb-ck]"), it = li && kbChecks(c).find(x => x.id === li.dataset.kbCk);
+      if (it && b.matches("[data-kb-cktick]")) it.done = !it.done;
+      else if (it && b.matches("[data-kb-ckdel]")) c.checklist = kbChecks(c).filter(x => x !== it);
+      else return;
+      kbSaveSoon("board_cards", c, "checklist", 0); kbPopRender(); renderSwetaBoard();
+      return;
+    }
+    // On the board
+    if (Date.now() - kbDraggedAt < 250) return; // the click that ends a drag
+    if (b?.matches("[data-kb-retry]")){ kbErr = ""; kbLists = null; kbCards = null; renderSwetaBoard(); return; }
+    if (b?.matches("[data-kb-only]")){ kbOnly = kbOnly === b.dataset.kbOnly ? "" : b.dataset.kbOnly; renderSwetaBoard(); return; }
+    if (b?.matches("[data-kb-archived]")){ kbShowArchived = !kbShowArchived; renderSwetaBoard(); return; }
+    if (b?.matches("[data-kb-addlist]")){ kbAddList = true; kbAddIn = null; renderSwetaBoard(); return; }
+    if (b?.matches("[data-kb-listx]")){ kbAddList = false; renderSwetaBoard(); return; }
+    if (b?.matches("[data-kb-listgo]")) return kbAddListNow($("#kb-newlist")?.value);
+    const listEl = e.target.closest("[data-kb-list]"), l = listEl && kbList(listEl.dataset.kbList);
+    const cardEl = e.target.closest("[data-kb-card]"), c = cardEl && kbCard(cardEl.dataset.kbCard);
+    if (c && b?.matches("[data-kb-restore]")){ c.archived_at = null; kbSave("board_cards", c, ["archived_at"]); renderSwetaBoard(); return; }
+    if (c && b?.matches("[data-kb-delcard]")) return kbRemoveCard(c);
+    if (c && b?.matches("[data-kb-tick]")) return kbToggleDone(c);
+    if (c && !b){ kbOpen(c.id); return; }
+    if (!l || !b) { if (kbMenu && !e.target.closest(".kb-lmenu-wrap")){ kbMenu = null; renderSwetaBoard(); } return; }
+    if (b.matches("[data-kb-addcard]")){ kbAddIn = l.id; kbFocusAdd = true; kbAddList = false; renderSwetaBoard(); return; }
+    if (b.matches("[data-kb-addx]")){ kbAddIn = null; renderSwetaBoard(); return; }
+    if (b.matches("[data-kb-addgo]")){ const t = listEl.querySelector("[data-kb-new]"); kbAddCard(l.id, t?.value); return; }
+    if (b.matches("[data-kb-lmenu]")){ kbMenu = kbMenu === l.id ? null : l.id; renderSwetaBoard(); return; }
+    kbMenu = null;
+    if (b.matches("[data-kb-lmove]")){
+      const lists = kbListsSorted(), i = lists.indexOf(l), j = i + Number(b.dataset.kbLmove);
+      if (j < 0 || j >= lists.length) return renderSwetaBoard();
+      lists.forEach((x, k) => { x.rank = k + 1; });
+      [lists[i].rank, lists[j].rank] = [lists[j].rank, lists[i].rank];
+      lists.forEach(x => kbSave("board_lists", x, ["rank"]));
+      return renderSwetaBoard();
+    }
+    if (b.matches("[data-kb-ldone]")){ l.is_done = !l.is_done; kbSave("board_lists", l, ["is_done"]); return renderSwetaBoard(); }
+    if (b.matches("[data-kb-larchive]")){
+      const cs = kbCardsIn(l.id);
+      if (!cs.length || !confirm(`Archive all ${cs.length} card${cs.length === 1 ? "" : "s"} in "${l.name}"? You can put them back from Archived.`)) return renderSwetaBoard();
+      const now = new Date().toISOString();
+      cs.forEach(c2 => { c2.archived_at = now; kbSave("board_cards", c2, ["archived_at"]); });
+      return renderSwetaBoard();
+    }
+    if (b.matches("[data-kb-ldel]")){
+      const n = kbCardsIn(l.id).length;
+      if (!confirm(n ? `Delete "${l.name}" and its ${n} card${n === 1 ? "" : "s"}? This can't be undone.` : `Delete the "${l.name}" list?`)) return renderSwetaBoard();
+      const gone = (kbCards || []).filter(c2 => c2.list_id === l.id);
+      kbLists = kbLists.filter(x => x !== l); kbCards = kbCards.filter(c2 => c2.list_id !== l.id);
+      renderSwetaBoard();
+      kbDelete("board_lists", l.id, () => { kbLists.push(l); kbCards.push(...gone); renderSwetaBoard(); });
+    }
+  });
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.id === "kb-q"){ kbQ = t.value; const pos = t.selectionStart; renderSwetaBoard(); const q = $("#kb-q"); if (q){ q.focus(); q.setSelectionRange(pos, pos); } return; }
+    if (!t.closest?.("#kb-pop-root")) return;
+    const c = kbCard(kbOpenId);
+    if (!c) return;
+    if (t.matches("[data-kb-f]")){
+      const f = t.dataset.kbF;
+      if (f === "title" && /\n/.test(t.value)) t.value = t.value.replace(/\s*\n+\s*/g, " ");
+      c[f] = f === "title" ? t.value.slice(0, 500) : t.value;
+      scGrow(t);
+      if (f !== "title" || c.title.trim()) kbSaveSoon("board_cards", c, f);
+      return;
+    }
+    if (t.matches("[data-kb-cktext]")){ const it = kbChecks(c).find(x => x.id === t.closest("[data-kb-ck]")?.dataset.kbCk); if (it){ it.text = t.value; kbSaveSoon("board_cards", c, "checklist"); } }
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.matches?.("#kb-root [data-kb-lname]")){
+      const l = kbList(t.closest("[data-kb-list]")?.dataset.kbList), v = t.value.trim().slice(0, 80);
+      if (!l) return;
+      if (!v){ t.value = l.name; return; }
+      if (v !== l.name){ l.name = v; kbSave("board_lists", l, ["name"]); }
+      kbCatchUp();
+      return;
+    }
+    if (!t.closest?.("#kb-pop-root")) return;
+    const c = kbCard(kbOpenId);
+    if (!c) return;
+    if (t.matches("[data-kb-movelist]")){ const top = kbCardsIn(t.value)[0]; kbPlace(c, t.value, null, top && top !== c ? top.id : null); kbPopRender(); renderSwetaBoard(); return; }
+    if (t.matches("[data-kb-due]")){ c.due_date = t.value || null; kbSave("board_cards", c, ["due_date"]); kbPopRender(); renderSwetaBoard(); }
+  });
+  document.addEventListener("focusout", (e) => {
+    const t = e.target;
+    if (!t.closest?.("#kb-root, #kb-pop-root")) return;
+    // A title left empty goes back to what it was.
+    if (t.matches?.("#kb-pop-root [data-kb-f=title]")){ const c = kbCard(kbOpenId); if (c && !c.title.trim()){ c.title = "Untitled card"; kbSave("board_cards", c, ["title"]); kbPopRender(); } else if (c) renderSwetaBoard(); }
+    setTimeout(kbCatchUp, 0);
+  });
+  document.addEventListener("keydown", (e) => {
+    const t = e.target;
+    if (e.key === "Escape" && kbOpenId && !kbDrag){ e.preventDefault(); kbClose(); return; }
+    if (!t.closest?.("#kb-root, #kb-pop-root")) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing){
+      if (t.matches("[data-kb-new]")){ e.preventDefault(); kbAddCard(t.closest("[data-kb-list]")?.dataset.kbList, t.value); return; }
+      if (t.id === "kb-newlist"){ e.preventDefault(); kbAddListNow(t.value); return; }
+      if (t.matches("[data-kb-lname], [data-kb-cktext]")){ e.preventDefault(); t.blur(); return; }
+      if (t.matches("[data-kb-f=title]")){ e.preventDefault(); t.blur(); return; }
+      if (t.matches("[data-kb-cknew]")){
+        e.preventDefault();
+        const c = kbCard(kbOpenId), text = t.value.trim().slice(0, 300);
+        if (!c || !text) return;
+        kbChecks(c).push({ id: scNewId(), text, done: false });
+        kbSaveSoon("board_cards", c, "checklist", 0);
+        kbPopRender(); renderSwetaBoard();
+        $("#kb-pop-root [data-kb-cknew]")?.focus();
+        return;
+      }
+      if (t.matches("[data-kb-card]")){ e.preventDefault(); kbOpen(t.dataset.kbCard); return; }
+    }
+    if (e.key === "Escape"){
+      if (t.matches("[data-kb-new]")){ kbAddIn = null; renderSwetaBoard(); return; }
+      if (t.id === "kb-newlist"){ kbAddList = false; renderSwetaBoard(); return; }
+    }
+  });
+  window.addEventListener("focus", () => { if (state.page === "sweta-board") kbLoad(true); });
 }
 
 function dealActivityFor(dealId){
@@ -27210,6 +27773,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupWorkLog();
   setupPriorities();
   setupSweta();
+  setupSwetaBoard();
   setupPlans();
   setupWorkshops();
   populateRegionIndustrySelects();
